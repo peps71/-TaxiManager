@@ -1,4 +1,4 @@
-// «Fattura Taxi Torino» nel filtro per metodo (versione 186).
+// «Fattura Taxi Torino» nel filtro per metodo (versione 186) e nei corrispettivi (versione 187).
 // Importi, WeTaxi e Buoni restano divisi nei loro riquadri, ma a fine mese si
 // fatturano insieme a Taxi Torino: sotto i riquadri c'e' la cifra unica, e
 // toccandola il registro mostra solo quelle corse. Dentro ci sono anche le
@@ -144,6 +144,118 @@ for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
   await p.evaluate(() => { switchTab('giornata'); applyFilterGiornoGiornate('2026-11-20'); });
   await p.waitForTimeout(300);
   ok(await p.evaluate(() => !document.querySelector('[data-fattura-tt]')), 'il riquadro non compare a 0,00 €');
+  await ctx.close();
+}
+// I corrispettivi (versione 187): la stessa cifra, giorno per giorno, nella
+// tabella, nel suo tasto e nel prospetto .csv. Il bonifico resta nella colonna
+// App, come sempre, ma in fattura non entra.
+for (const [w, h] of [[390, 844], [1280, 800]]) {
+  console.log(`\n  corrispettivi ${w} x ${h}`);
+  const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: w < 768, isMobile: w < 768,
+                                   locale: 'it-IT', timezoneId: 'Europe/Rome' });
+  await ctx.route(/^https?:\/\//, r => r.abort());
+  const p = await ctx.newPage();
+  const errori = []; p.on('pageerror', e => errori.push(String(e)));
+  await p.clock.setFixedTime(new Date('2026-11-25T12:00:00+01:00'));
+  await p.addInitScript((corse) => {
+    if (localStorage.getItem('__seminato')) return;
+    localStorage.setItem('__seminato', '1');
+    const r = corse.map(([metodo, importo], i) => ({ id: 'c' + i, data: '2026-11-20', tipo: 'ENTRATA', categoria: 'Corsa #' + (i + 1), metodo, importo }));
+    r.push({ id: 'd1', data: '2026-11-21', tipo: 'ENTRATA', categoria: 'Corsa #1', metodo: 'Contanti', importo: 30 });
+    r.push({ id: 'd2', data: '2026-11-22', tipo: 'ENTRATA', categoria: 'Corsa #1', metodo: 'Buoni', importo: 12 });
+    localStorage.setItem('taxi_records', JSON.stringify(r));
+  }, CORSE);
+  await p.goto(APP);
+  await p.waitForFunction(() => typeof window.switchTab === 'function');
+  await p.evaluate(() => { localStorage.setItem('taxi_apri_corrisp', '1'); switchTab('dashboard'); cambiaPeriodoDash('mese'); setDashMese('2026-11'); });
+  await p.waitForTimeout(400);
+  const tabella = () => p.evaluate(() => {
+    const t = [...document.querySelectorAll('details table')].find(x => /giorno/i.test(x.innerText) && /corrispettivi/i.test(x.closest('details').innerText));
+    if (!t) return null;
+    const testate = [...t.querySelectorAll('thead th')].map(x => x.innerText.trim());
+    const righe = [...t.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+    const piede = [...t.querySelectorAll('tfoot td')].map(x => x.innerText.trim());
+    return { testate, righe, piede, sborda: document.documentElement.scrollWidth > window.innerWidth };
+  });
+  let t = await tabella();
+  ok(!!t, 'la tabella dei corrispettivi c\'e\'');
+  if (t) {
+    const i = t.testate.findIndex(x => /fattura taxi torino/i.test(x));
+    ok(i > 0 && /totale/i.test(t.testate[i + 1] || ''), 'colonna «Fattura Taxi Torino» prima del Totale', JSON.stringify(t.testate));
+    ok(/110,00/.test(t.righe[0][i]) && /0,00/.test(t.righe[1][i]) && /12,00/.test(t.righe[2][i]),
+       'giorno per giorno: 110 il 20 (senza il bonifico), 0 il 21, 12 il 22', JSON.stringify(t.righe.map(r => r[i])));
+    ok(/122,00/.test(t.piede[i]), 'totale del mese: 122,00', JSON.stringify(t.piede));
+    const iApp = t.testate.findIndex(x => /^app$/i.test(x));
+    ok(iApp > 0 && /90,00/.test(t.righe[0][iApp]), 'la colonna App resta com\'era (40 + 50 di bonifico)', t.righe[0][iApp]);
+    ok(!t.sborda, 'la pagina non sborda (la tabella scorre dentro il suo riquadro)');
+  }
+  // il tasto
+  ok(await p.evaluate(() => !!document.querySelector('[data-tasto-fattura-tt]')), 'c\'e\' il tasto «Fattura Taxi Torino» accanto ai metodi');
+  await p.click('[data-tasto-fattura-tt]');
+  await p.waitForTimeout(300);
+  t = await tabella();
+  if (t) {
+    ok(JSON.stringify(t.testate.map(x => x.toLowerCase())) === JSON.stringify(['giorno', 'fattura taxi torino', 'wetaxi', 'buoni', 'importi', 'app']),
+       'col tasto: la somma subito dopo il giorno, poi WeTaxi, Buoni, Importi, App, niente Totale', JSON.stringify(t.testate));
+    ok(t.righe.length === 2, 'e solo i giorni che hanno qualcosa da fatturare (20 e 22)', String(t.righe.length));
+    // le colonne tornano con la somma: App qui sono solo le App vere (40), non il bonifico
+    const n = (x) => parseFloat(String(x).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+    const r20 = t.righe[0];
+    ok(/40,00/.test(r20[5]) && Math.abs(n(r20[2]) + n(r20[3]) + n(r20[4]) + n(r20[5]) - n(r20[1])) < 0.001,
+       'il 20: App 40 (senza il bonifico) e le colonne sommano 110', JSON.stringify(r20));
+    ok(/5 corse in fattura/.test(r20[0]), 'sotto il giorno: «5 corse in fattura»', r20[0]);
+    const p = t.piede;
+    ok(Math.abs(n(p[2]) + n(p[3]) + n(p[4]) + n(p[5]) - n(p[1])) < 0.001, 'anche nel totale del mese le colonne tornano', JSON.stringify(p));
+    ok(/122,00/.test(t.piede[1]), 'nel totale del mese 122,00', JSON.stringify(t.piede));
+  }
+  ok(await p.evaluate(() => localStorage.getItem('taxi_metodo_corrisp') === 'FatturaTT'), 'la scelta si ricorda');
+  // il prospetto .csv
+  const csv = await p.evaluate(async () => {
+    let testo = '';
+    const vero = window.scaricaFile;
+    window.scaricaFile = async (blob) => { testo = await blob.text(); };
+    scaricaCorrispettivi('2026-11');
+    await new Promise(r => setTimeout(r, 100));
+    window.scaricaFile = vero;
+    return testo;
+  });
+  const righeCsv = csv.replace(/^﻿/, '').split('\r\n').map(r => r.split(';').map(v => v.replace(/^"|"$/g, '')));
+  const iCsv = (righeCsv[0] || []).indexOf('Fattura Taxi Torino');
+  ok(iCsv > 0 && righeCsv[0][iCsv + 1] === 'Totale', 'nel .csv la colonna c\'e\', prima del Totale', JSON.stringify(righeCsv[0]));
+  ok(iCsv > 0 && righeCsv[1][iCsv] === '110,00' && righeCsv[righeCsv.length - 1][iCsv] === '122,00', 'nel .csv: 110,00 il 20 e 122,00 in fondo',
+     JSON.stringify(righeCsv.map(r => r[iCsv])));
+  ok(errori.length === 0, 'nessun errore JS', errori.join(' | '));
+  await ctx.close();
+}
+
+// un mese senza quei metodi: niente colonna, niente tasto, .csv come prima
+{
+  console.log('\n  corrispettivi con soli contanti');
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome' });
+  await ctx.route(/^https?:\/\//, r => r.abort());
+  const p = await ctx.newPage();
+  await p.clock.setFixedTime(new Date('2026-11-25T12:00:00+01:00'));
+  await p.addInitScript(() => {
+    localStorage.setItem('taxi_records', JSON.stringify([
+      { id: 'x1', data: '2026-11-20', tipo: 'ENTRATA', categoria: 'Corsa #1', metodo: 'Contanti', importo: 12 },
+      { id: 'x2', data: '2026-11-20', tipo: 'ENTRATA', categoria: 'Corsa #2', metodo: 'Contanti', importo: 20 }]));
+    localStorage.setItem('taxi_apri_corrisp', '1');
+    localStorage.setItem('taxi_metodo_corrisp', 'FatturaTT');
+  });
+  await p.goto(APP);
+  await p.waitForFunction(() => typeof window.switchTab === 'function');
+  await p.evaluate(() => { switchTab('dashboard'); cambiaPeriodoDash('mese'); setDashMese('2026-11'); });
+  await p.waitForTimeout(400);
+  const r = await p.evaluate(() => ({ col: !!document.querySelector('[data-col-fattura-tt]'), tasto: !!document.querySelector('[data-tasto-fattura-tt]'),
+                                      testo: document.getElementById('main-container').innerText }));
+  ok(!r.col && !r.tasto, 'niente colonna e niente tasto');
+  ok(/non ci sono incassi da Fattura Taxi Torino/.test(r.testo), 'con la scelta rimasta da un altro mese lo dice');
+  ok(await p.evaluate(() => !!document.querySelector('[onclick="cambiaMetodoCorrispettivi(\'ALL\')"]')), 'e il tasto «Tutti» per tornare c\'e\'');
+  const csv = await p.evaluate(async () => {
+    let testo = ''; window.scaricaFile = async (blob) => { testo = await blob.text(); };
+    scaricaCorrispettivi('2026-11'); await new Promise(r => setTimeout(r, 100)); return testo;
+  });
+  ok(csv.replace(/^﻿/, '').split('\r\n')[0] === '"Data";"Contanti";"Totale";"Corse"', 'il .csv resta identico a prima', csv.split('\r\n')[0]);
   await ctx.close();
 }
 await b.close();

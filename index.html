@@ -2677,7 +2677,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 186;
+        const VERSIONE_APP = 187;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -8076,7 +8076,7 @@
             const per = {};
             const tocca = (iso) => {
                 if (!per[iso]) {
-                    per[iso] = { iso, giorno: parseInt(iso.slice(8, 10), 10), tot: 0, n: 0, daVerificare: 0, verifica: {} };
+                    per[iso] = { iso, giorno: parseInt(iso.slice(8, 10), 10), tot: 0, n: 0, daVerificare: 0, verifica: {}, fatturaTT: 0, nTT: 0, appTT: 0, verificaAppTT: 0 };
                     METODI_CORRISPETTIVI.forEach(k => { per[iso][k] = 0; per[iso].verifica[k] = 0; });
                 }
                 return per[iso];
@@ -8095,6 +8095,18 @@
                 g[col] += imp;
                 g.tot += imp;
                 g.n++;
+                // La cifra da fatturare a Taxi Torino (v187): la stessa regola
+                // del filtro di Turni & Corse, sulla famiglia vera e non sulla
+                // colonna - un «Bonifico» finisce nella colonna App ma in
+                // fattura non ci va.
+                if (corsaNelFiltroMetodo(x, FILTRO_FATTURA_TT)) {
+                    g.fatturaTT += imp;
+                    g.nTT++;
+                    // Nella vista della fattura la colonna App deve dire solo
+                    // le App vere: quella di sempre tiene anche il resto
+                    // («Bonifico»), e le colonne non tornerebbero con la somma.
+                    if (fam === 'App') { g.appTT += imp; if (daVerificare(x)) g.verificaAppTT++; }
+                }
                 // Il segno si conta nella colonna del metodo con cui e' stata
                 // pagata: a fine mese i corrispettivi si compilano una colonna
                 // alla volta, ed e' li' che la nota serve.
@@ -8102,13 +8114,15 @@
             });
 
             const righe = Object.values(per).sort((x, y) => x.giorno - y.giorno);
-            const totali = { tot: 0, n: 0, daVerificare: 0 };
+            const totali = { tot: 0, n: 0, daVerificare: 0, fatturaTT: 0, appTT: 0 };
             METODI_CORRISPETTIVI.forEach(k => totali[k] = 0);
             righe.forEach(r => {
                 METODI_CORRISPETTIVI.forEach(k => totali[k] += r[k]);
                 totali.tot += r.tot;
                 totali.n += r.n;
                 totali.daVerificare += r.daVerificare;
+                totali.fatturaTT += r.fatturaTT;
+                totali.appTT += r.appTT;
             });
 
             // Le colonne a zero per tutto il mese non si mostrano: cinque colonne
@@ -8116,6 +8130,8 @@
             const usati = METODI_CORRISPETTIVI.filter(k => totali[k] > 0);
             return {
                 righe, totali, usati, giorniMese,
+                // la colonna «Fattura Taxi Torino» si mostra solo se c'e' qualcosa
+                conFatturaTT: totali.fatturaTT > 0,
                 senzaIncasso: giorniMese - righe.length
             };
         }
@@ -9218,7 +9234,7 @@
         // la sua colonna - comodo quando si sta trascrivendo una voce alla volta.
         function metodoCorrispettivi() {
             const v = window.metodoCorrisp;
-            return METODI_CORRISPETTIVI.includes(v) ? v : 'ALL';
+            return METODI_CORRISPETTIVI.includes(v) || v === FILTRO_FATTURA_TT ? v : 'ALL';
         }
 
         function cambiaMetodoCorrispettivi(v) {
@@ -9230,43 +9246,67 @@
         function sezioneCorrispettivi(ym) {
             const c = corrispettiviMese(ym);
             const scelto = metodoCorrispettivi();
-            const colonne = scelto === 'ALL' ? c.usati : (c.usati.includes(scelto) ? [scelto] : []);
+            // «Fattura Taxi Torino» (v187): con il suo tasto restano le colonne
+            // che la compongono e, in fondo, la loro somma al posto del totale
+            // della giornata; con «Tutti» la somma si aggiunge prima del totale.
+            const soloTT = scelto === FILTRO_FATTURA_TT;
+            const colonne = scelto === 'ALL' ? c.usati
+                : soloTT ? c.usati.filter(k => METODI_FATTURA_TT.includes(k) && (k !== 'App' || c.totali.appTT > 0))
+                : (c.usati.includes(scelto) ? [scelto] : []);
+            const colTT = c.conFatturaTT && (scelto === 'ALL' || soloTT);
+            const colTotale = !soloTT && colonne.length > 1;
+            // Col tasto la somma sta subito dopo il giorno: e' la cifra che si
+            // cerca, e sul telefono in fondo a destra andava scorsa per vederla.
+            // Con «Tutti» sta prima del Totale, accanto alle colonne che somma.
+            const thTT = `<th class="px-3 py-2 text-right font-black whitespace-nowrap text-indigo-700" data-col-fattura-tt>${NOME_FATTURA_TT}</th>`;
+            const tdTT = (r) => `<td class="px-3 py-2 text-right font-black whitespace-nowrap ${r.fatturaTT > 0 ? 'text-indigo-700' : 'text-gray-300'}">${formatCurrency(r.fatturaTT)}</td>`;
+            // Il valore di una cella: col tasto della fattura la colonna App e'
+            // quella delle sole App vere (vedi corrispettiviMeseCalcola).
+            const val = (r, k) => soloTT && k === 'App' ? r.appTT : r[k];
+            const ver = (r, k) => soloTT && k === 'App' ? r.verificaAppTT : r.verifica[k];
+            const ftTT = `<td class="px-3 py-2 text-right font-black whitespace-nowrap text-indigo-400">${formatCurrency(c.totali.fatturaTT)}</td>`;
             const [anno, mese] = ym.split('-').map(Number);
 
             const corpo = !c.righe.length
                 ? `<p class="text-sm text-gray-400 p-5">Nessun incasso registrato in ${nomeMese(mese)} ${anno}.</p>`
-                : !colonne.length
-                    ? `<p class="text-sm text-gray-400 p-5">In ${nomeMese(mese)} non ci sono incassi ${METODI_BREVI[scelto] ? 'in ' + METODI_BREVI[scelto] : ''}.</p>`
+                : !colonne.length || (soloTT && !c.conFatturaTT)
+                    ? `<p class="text-sm text-gray-400 p-5">In ${nomeMese(mese)} non ci sono incassi ${soloTT ? 'da ' + NOME_FATTURA_TT : (METODI_BREVI[scelto] ? 'in ' + METODI_BREVI[scelto] : '')}.</p>`
                     : `
-                    ${colonne.length > 2 ? '<p class="text-xs font-bold text-gray-400 px-4 pb-2 no-print">Scorri la tabella di lato per vedere tutti i metodi. La colonna del giorno resta ferma.</p>' : ''}
+                    ${colonne.length + (colTT ? 1 : 0) > 2 ? '<p class="text-xs font-bold text-gray-400 px-4 pb-2 no-print">Scorri la tabella di lato per vedere tutti i metodi. La colonna del giorno resta ferma.</p>' : ''}
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm">
                             <thead class="bg-gray-100 text-gray-600 text-xs uppercase tracking-wider">
                                 <tr>
                                     <th class="px-3 py-2 text-left font-black col-ferma col-ferma-grigia">Giorno</th>
+                                    ${soloTT ? thTT : ''}
                                     ${colonne.map(k => `<th class="px-3 py-2 text-right font-black whitespace-nowrap">${METODI_BREVI[k]}</th>`).join('')}
-                                    ${colonne.length > 1 ? '<th class="px-3 py-2 text-right font-black">Totale</th>' : ''}
+                                    ${colTT && !soloTT ? thTT : ''}
+                                    ${colTotale ? '<th class="px-3 py-2 text-right font-black">Totale</th>' : ''}
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
-                                ${c.righe.filter(r => scelto === 'ALL' || r[scelto] > 0).map(r => `
+                                ${c.righe.filter(r => scelto === 'ALL' || (soloTT ? r.fatturaTT > 0 : r[scelto] > 0)).map(r => `
                                     <tr class="${r.daVerificare ? 'riga-verifica' : ''}"${r.daVerificare ? ` title="${r.daVerificare} cors${r.daVerificare === 1 ? 'a' : 'e'} da verificare in questa giornata"` : ''}>
                                         <td class="px-3 py-2 whitespace-nowrap col-ferma col-ferma-chiara">
                                             <button onclick="setDashGiorno('${escJs(r.iso)}')" class="font-black text-gray-900 hover:text-yellow-600 tasto-minuto">
                                                 ${String(r.giorno).padStart(2, '0')}/${String(mese).padStart(2, '0')}
                                             </button>
-                                            <span class="block text-xs font-bold text-gray-400">${giornoBreve(r.iso)} · ${r.n} cors${r.n === 1 ? 'a' : 'e'}</span>
+                                            <span class="block text-xs font-bold text-gray-400">${giornoBreve(r.iso)} · ${soloTT ? r.nTT : r.n} cors${(soloTT ? r.nTT : r.n) === 1 ? 'a' : 'e'}${soloTT ? ' in fattura' : ''}</span>
                                         </td>
-                                        ${colonne.map(k => `<td class="px-3 py-2 text-right font-bold ${r.verifica[k] ? 'cella-verifica text-yellow-900' : (r[k] > 0 ? 'text-gray-900' : 'text-gray-300')} whitespace-nowrap" ${r.verifica[k] ? `title="${r.verifica[k]} cors${r.verifica[k] === 1 ? 'a' : 'e'} da verificare in ${METODI_BREVI[k]} — tocca il giorno per aprirla"` : ''}>${r.verifica[k] ? `<span class="inline-flex items-center gap-1 text-yellow-600 align-middle mr-1">${iconaVerifica(true)}${r.verifica[k] > 1 ? `<span class="text-[10px] font-black">${r.verifica[k]}</span>` : ''}</span>` : ''}${formatCurrency(r[k])}</td>`).join('')}
-                                        ${colonne.length > 1 ? `<td class="px-3 py-2 text-right font-black text-green-700 whitespace-nowrap">${formatCurrency(r.tot)}</td>` : ''}
+                                        ${soloTT ? tdTT(r) : ''}
+                                        ${colonne.map(k => `<td class="px-3 py-2 text-right font-bold ${ver(r, k) ? 'cella-verifica text-yellow-900' : (val(r, k) > 0 ? 'text-gray-900' : 'text-gray-300')} whitespace-nowrap" ${ver(r, k) ? `title="${ver(r, k)} cors${ver(r, k) === 1 ? 'a' : 'e'} da verificare in ${METODI_BREVI[k]} — tocca il giorno per aprirla"` : ''}>${ver(r, k) ? `<span class="inline-flex items-center gap-1 text-yellow-600 align-middle mr-1">${iconaVerifica(true)}${ver(r, k) > 1 ? `<span class="text-[10px] font-black">${ver(r, k)}</span>` : ''}</span>` : ''}${formatCurrency(val(r, k))}</td>`).join('')}
+                                        ${colTT && !soloTT ? tdTT(r) : ''}
+                                        ${colTotale ? `<td class="px-3 py-2 text-right font-black text-green-700 whitespace-nowrap">${formatCurrency(r.tot)}</td>` : ''}
                                     </tr>
                                 `).join('')}
                             </tbody>
                             <tfoot class="bg-gray-900 text-white">
                                 <tr>
                                     <td class="px-3 py-2 font-black text-yellow-400 whitespace-nowrap col-ferma col-ferma-scura">Totale ${nomeMese(mese)}</td>
-                                    ${colonne.map(k => `<td class="px-3 py-2 text-right font-black whitespace-nowrap">${formatCurrency(c.totali[k])}</td>`).join('')}
-                                    ${colonne.length > 1 ? `<td class="px-3 py-2 text-right font-black text-yellow-400 whitespace-nowrap">${formatCurrency(c.totali.tot)}</td>` : ''}
+                                    ${soloTT ? ftTT : ''}
+                                    ${colonne.map(k => `<td class="px-3 py-2 text-right font-black whitespace-nowrap">${formatCurrency(soloTT && k === 'App' ? c.totali.appTT : c.totali[k])}</td>`).join('')}
+                                    ${colTT && !soloTT ? ftTT : ''}
+                                    ${colTotale ? `<td class="px-3 py-2 text-right font-black text-yellow-400 whitespace-nowrap">${formatCurrency(c.totali.tot)}</td>` : ''}
                                 </tr>
                             </tfoot>
                         </table>
@@ -9283,12 +9323,15 @@
                         <span class="text-xs font-black text-gray-400 no-print">apri / chiudi</span>
                     </summary>
                     <div class="border-t border-gray-100">
-                        ${c.usati.length > 1 ? `
+                        ${c.usati.length > 1 || c.conFatturaTT || scelto !== 'ALL' ? `
                         <div class="flex flex-wrap gap-2 p-4 no-print">
                             <button onclick="cambiaMetodoCorrispettivi('ALL')" class="px-4 py-2 rounded-xl text-xs font-black transition-colors ${scelto === 'ALL' ? 'bg-gray-900 text-yellow-400' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}">Tutti</button>
                             ${c.usati.map(k => `
                                 <button onclick="cambiaMetodoCorrispettivi('${escJs(k)}')" class="px-4 py-2 rounded-xl text-xs font-black transition-colors ${scelto === k ? 'bg-gray-900 text-yellow-400' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}">${METODI_BREVI[k]}</button>
                             `).join('')}
+                            ${c.conFatturaTT ? `
+                                <button onclick="cambiaMetodoCorrispettivi('${escJs(FILTRO_FATTURA_TT)}')" data-tasto-fattura-tt class="px-4 py-2 rounded-xl text-xs font-black transition-colors ${soloTT ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-indigo-700 hover:bg-gray-200'}">${NOME_FATTURA_TT}</button>
+                            ` : ''}
                         </div>` : ''}
                         ${corpo}
                         ${c.righe.length ? `
@@ -9312,11 +9355,15 @@
             // almeno una: il prospetto che va al commercialista, nei mesi
             // normali, resta identico a prima.
             const conVerifica = c.totali.daVerificare > 0;
-            const righe = [['Data', ...colonne.map(k => METODI_BREVI[k]), 'Totale', 'Corse',
+            // La colonna per la fattura a Taxi Torino (v187), solo se nel mese
+            // c'e' qualcosa: negli altri mesi il prospetto resta com'era.
+            const conTT = c.conFatturaTT;
+            const righe = [['Data', ...colonne.map(k => METODI_BREVI[k]), ...(conTT ? [NOME_FATTURA_TT] : []), 'Totale', 'Corse',
                             ...(conVerifica ? ['Da verificare'] : [])]];
             c.righe.forEach(r => righe.push([
                 ggMmAaaa(r.iso),
                 ...colonne.map(k => r[k].toFixed(2).replace('.', ',')),
+                ...(conTT ? [r.fatturaTT.toFixed(2).replace('.', ',')] : []),
                 r.tot.toFixed(2).replace('.', ','),
                 String(r.n),
                 ...(conVerifica ? [r.daVerificare ? String(r.daVerificare) : ''] : [])
@@ -9324,6 +9371,7 @@
             righe.push([
                 'TOTALE',
                 ...colonne.map(k => c.totali[k].toFixed(2).replace('.', ',')),
+                ...(conTT ? [c.totali.fatturaTT.toFixed(2).replace('.', ',')] : []),
                 c.totali.tot.toFixed(2).replace('.', ','),
                 String(c.totali.n),
                 ...(conVerifica ? [String(c.totali.daVerificare)] : [])
