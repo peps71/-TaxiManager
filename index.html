@@ -2677,7 +2677,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 185;
+        const VERSIONE_APP = 186;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -8036,6 +8036,33 @@
         // vuota nel mese non si mostra: WeTaxi, Buoni e Aggiunta (versione 181)
         // compaiono solo quando ci sono, e «App» resta per le corse di prima.
         const METODI_CORRISPETTIVI = ['Contanti', 'POS', 'Satispay', 'WeTaxi', 'Buoni', 'Aggiunta', 'App', 'Conto'];
+
+        // ============================================================
+        //  LA FATTURA A TAXI TORINO (versione 186)
+        //  Importi, WeTaxi e Buoni sono separati dalla v181, ma a fine mese
+        //  vanno fatturati insieme a Taxi Torino: il titolare vuole vedere la
+        //  cifra unica, oltre a quelle divise. Dentro ci sono anche le corse
+        //  vecchie «App / Voucher»: prima della separazione erano proprio
+        //  queste, e senza di loro il 2025 non si confronterebbe col 2026.
+        //  Non e' un metodo nuovo: nessuna corsa si salva cosi'. E' un filtro
+        //  che raccoglie quattro famiglie, e vive solo nel registro.
+        // ============================================================
+        const FILTRO_FATTURA_TT = 'FatturaTT';
+        const METODI_FATTURA_TT = ['Aggiunta', 'WeTaxi', 'Buoni', 'App'];
+        const NOME_FATTURA_TT = 'Fattura Taxi Torino';
+
+        // La corsa passa il filtro «Come hanno pagato»? Un posto solo, cosi' il
+        // registro e il €/h che si aggiorna da solo dicono la stessa cosa.
+        function corsaNelFiltroMetodo(r, metodo) {
+            if (!metodo || metodo === 'ALL') return true;
+            const famiglia = famigliaMetodo(r && r.metodo);
+            return metodo === FILTRO_FATTURA_TT ? METODI_FATTURA_TT.includes(famiglia) : famiglia === metodo;
+        }
+
+        // Il nome del filtro scelto, per la riga «incassato in …».
+        function nomeFiltroMetodo(metodo) {
+            return metodo === FILTRO_FATTURA_TT ? NOME_FATTURA_TT : (NOMI_METODO[metodo] || metodo);
+        }
         const METODI_BREVI = { 'Contanti': 'Contanti', 'POS': 'POS', 'Satispay': 'Satispay', 'WeTaxi': 'WeTaxi',
                                'Buoni': 'Buoni', 'Aggiunta': 'Importi', 'App': 'App', 'Conto': 'Conto' };
 
@@ -10486,7 +10513,7 @@
                 perMetodo[f].tot += importoDi(r.importo);
             });
 
-            const corseFiltrate = corsePeriodo.filter(r => metodo === 'ALL' || famigliaMetodo(r.metodo) === metodo);
+            const corseFiltrate = corsePeriodo.filter(r => corsaNelFiltroMetodo(r, metodo));
             const totCorse = corseFiltrate.reduce((a, r) => a + (importoDi(r.importo)), 0);
             const mediaCorsa = corseFiltrate.length ? totCorse / corseFiltrate.length : 0;
 
@@ -10586,6 +10613,16 @@
             // I riquadri dei metodi si mostrano solo se hanno qualcosa dentro:
             // cinque riquadri di cui tre a 0,00 € sono tre righe di niente.
             const metodiPieni = METODI_CORRISPETTIVI.filter(k => perMetodo[k].n > 0);
+            // La somma per la fattura a Taxi Torino (vedi LA FATTURA A TAXI
+            // TORINO): i riquadri sopra restano divisi, questa e' la cifra unica.
+            // Si conta con la stessa regola del filtro (corsaNelFiltroMetodo), non
+            // sommando i riquadri: in quello «App / Voucher» finiscono anche le
+            // famiglie fuori elenco (un incasso «Bonifico» arrivato da un backup),
+            // e la cifra da fatturare direbbe piu' di quello che il tocco mostra.
+            const corseTT = corsePeriodo.filter(r => corsaNelFiltroMetodo(r, FILTRO_FATTURA_TT));
+            const fatturaTT = { n: corseTT.length, tot: corseTT.reduce((a, r) => a + importoDi(r.importo), 0) };
+            const famiglieTT = new Set(corseTT.map(r => famigliaMetodo(r.metodo)));
+            const vociFatturaTT = METODI_FATTURA_TT.filter(k => famiglieTT.has(k)).map(k => NOMI_METODO[k]);
             // ============================================================
             //  LA DIVISIONE PER METODO, SU FONDO SCURO
             //  Sono i soldi divisi per come sono entrati: la stessa cosa che
@@ -10620,6 +10657,24 @@
                                 </button>`;
                             }).join('')}
                         </div>` : '<p class="text-xs text-white/40">Nessun incasso in questa selezione.</p>'}
+                        ${fatturaTT.n ? (() => {
+                            const scelto = metodo === FILTRO_FATTURA_TT;
+                            return `
+                        <button onclick="applyFilterMetodoGiornate('${scelto ? 'ALL' : FILTRO_FATTURA_TT}')" data-fattura-tt
+                                aria-pressed="${scelto ? 'true' : 'false'}"
+                                class="w-full text-left px-3 py-2.5 rounded-xl transition-colors border ${scelto ? 'bg-indigo-600 text-white border-transparent' : 'bg-white/[0.06] hover:bg-white/10 border-white/10'}">
+                            <span class="flex items-baseline justify-between gap-3">
+                                <span class="min-w-0">
+                                    <span class="block text-[10.5px] font-bold uppercase tracking-wider ${scelto ? 'opacity-70' : 'text-white/45'}">${NOME_FATTURA_TT}</span>
+                                    <span class="block text-[11px] font-medium truncate ${scelto ? 'opacity-70' : 'text-white/35'}">${esc(vociFatturaTT.join(' + '))}</span>
+                                </span>
+                                <span class="text-right shrink-0">
+                                    <span class="block text-[17px] font-black ${scelto ? '' : 'text-indigo-400'}">${soldi(fatturaTT.tot)}</span>
+                                    <span class="block text-[11px] font-medium ${scelto ? 'opacity-70' : 'text-white/35'}">${fatturaTT.n} ${fatturaTT.n === 1 ? 'corsa' : 'corse'}</span>
+                                </span>
+                            </span>
+                        </button>`;
+                        })() : ''}
 
                         <div class="flex flex-wrap items-end gap-x-4 gap-y-3 pt-1">
                             <div class="min-w-0">
@@ -10633,6 +10688,7 @@
                                     <option value="Buoni" ${metodo==='Buoni'?'selected':''}>Buoni</option>
                                     <option value="Aggiunta" ${metodo==='Aggiunta'?'selected':''}>Importi</option>
                                     <option value="App" ${metodo==='App'?'selected':''}>App / Voucher</option>
+                                    <option value="${FILTRO_FATTURA_TT}" ${metodo===FILTRO_FATTURA_TT?'selected':''}>${NOME_FATTURA_TT} (tutti insieme)</option>
                                     <option value="Conto" ${metodo==='Conto'?'selected':''}>Conto</option>
                                 </select>
                             </div>
@@ -10734,7 +10790,7 @@
                             ${occhioIncasso(true)}
                         </p>
                         <p class="text-xs font-medium text-white/50 mt-1">
-                            incassato${metodo !== 'ALL' ? ' in ' + NOMI_METODO[metodo] : ''} · ${corseFiltrate.length} ${corseFiltrate.length === 1 ? 'corsa' : 'corse'}${corseFiltrate.length ? ' · ' + formatCurrency(mediaCorsa) + ' a corsa' : ''}
+                            incassato${metodo !== 'ALL' ? ' in ' + esc(nomeFiltroMetodo(metodo)) : ''} · ${corseFiltrate.length} ${corseFiltrate.length === 1 ? 'corsa' : 'corse'}${corseFiltrate.length ? ' · ' + formatCurrency(mediaCorsa) + ' a corsa' : ''}
                         </p>
                         <!-- Qui c'era la riga «1 turno · 12 h · km». Tolta su richiesta del
                              titolare (versione 183): turno, ore e km si leggono nel registro
@@ -16561,7 +16617,7 @@
             const metodo = window.filterMetodoGiornate;
             const incasso = (window.dailyRecords || [])
                 .filter(r => r.tipo === 'ENTRATA' && r.data === giorno
-                    && (metodo === 'ALL' || famigliaMetodo(r.metodo) === metodo))
+                    && corsaNelFiltroMetodo(r, metodo))
                 .reduce((a, r) => a + (importoDi(r.importo)), 0);
             const oreIntere = turni.reduce((a, t) => a + (parseFloat(t.ore || 0) || 0), 0);
             const eo = euroOraVivo(incasso, oreIntere, turni);

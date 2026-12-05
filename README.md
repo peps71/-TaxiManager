@@ -148,6 +148,34 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## «Fattura Taxi Torino» nel filtro per metodo (versione 186)
+
+Dalla versione 181 Importi, WeTaxi e Buoni hanno ognuno il suo riquadro, ed è giusto così.
+Ma a fine mese vanno fatturati **insieme** a Taxi Torino, e la cifra unica andava fatta a
+mano sommando tre riquadri. Su richiesta del titolare adesso, in Turni & Corse → «Filtra per
+metodo», sotto i riquadri divisi c'è **«Fattura Taxi Torino»**: il totale e il numero di
+corse, con scritto cosa c'è dentro («Importi + WeTaxi + Buoni»).
+
+- Dentro ci sono anche le corse vecchie **«App / Voucher»**: prima della separazione erano
+  proprio queste, compreso tutto il 2025 importato dal foglio. Senza, novembre 2025 e
+  novembre 2026 non si confronterebbero.
+- **Toccandolo filtra**, come gli altri riquadri: il registro mostra solo quelle corse e in
+  cima si legge «incassato in Fattura Taxi Torino». Ritoccandolo torna tutto. La stessa voce
+  c'è nel menu «Come hanno pagato».
+- I riquadri divisi **restano** com'erano. Non è un metodo nuovo: nessuna corsa si salva
+  così e nessuna cambia metodo; per le tasse non cambia niente (erano e restano incassi
+  tracciati). Il filtro scelto si ricorda solo su quel dispositivo, come prima.
+- Il riquadro compare solo se nel periodo ci sono corse di quei tipi.
+- Riquadro e filtro contano con **la stessa regola**: un incasso «Bonifico» (che arriva solo
+  da un backup) non entra né nella cifra né nel registro filtrato. La revisione aveva trovato
+  che la prima stesura lo sommava nel riquadro e poi non lo mostrava toccandolo.
+- Un dispositivo rimasto alla versione 185 non conosce questo filtro: se lo trova scelto, il
+  registro resta vuoto finché non si tocca «Mostra tutto». Il filtro si ricorda solo sul
+  dispositivo dove lo si è scelto, quindi succede solo tornando indietro di versione.
+
+`prove/testFatturaTT.mjs` (nuova) lo controlla a 320, 390 e 1280 punti; sulla versione 185
+fallisce.
+
 ## I turni di un'altra persona, per tutti (versione 185)
 
 Il calendario di famiglia della versione 182 era pensato per il titolare e sua moglie. Ma
