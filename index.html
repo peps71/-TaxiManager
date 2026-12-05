@@ -10615,8 +10615,14 @@
             const metodiPieni = METODI_CORRISPETTIVI.filter(k => perMetodo[k].n > 0);
             // La somma per la fattura a Taxi Torino (vedi LA FATTURA A TAXI
             // TORINO): i riquadri sopra restano divisi, questa e' la cifra unica.
-            const fatturaTT = METODI_FATTURA_TT.reduce((a, k) => ({ n: a.n + perMetodo[k].n, tot: a.tot + perMetodo[k].tot }), { n: 0, tot: 0 });
-            const vociFatturaTT = METODI_FATTURA_TT.filter(k => perMetodo[k].n > 0).map(k => NOMI_METODO[k]);
+            // Si conta con la stessa regola del filtro (corsaNelFiltroMetodo), non
+            // sommando i riquadri: in quello «App / Voucher» finiscono anche le
+            // famiglie fuori elenco (un incasso «Bonifico» arrivato da un backup),
+            // e la cifra da fatturare direbbe piu' di quello che il tocco mostra.
+            const corseTT = corsePeriodo.filter(r => corsaNelFiltroMetodo(r, FILTRO_FATTURA_TT));
+            const fatturaTT = { n: corseTT.length, tot: corseTT.reduce((a, r) => a + importoDi(r.importo), 0) };
+            const famiglieTT = new Set(corseTT.map(r => famigliaMetodo(r.metodo)));
+            const vociFatturaTT = METODI_FATTURA_TT.filter(k => famiglieTT.has(k)).map(k => NOMI_METODO[k]);
             // ============================================================
             //  LA DIVISIONE PER METODO, SU FONDO SCURO
             //  Sono i soldi divisi per come sono entrati: la stessa cosa che

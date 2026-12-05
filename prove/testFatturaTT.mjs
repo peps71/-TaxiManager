@@ -25,10 +25,13 @@ const ok = (bene, nome, dettaglio = '') => {
 
 const CORSE = [
   ['Contanti', 20], ['POS', 15], ['Satispay', 8], ['Conto', 30],
-  ['WeTaxi', 22], ['WeTaxi', 18], ['Buoni', 25], ['Aggiunta importi', 5], ['App/Nexi', 40]
+  ['WeTaxi', 22], ['WeTaxi', 18], ['Buoni', 25], ['Aggiunta importi', 5], ['App/Nexi', 40],
+  // un incasso «Bonifico» (si sceglie solo per le spese, ma da un backup puo'
+  // arrivare): non va nella fattura, ne' nella cifra ne' nel filtro
+  ['Bonifico', 50]
 ];
 // 22 + 18 + 25 + 5 + 40
-const ATTESO = 110;
+const ATTESO = 110;   // il bonifico da 50 resta fuori
 
 const b = await chromium.launch();
 for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
@@ -87,13 +90,23 @@ for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
   ok(/incassato in Fattura Taxi Torino · 5 corse/.test(filtrato.testo), 'in cima: «incassato in Fattura Taxi Torino · 5 corse»');
   t = await tessera();
   ok(t && t.premuto === 'true', 'il tasto si vede premuto');
-  // nell'elenco della giornata restano solo quelle cinque
-  const righe = await p.evaluate(() => {
-    const voci = (window.dailyRecords || []).filter(r => r.tipo === 'ENTRATA' && corsaNelFiltroMetodo(r, 'FatturaTT')).map(r => r.metodo).sort();
-    return voci;
+  // nell'elenco della giornata restano solo quelle cinque: si contano le righe
+  // disegnate, non la funzione con se stessa
+  const disegnate = await p.evaluate(() => [...document.querySelectorAll('[onclick^="apriModificaRecord(\'"]')]
+    .map(b => b.getAttribute('onclick').match(/'([^']+)'/)[1])
+    .map(id => (window.dailyRecords.find(r => r.id === id) || {}).metodo).sort());
+  ok(JSON.stringify(disegnate) === JSON.stringify(['Aggiunta importi', 'App/Nexi', 'Buoni', 'WeTaxi', 'WeTaxi']),
+     'nel registro restano solo WeTaxi, Buoni, Importi e App (niente Bonifico)', JSON.stringify(disegnate));
+  // la cifra della testata e' quella del riquadro
+  const testata = await p.evaluate(() => (document.getElementById('main-container').innerText.match(/incassato in Fattura Taxi Torino[^\n]*/) || [''])[0]);
+  ok(/5 corse/.test(testata) && /22,00/.test(testata), 'testata e riquadro dicono la stessa cifra (110 € in 5 corse)', testata);
+  // il €/h che si aggiorna da solo segue lo stesso filtro
+  const euroOra = await p.evaluate(() => {
+    const incasso = (window.dailyRecords || []).filter(r => r.tipo === 'ENTRATA' && r.data === '2026-11-20'
+      && corsaNelFiltroMetodo(r, window.filterMetodoGiornate)).reduce((a, r) => a + importoDi(r.importo), 0);
+    return incasso;
   });
-  ok(JSON.stringify(righe) === JSON.stringify(['Aggiunta importi', 'App/Nexi', 'Buoni', 'WeTaxi', 'WeTaxi']),
-     'passano solo WeTaxi, Buoni, Importi e App', JSON.stringify(righe));
+  ok(euroOra === 110, 'il €/h vivo conta gli stessi 110 €', String(euroOra));
   // ritoccando torna tutto
   await p.click('[data-fattura-tt]');
   await p.waitForTimeout(250);
