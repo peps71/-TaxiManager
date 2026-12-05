@@ -148,6 +148,27 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## «Fattura Taxi Torino» anche nei corrispettivi (versione 187)
+
+Su richiesta del titolare, la cifra della versione 186 va anche in Andamento → Mese →
+«Corrispettivi giorno per giorno», dove si prepara il mese:
+
+- con **«Tutti»** c'è una colonna in più, **«Fattura Taxi Torino»**, giorno per giorno e nel
+  totale del mese, prima della colonna Totale;
+- c'è il tasto **«Fattura Taxi Torino»** accanto ai metodi: lascia solo i giorni con qualcosa
+  da fatturare, con la somma **subito dopo il giorno** (sul telefono in fondo a destra
+  andava scorsa per vederla) e poi le colonne che la compongono — WeTaxi, Buoni, Importi,
+  App;
+- il prospetto **.csv** ha la stessa colonna prima del Totale. Nei mesi senza quelle corse
+  colonna, tasto e .csv restano identici a prima.
+
+La regola è la stessa del filtro di Turni & Corse: un incasso «Bonifico» resta nella colonna
+App come sempre, ma nella cifra da fatturare non entra. Le colonne dei metodi e il Totale non
+cambiano. In più, se resta scelto un filtro che nel mese non ha incassi, i tasti per tornare a
+«Tutti» ora si vedono sempre: prima, in un mese con un solo metodo, sparivano.
+
+`prove/testFatturaTT.mjs` ora prova anche i corrispettivi, a 390 e 1280 punti, e il .csv.
+
 ## «Fattura Taxi Torino» nel filtro per metodo (versione 186)
 
 Dalla versione 181 Importi, WeTaxi e Buoni hanno ognuno il suo riquadro, ed è giusto così.
