@@ -158,12 +158,13 @@ Su richiesta del titolare, la cifra della versione 186 va anche in Andamento →
 - c'è il tasto **«Fattura Taxi Torino»** accanto ai metodi: lascia solo i giorni con qualcosa
   da fatturare, con la somma **subito dopo il giorno** (sul telefono in fondo a destra
   andava scorsa per vederla) e poi le colonne che la compongono — WeTaxi, Buoni, Importi,
-  App;
+  App — che tornano esatte con la somma; sotto il giorno, «N corse in fattura»;
 - il prospetto **.csv** ha la stessa colonna prima del Totale. Nei mesi senza quelle corse
   colonna, tasto e .csv restano identici a prima.
 
 La regola è la stessa del filtro di Turni & Corse: un incasso «Bonifico» resta nella colonna
-App come sempre, ma nella cifra da fatturare non entra. Le colonne dei metodi e il Totale non
+App come sempre, ma nella cifra da fatturare non entra; per questo, col tasto, la colonna App
+mostra solo le App vere (la revisione aveva visto che altrimenti le colonne non tornavano). Le colonne dei metodi e il Totale non
 cambiano. In più, se resta scelto un filtro che nel mese non ha incassi, i tasti per tornare a
 «Tutti» ora si vedono sempre: prima, in un mese con un solo metodo, sparivano.
 

@@ -198,6 +198,14 @@ for (const [w, h] of [[390, 844], [1280, 800]]) {
     ok(JSON.stringify(t.testate.map(x => x.toLowerCase())) === JSON.stringify(['giorno', 'fattura taxi torino', 'wetaxi', 'buoni', 'importi', 'app']),
        'col tasto: la somma subito dopo il giorno, poi WeTaxi, Buoni, Importi, App, niente Totale', JSON.stringify(t.testate));
     ok(t.righe.length === 2, 'e solo i giorni che hanno qualcosa da fatturare (20 e 22)', String(t.righe.length));
+    // le colonne tornano con la somma: App qui sono solo le App vere (40), non il bonifico
+    const n = (x) => parseFloat(String(x).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+    const r20 = t.righe[0];
+    ok(/40,00/.test(r20[5]) && Math.abs(n(r20[2]) + n(r20[3]) + n(r20[4]) + n(r20[5]) - n(r20[1])) < 0.001,
+       'il 20: App 40 (senza il bonifico) e le colonne sommano 110', JSON.stringify(r20));
+    ok(/5 corse in fattura/.test(r20[0]), 'sotto il giorno: «5 corse in fattura»', r20[0]);
+    const p = t.piede;
+    ok(Math.abs(n(p[2]) + n(p[3]) + n(p[4]) + n(p[5]) - n(p[1])) < 0.001, 'anche nel totale del mese le colonne tornano', JSON.stringify(p));
     ok(/122,00/.test(t.piede[1]), 'nel totale del mese 122,00', JSON.stringify(t.piede));
   }
   ok(await p.evaluate(() => localStorage.getItem('taxi_metodo_corrisp') === 'FatturaTT'), 'la scelta si ricorda');
