@@ -148,6 +148,53 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Fatture Taxi, un'app a parte; TaxiManager lascia stare la sua cartella (versione 188)
+
+Su richiesta del titolare c'è un'**app nuova e separata**, **Fatture Taxi**, nella cartella
+[`fatture/`](fatture/): si apre da `…/-TaxiManager/fatture/` e si aggiunge alla schermata Home
+come un'app sua, con nome e icona suoi (una ricevuta nera su giallo). Serve per i clienti che
+chiedono la fattura: prima i dati stavano in una nota del telefono, ricopiati a mano ogni volta.
+
+- **Modulo**: numero (proposto da solo, 01/2026, 02/2026… nell'anno della data), data, ora,
+  ditta, indirizzo, P.IVA, codice unico, totale corsa, tipo di pagamento, da, a, nota.
+- **Clienti già usati** come tasti: un tocco riempie ditta, indirizzo, P.IVA e codice unico.
+- **Avvisi che non bloccano**: P.IVA senza 11 cifre, codice unico senza 7 caratteri, numero
+  già usato («1/2026» = «01/2026»).
+- **Bozza** sul disco: menu, matita, telefonata che chiude l'app non cancellano quello che si
+  stava scrivendo davanti al cliente. «Svuota» la toglie.
+- **Manda alla segretaria**: quelle da inviare, un mese o l'anno; il testo ha gli stessi blocchi
+  della nota di prima («DATI CLIENTE», «DATI CORSA»), con in testa nome, licenza e P.IVA del
+  tassista. «Invia» apre la condivisione dell'iPhone (WhatsApp, Mail, Messaggi), «Copia il
+  testo» copia; dopo, l'app chiede se segnarle inviate.
+- **Dati solo sul telefono**, niente Cloud e niente Firebase: chiavi `localStorage` che
+  cominciano con `fatture_`, mai `taxi_`. Un tasto fa il **backup** in un file
+  (`fatture-taxi_AAAA-MM-GG.json`, da tenere su iCloud Drive) e un altro lo rimette, unendo per
+  identificativo e chiedendo prima. Se non c'è un backup da più di 30 giorni l'app lo ricorda.
+  Di TaxiManager si legge soltanto, la prima volta, la scheda del tassista (`taxi_profilo`).
+- **Non sono incassi**: la corsa si registra in TaxiManager come sempre.
+
+L'app ha il suo `fatture/sw.js` (`fatture-v1`) e si apre senza campo.
+
+**L'unica modifica a TaxiManager è in `sw.js`**, ed è il motivo del numero di versione. Il suo
+service worker comanda su tutta la cartella del progetto, sottocartelle comprese, e faceva due
+cose che rompevano l'altra app: su un telefono con TaxiManager installato, aprendo `fatture/` si
+riceveva **la copia salvata di TaxiManager**; e a ogni aggiornamento **cancellava tutte le copie
+offline del sito**, anche quella delle fatture. Adesso non risponde alle richieste di `fatture/`
+e cancella solo le cache che cominciano con `taximanager-`. Il resto dell'app è identico alla
+v187. Le fatture inserite dentro TaxiManager, provate in un primo momento, non ci sono più:
+erano state chieste come app a parte (PR #16, chiusa senza unire).
+
+Prove: `prove/testFattureApp.mjs` (91 controlli) — il modulo dai tasti veri con la fattura
+della foto, la bozza anche dopo aver chiuso l'app, il messaggio riga per riga, la condivisione
+finta, il backup in uscita e in entrata (righe storte, file rotti, un backup di TaxiManager
+rifiutato), le chiavi di TaxiManager identiche byte per byte, i **due service worker su HTTP**
+(con TaxiManager installato `fatture/` apre le fatture; aggiornato TaxiManager la copia delle
+fatture resta; senza rete si aprono tutte e due), l'interfaccia a 320, 390 e 1280 px in chiaro
+e scuro. `testSW`, `testOffline`, `installabile`, `testAggiorna` passano come prima.
+Da vedere sull'iPhone: il foglio di condivisione, il salvataggio del backup su File/iCloud, i
+suggerimenti dei campi. **Su un telefono dove TaxiManager è già installato, aggiornarlo alla
+v188 prima di aprire l'app delle fatture la prima volta**: la v187 risponderebbe ancora lei.
+
 ## «Fattura Taxi Torino» anche nei corrispettivi (versione 187)
 
 Su richiesta del titolare, la cifra della versione 186 va anche in Andamento → Mese →

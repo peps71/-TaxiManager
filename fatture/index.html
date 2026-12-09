@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<!-- viewport-fit=cover: si disegna fino ai bordi dell'iPhone, e i margini
+     della tacca e della barra di casa li danno gli env(safe-area-inset-*). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#facc15">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Fatture">
+<!-- Niente da fuori: niente script, niente fogli di stile, niente caratteri
+     scaricati. L'app e' tutta qui dentro, e si apre senza campo. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Fatture Taxi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icona-180.png">
+<link rel="icon" type="image/png" href="icona-192.png">
+<style>
+  /* ============================================================
+     FATTURE TAXI - lo stile
+     Un'app piccola con un foglio di stile suo, scritto a mano: nessuna
+     classe di Tailwind, cosi' non dipende dal foglio di TaxiManager e non
+     va ricompilato niente. I colori sono quelli di TaxiManager (giallo,
+     nero), cosi' sulla schermata Home si capisce che sono parenti.
+     ============================================================ */
+  :root {
+    --fondo: #f6f5f1; --carta: #ffffff; --testo: #111827; --tenue: #6b7280; --bordo: #e5e7eb;
+    --giallo: #facc15; --nero: #111827; --campo: #ffffff; --tasto2: #f3f4f6; --tasto2-testo: #374151;
+    --verde-fondo: #dcfce7; --verde: #166534; --giallo-fondo: #fef9c3; --giallo-testo: #854d0e;
+    --rosso: #b91c1c; --rosso-fondo: #fee2e2; --anello: rgba(250, 204, 21, .55);
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #0b0f17; --carta: #151b26; --testo: #f3f4f6; --tenue: #9ca3af; --bordo: #2a3342;
+      --campo: #0f141d; --tasto2: #232b38; --tasto2-testo: #e5e7eb;
+      --verde-fondo: #14321f; --verde: #86efac; --giallo-fondo: #3a3110; --giallo-testo: #fde68a;
+      --rosso: #fca5a5; --rosso-fondo: #3b1414;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--fondo); color: var(--testo);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  header.barra {
+    background: var(--giallo); color: #111827;
+    padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 12px calc(16px + env(safe-area-inset-left));
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    position: sticky; top: 0; z-index: 5; box-shadow: 0 1px 0 rgba(0,0,0,.08);
+  }
+  header.barra h1 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -.01em; }
+  header.barra .versione { font-size: 13px; font-weight: 800; opacity: .55; }
+  main {
+    max-width: 720px; margin: 0 auto;
+    padding: 16px calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left));
+    display: grid; gap: 16px;
+    /* Una colonna che non si allarga col contenuto: senza minmax(0, ...) un
+       nome di ditta lungo, che nella riga non va a capo, allargava tutta
+       la pagina fuori dallo schermo. */
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main > * { min-width: 0; }
+  .scheda { background: var(--carta); border: 1px solid var(--bordo); border-radius: 18px; padding: 18px; min-width: 0; }
+  .scheda.in-modifica { border-color: var(--giallo); box-shadow: 0 0 0 2px var(--anello); }
+  .etichetta { display: block; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); margin: 0 0 10px; }
+  .sottotitolo { margin: 2px 0 0; color: var(--tenue); font-size: 14px; }
+  fieldset { border: 0; padding: 0; margin: 16px 0 0; min-width: 0; }
+  legend { padding: 0; }
+  label.nome { display: block; font-size: 13px; font-weight: 700; margin: 0 0 4px; }
+  .riga { display: flex; flex-wrap: wrap; gap: 10px; }
+  .riga > * { flex: 1 1 8rem; min-width: 0; }
+  .riga > .stretto { flex: 0 1 7.5rem; }
+  .campo { margin-top: 10px; min-width: 0; }
+  .riga .campo { margin-top: 0; }
+  /* 16 px almeno: con meno, Safari sull'iPhone ingrandisce la pagina al tocco. */
+  input, select, textarea {
+    width: 100%; font: inherit; font-size: 16px; color: var(--testo); background: var(--campo);
+    border: 1px solid var(--bordo); border-radius: 10px; padding: 10px 12px; min-height: 44px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px var(--anello); border-color: var(--giallo); }
+  input[type=checkbox] { width: 22px; height: 22px; min-height: 0; accent-color: #111827; }
+  textarea { resize: vertical; line-height: 1.4; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; min-height: 44px; padding: 10px 16px; font-weight: 800; font-size: 15px; }
+  button:focus-visible { outline: 3px solid var(--anello); outline-offset: 2px; }
+  .primario { background: var(--nero); color: var(--giallo); }
+  @media (prefers-color-scheme: dark) { .primario { background: var(--giallo); color: #111827; } }
+  .secondario { background: var(--tasto2); color: var(--tasto2-testo); }
+  .pericolo { background: var(--rosso-fondo); color: var(--rosso); }
+  .tasti { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  .tasti .primario { flex: 1 1 10rem; }
+  .spinto { margin-left: auto; }
+  .clienti { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .clienti button { background: var(--tasto2); color: var(--tasto2-testo); font-size: 14px; min-height: 40px; padding: 8px 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .piccolo { font-size: 13px; color: var(--tenue); margin: 10px 0 0; }
+  .totale { font-weight: 800; margin: 12px 0 8px; }
+  .gruppo-titolo { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); margin: 4px 4px 8px; }
+  .elenco { background: var(--carta); border: 1px solid var(--bordo); border-radius: 14px; overflow: hidden; }
+  .voce { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--bordo); min-width: 0; }
+  .voce:first-child { border-top: 0; }
+  .voce.aperta { background: var(--giallo-fondo); }
+  .voce .corpo { flex: 1; min-width: 0; }
+  .voce .su { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+  .voce .cifra { font-weight: 900; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .voce .ditta, .voce .percorso { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .voce .ditta { font-weight: 700; }
+  .voce .segni { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; align-items: center; }
+  .voce .percorso { display: block; font-size: 12px; color: var(--tenue); margin-top: 2px; }
+  .pastiglia { font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: var(--tasto2); color: var(--tasto2-testo); white-space: nowrap; }
+  .pastiglia.da-inviare { background: var(--giallo-fondo); color: var(--giallo-testo); }
+  .pastiglia.inviata { background: var(--verde-fondo); color: var(--verde); }
+  .data { font-size: 12px; font-weight: 700; color: var(--tenue); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .matita { background: transparent; color: var(--tenue); min-width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  .vuoto { color: var(--tenue); font-size: 14px; margin: 0; }
+  .avviso { background: var(--giallo-fondo); color: var(--giallo-testo); border-radius: 12px; padding: 12px; font-size: 14px; margin: 0; }
+  details > summary { cursor: pointer; font-weight: 800; list-style: none; min-height: 44px; display: flex; align-items: center; justify-content: space-between; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::after { content: "›"; font-size: 22px; color: var(--tenue); transition: transform .15s; }
+  details[open] > summary::after { transform: rotate(90deg); }
+  #messaggio-toast {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom));
+    max-width: min(92vw, 480px); background: #111827; color: #fff; padding: 12px 16px; border-radius: 14px;
+    font-size: 15px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,.25); z-index: 20; display: none;
+  }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header class="barra">
+  <h1>Fatture Taxi</h1>
+  <span class="versione" id="versione"></span>
+</header>
+<main id="app" aria-live="polite"></main>
+<div id="messaggio-toast" role="status"></div>
+<input type="file" id="scegli-backup" accept="application/json,.json" class="sr" tabindex="-1" aria-hidden="true">
+
+<script>
+'use strict';
+// ============================================================
+//  FATTURE TAXI
+//  Un cliente chiede la fattura: in macchina si scrivono i dati della ditta
+//  e della corsa, poi la segretaria la emette. Prima stavano in una nota del
+//  telefono, una per fattura, ricopiate a mano ogni volta - ditta,
+//  indirizzo, partita IVA, codice unico. Qui si scrivono una volta: i
+//  clienti gia' visti si ripescano con un tocco, il numero si propone da
+//  solo, e alla fine si manda alla segretaria un messaggio con tutte quelle
+//  ancora da mandare, nello stesso ordine di campi della nota di prima.
+//
+//  E' UN'APP A SE'. Sta nella cartella fatture/ del progetto TaxiManager ma
+//  non ne usa niente: niente Firebase, niente Cloud. I dati stanno sul
+//  telefono (localStorage, chiavi che cominciano con «fatture_», mai
+//  «taxi_»), e un tasto ne fa una copia in un file. Di TaxiManager si legge
+//  una cosa sola, e solo la prima volta: nome, licenza e partita IVA della
+//  scheda del tassista, per proporli in testa al messaggio.
+//
+//  NON SONO INCASSI. La corsa si registra in TaxiManager come sempre; qui ci
+//  sono solo i dati per la fattura.
+// ============================================================
+const VERSIONE = 1;
+const CHIAVE_ARCHIVIO = 'fatture_archivio';
+const CHIAVE_PROFILO = 'fatture_profilo';
+const CHIAVE_BOZZA = 'fatture_bozza';
+const CHIAVE_BACKUP = 'fatture_ultimo_backup';
+const PAGAMENTI = ['POS', 'Contanti', 'Bonifico', 'App'];
+const TESTI = ['numero', 'ora', 'ditta', 'indirizzo', 'piva', 'codice', 'da', 'a', 'pagamento', 'nota', 'inviata', 'creato'];
+const CAMPI_BOZZA = ['numero', 'data', 'ora', 'ditta', 'indirizzo', 'piva', 'codice', 'importo', 'pagamento', 'da', 'a', 'nota'];
+const LUNGHEZZA_TESTO = 200;
+const ORA_BUONA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATA_BUONA = /^\d{4}-\d{2}-\d{2}$/;
+const ID_BUONO = /^[A-Za-z0-9_-]{1,64}$/;
+const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+// Un backup e' un file come un altro: oltre questa misura non si legge.
+const BACKUP_PESO_MAX = 5 * 1024 * 1024;
+const FATTURE_MAX = 20000;
+
+const stato = { inModifica: null, scelta: 'da-inviare' };
+
+// ------------------------------------------------------------
+//  ATTREZZI
+// ------------------------------------------------------------
+function esc(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function leggi(chiave, predefinito) {
+  try { const t = localStorage.getItem(chiave); return t === null ? predefinito : JSON.parse(t); }
+  catch (e) { return predefinito; }
+}
+// Scrivere puo' fallire (spazio finito, navigazione privata): lo si dice,
+// perche' una fattura che si crede salvata e non lo e' si scopre troppo tardi.
+function scrivi(chiave, valore) {
+  try { localStorage.setItem(chiave, JSON.stringify(valore)); return true; }
+  catch (e) { avvisa('Non riesco a salvare sul telefono: lo spazio è finito? Fai un backup.'); return false; }
+}
+function oggiISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function ggMmAaaa(iso) { return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''; }
+let contatoreId = 0;
+function nuovoId() { contatoreId = (contatoreId + 1) % 1000; return String(Date.now()) + String(contatoreId).padStart(3, '0'); }
+// «36,50», «36.50», «1.234,56», «€ 36»: come lo si scrive di fretta.
+function numeroScritto(v) {
+  let t = String(v === null || v === undefined ? '' : v).trim().replace(/[€\s ']/g, '');
+  if (!t) return NaN;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  return /^-?\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN;
+}
+const FORMATO_EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+function euro(v) { return FORMATO_EURO.format(Number.isFinite(v) ? v : 0); }
+// Nel messaggio l'importo si scrive come nella nota di prima: «36,50€».
+function euroMessaggio(v) { return (Number.isFinite(v) ? v : 0).toFixed(2).replace('.', ',') + '€'; }
+function nomeMeseAnno(ym) { return `${MESI[parseInt(ym.slice(5, 7), 10) - 1]} ${ym.slice(0, 4)}`; }
+
+let timerAvviso = 0;
+function avvisa(testo) {
+  const el = document.getElementById('messaggio-toast');
+  el.textContent = testo;
+  el.style.display = 'block';
+  clearTimeout(timerAvviso);
+  timerAvviso = setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+// ------------------------------------------------------------
+//  L'ARCHIVIO
+// ------------------------------------------------------------
+// UNA FATTURA SI LEGGE SEMPRE DI QUI
+// Dal disco e da un backup le righe arrivano come sono: un campo che non e'
+// testo diventa vuoto (una cifra resta, scritta), ogni testo sta su una
+// riga e si taglia a 200 caratteri, un'ora o una data d'invio storte si
+// tolgono. Senza ditta, senza una data vera o con un identificativo strano
+// non e' una fattura: null.
+function pulisci(x) {
+  if (!x || typeof x !== 'object' || !ID_BUONO.test(String(x.id || ''))) return null;
+  if (!DATA_BUONA.test(String(x.data || ''))) return null;
+  const testo = (v) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LUNGHEZZA_TESTO)
+    : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+  const f = { id: String(x.id), data: String(x.data) };
+  TESTI.forEach(k => { f[k] = testo(x[k]); });
+  if (!f.ditta) return null;
+  if (!ORA_BUONA.test(f.ora)) f.ora = '';
+  if (!DATA_BUONA.test(f.inviata)) f.inviata = '';
+  const imp = typeof x.importo === 'number' ? x.importo : numeroScritto(x.importo);
+  f.importo = Number.isFinite(imp) && imp >= 0 && imp < 1e7 ? imp : 0;
+  return f;
+}
+// Le piu' recenti in cima; nello stesso giorno decide l'ora.
+function perData(a, b) {
+  if (a.data !== b.data) return a.data < b.data ? 1 : -1;
+  return a.ora < b.ora ? 1 : a.ora > b.ora ? -1 : 0;
+}
+function fatture() {
+  const tutte = leggi(CHIAVE_ARCHIVIO, []);
+  return (Array.isArray(tutte) ? tutte : []).map(pulisci).filter(Boolean).sort(perData);
+}
+function salvaFatture(elenco) { return scrivi(CHIAVE_ARCHIVIO, elenco.slice().sort(perData)); }
+
+// Il numero dopo, nell'anno della fattura: «01/2026», «02/2026»...
+function prossimoNumero(anno) {
+  let max = 0;
+  fatture().forEach(f => {
+    const m = /^(\d{1,6})\/(\d{4})$/.exec(f.numero.replace(/\s+/g, ''));
+    if (m && m[2] === String(anno)) max = Math.max(max, parseInt(m[1], 10));
+  });
+  return String(max + 1).padStart(2, '0') + '/' + anno;
+}
+// «1/2026» e «01/2026» sono lo stesso numero.
+function chiaveNumero(n) {
+  const t = String(n || '').replace(/\s+/g, '').toUpperCase();
+  const m = /^(\d{1,6})\/(\d{4})$/.exec(t);
+  return m ? parseInt(m[1], 10) + '/' + m[2] : t;
+}
+// I clienti gia' visti, dal piu' recente, con i dati dell'ultima fattura.
+function clienti() {
+  const visti = new Map();
+  fatture().forEach(f => {
+    const k = f.ditta.toLowerCase();
+    if (!visti.has(k)) visti.set(k, { ditta: f.ditta, indirizzo: f.indirizzo, piva: f.piva, codice: f.codice });
+  });
+  return Array.from(visti.values());
+}
+function indirizzi() {
+  const visti = new Map();
+  fatture().forEach(f => [f.da, f.a].forEach(t => { if (t && !visti.has(t.toLowerCase())) visti.set(t.toLowerCase(), t); }));
+  return Array.from(visti.values()).slice(0, 60);
+}
+
+// LA SCHEDA DEL TASSISTA
+// Quello che va in testa al messaggio. La prima volta, se c'e', si prende
+// da TaxiManager (stesso sito, stesso telefono): si legge e basta.
+function profilo() {
+  const mio = leggi(CHIAVE_PROFILO, null);
+  if (mio && typeof mio === 'object') return mio;
+  const taxi = leggi('taxi_profilo', null) || {};
+  const s = (v) => typeof v === 'string' ? v.trim().slice(0, 80) : '';
+  return { nome: [s(taxi.nome), s(taxi.cognome)].filter(Boolean).join(' '), licenza: s(taxi.licenza), piva: s(taxi.piva) };
+}
+
+// ------------------------------------------------------------
+//  IL MODULO
+// ------------------------------------------------------------
+function valore(id) { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
+
+// LA BOZZA
+// Il modulo si ridisegna per tante ragioni (il menu «Quali fatture», la
+// matita di un'altra fattura), e l'app si chiude quando si risponde al
+// telefono. Ditta e P.IVA battute davanti al cliente non devono sparire:
+// la bozza sta sul disco finche' non si salva o non si tocca «Svuota».
+function ricordaBozza() {
+  if (stato.inModifica) return;
+  const b = {};
+  CAMPI_BOZZA.forEach(k => { const el = document.getElementById('f-' + k); if (el) b[k] = String(el.value || ''); });
+  const n = document.getElementById('f-numero');
+  b.proposto = n ? String(n.dataset.proposto || '') : '';
+  const vuota = ['ditta', 'indirizzo', 'piva', 'codice', 'importo', 'da', 'a', 'nota'].every(k => !String(b[k] || '').trim());
+  if (vuota && b.numero === b.proposto) { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* pazienza */ } return; }
+  scrivi(CHIAVE_BOZZA, b);
+}
+function bozza() {
+  const b = leggi(CHIAVE_BOZZA, null);
+  if (!b || typeof b !== 'object') return null;
+  const o = {};
+  CAMPI_BOZZA.concat(['proposto']).forEach(k => { o[k] = typeof b[k] === 'string' ? b[k].slice(0, LUNGHEZZA_TESTO) : ''; });
+  return o;
+}
+function svuotaBozza() {
+  try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* pazienza */ }
+  disegna();
+}
+
+// Toccato un cliente gia' visto: tutti i suoi dati al loro posto. Scritto
+// il suo nome a mano: solo i campi ancora vuoti, per non cancellare quello
+// che si e' appena corretto.
+function compilaCliente(nome, tutto) {
+  const c = clienti().find(x => x.ditta.toLowerCase() === String(nome || '').trim().toLowerCase());
+  if (!c) return;
+  const metti = (id, v) => { const el = document.getElementById(id); if (el && (tutto || !el.value.trim())) el.value = v || ''; };
+  metti('f-ditta', c.ditta); metti('f-indirizzo', c.indirizzo); metti('f-piva', c.piva); metti('f-codice', c.codice);
+  ricordaBozza();
+  if (tutto) { const el = document.getElementById('f-importo'); if (el) el.focus(); }
+}
+
+// Cambiando la data in un altro anno il numero proposto segue, ma solo se
+// e' ancora quello proposto. In modifica il numero e' della fattura.
+function dataCambiata() {
+  const el = document.getElementById('f-numero');
+  const data = valore('f-data');
+  if (!el || stato.inModifica || !el.dataset.proposto || !DATA_BUONA.test(data)) return;
+  if (el.value === el.dataset.proposto) {
+    const nuovo = prossimoNumero(data.slice(0, 4));
+    el.value = nuovo; el.dataset.proposto = nuovo;
+  }
+}
+
+function leggiModulo() {
+  const importo = numeroScritto(valore('f-importo'));
+  const ora = valore('f-ora');
+  const f = {
+    numero: valore('f-numero'), data: valore('f-data'), ora: ORA_BUONA.test(ora) ? ora : '',
+    ditta: valore('f-ditta'), indirizzo: valore('f-indirizzo'),
+    piva: valore('f-piva').replace(/\s+/g, '').toUpperCase(), codice: valore('f-codice').replace(/\s+/g, '').toUpperCase(),
+    importo, da: valore('f-da'), a: valore('f-a'), pagamento: valore('f-pagamento'), nota: valore('f-nota')
+  };
+  TESTI.forEach(k => { if (typeof f[k] === 'string') f[k] = f[k].slice(0, LUNGHEZZA_TESTO); });
+  if (!DATA_BUONA.test(f.data)) { avvisa('Serve la data della corsa.'); return null; }
+  if (!f.ditta) { avvisa('Scrivi a chi va fatta la fattura (la ditta).'); return null; }
+  if (!Number.isFinite(importo) || importo <= 0) { avvisa('Scrivi il totale della corsa.'); return null; }
+  if (importo >= 1e7) { avvisa('Il totale della corsa non torna: controlla la cifra.'); return null; }
+  return f;
+}
+
+// Quello che non blocca ma va guardato: la segretaria con una partita IVA
+// di dieci cifre non emette niente, e lo scopre dopo.
+function dubbi(f, idEscluso) {
+  const d = [];
+  if (f.piva && !/^(IT)?\d{11}$/.test(f.piva) && !/^[A-Z0-9]{16}$/.test(f.piva)) d.push(`La partita IVA «${f.piva}» non ha 11 cifre.`);
+  if (f.codice && !/^[A-Z0-9]{7}$/.test(f.codice)) d.push(`Il codice unico «${f.codice}» di solito ha 7 caratteri.`);
+  if (f.numero && fatture().some(x => x.id !== idEscluso && chiaveNumero(x.numero) === chiaveNumero(f.numero))) d.push(`C'è già una fattura numero ${f.numero}.`);
+  return d;
+}
+
+function salvaDalModulo() {
+  const f = leggiModulo();
+  if (!f) return;
+  const id = stato.inModifica;
+  const tutte = fatture();
+  const vecchia = id ? tutte.find(x => x.id === id) : null;
+  const d = dubbi(f, id);
+  if (d.length && !confirm(d.join('\n') + '\n\nLa salvo lo stesso?')) return;
+  let elenco;
+  if (vecchia) {
+    const spunta = document.getElementById('f-inviata');
+    const inviata = spunta && spunta.checked ? (vecchia.inviata || oggiISO()) : '';
+    elenco = tutte.map(x => x.id === id ? Object.assign({}, vecchia, f, { inviata }) : x);
+  } else {
+    if (tutte.length >= FATTURE_MAX) { avvisa('Troppe fatture sul telefono: fai un backup e togli le vecchie.'); return; }
+    elenco = tutte.concat([Object.assign({ id: nuovoId() }, f, { inviata: '', creato: new Date().toISOString() })]);
+  }
+  if (!salvaFatture(elenco)) return;
+  stato.inModifica = null;
+  if (!vecchia) { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* pazienza */ } }
+  avvisa(vecchia ? `Fattura ${f.numero} aggiornata.` : `Fattura ${f.numero} per ${f.ditta} salvata.`);
+  disegna();
+  window.scrollTo(0, 0);
+}
+
+function apriModifica(id) {
+  stato.inModifica = id;
+  disegna();
+  const el = document.getElementById('modulo');
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+}
+function annullaModifica() { stato.inModifica = null; disegna(); }
+
+function elimina(id) {
+  const f = fatture().find(x => x.id === id);
+  if (!f) return;
+  if (!confirm(`Elimino la fattura ${f.numero} per ${f.ditta} del ${ggMmAaaa(f.data)}?`)) return;
+  if (!salvaFatture(fatture().filter(x => x.id !== id))) return;
+  if (stato.inModifica === id) stato.inModifica = null;
+  avvisa('Fattura eliminata.');
+  disegna();
+}
+
+// ------------------------------------------------------------
+//  IL MESSAGGIO PER LA SEGRETARIA
+// ------------------------------------------------------------
+// 'da-inviare' (non ancora mandate, di qualsiasi anno), un mese 'AAAA-MM',
+// o un anno 'AAAA'. Dal giorno piu' vecchio: si emettono in quest'ordine.
+function fattureDelMessaggio(scelta) {
+  return fatture().filter(f => scelta === 'da-inviare' ? !f.inviata : f.data.startsWith(scelta)).reverse();
+}
+function nomeScelta(s) {
+  if (s === 'da-inviare') return 'da inviare';
+  if (/^\d{4}-\d{2}$/.test(s)) return nomeMeseAnno(s);
+  return 'anno ' + s;
+}
+// Per ogni fattura gli stessi blocchi, nello stesso ordine, della nota con
+// cui le mandava prima: la segretaria li ritrova dove li cercava.
+function testoMessaggio(lista, scelta) {
+  const p = profilo();
+  const chi = [p.nome, p.licenza ? 'licenza ' + p.licenza : '', p.piva ? 'P.IVA ' + p.piva : ''].filter(Boolean).join(' · ');
+  const totale = lista.reduce((t, f) => t + f.importo, 0);
+  const r = [`FATTURE DA EMETTERE (${nomeScelta(scelta)})`];
+  if (chi) r.push(chi);
+  r.push(`${lista.length} ${lista.length === 1 ? 'fattura' : 'fatture'} · totale ${euroMessaggio(totale)}`);
+  lista.forEach(f => {
+    r.push('', '————————————', '');
+    r.push(f.numero ? `FATTURA ${f.numero}` : 'FATTURA (numero da assegnare)', '');
+    r.push('DATI CLIENTE', `Ditta: ${f.ditta}`);
+    if (f.indirizzo) r.push(`Indirizzo: ${f.indirizzo}`);
+    if (f.piva) r.push(`P.IVA: ${f.piva}`);
+    if (f.codice) r.push(`Codice Unico: ${f.codice}`);
+    r.push('', 'DATI CORSA');
+    r.push(`Data: ${f.data.slice(8, 10)}/${f.data.slice(5, 7)}/${f.data.slice(2, 4)}${f.ora ? ' - ' + f.ora : ''}`);
+    r.push(`Totale Corsa: ${euroMessaggio(f.importo)}`);
+    if (f.da || f.a) {
+      r.push('Percorso:');
+      if (f.da) r.push(`- Da: ${f.da}`);
+      if (f.a) r.push(`- A: ${f.a}`);
+    }
+    if (f.pagamento) r.push(`Tipo di Pagamento: ${f.pagamento}`);
+    if (f.nota) r.push(`Note: ${f.nota}`);
+  });
+  return r.join('\n');
+}
+
+// Mandate: si chiede, e si segna il giorno. Sull'iPhone la condivisione
+// «riesce» anche scegliendo «Copia» o annullando dentro WhatsApp: non si
+// sa se e' partita davvero, quindi la domanda c'e' sempre. Una gia'
+// segnata tiene la sua data.
+function chiediSegnaInviate(lista) {
+  const da = lista.filter(f => !f.inviata);
+  if (!da.length) return;
+  const n = da.length;
+  if (!confirm(n === 1 ? 'Segno questa fattura come inviata alla segretaria?' : `Segno queste ${n} fatture come inviate alla segretaria?`)) return;
+  const quali = new Set(da.map(f => f.id));
+  const oggi = oggiISO();
+  if (!salvaFatture(fatture().map(f => quali.has(f.id) && !f.inviata ? Object.assign({}, f, { inviata: oggi }) : f))) return;
+  avvisa(n === 1 ? 'Fattura segnata come inviata.' : `${n} fatture segnate come inviate.`);
+  disegna();
+}
+
+async function copia() {
+  const lista = fattureDelMessaggio(stato.scelta);
+  if (!lista.length) { avvisa('Non ci sono fatture da mandare.'); return; }
+  const testo = testoMessaggio(lista, stato.scelta);
+  let fatto = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(testo); fatto = true; } }
+  catch (e) { /* si prova al vecchio modo */ }
+  if (!fatto) {
+    // Sull'iPhone, su un riquadro di sola lettura, spesso non seleziona
+    // niente: per questo il messaggio dice di tenere premuto sul testo.
+    const el = document.getElementById('testo-messaggio');
+    if (el) { el.focus(); el.select(); try { fatto = document.execCommand('copy'); } catch (e) { fatto = false; } }
+  }
+  avvisa(fatto ? 'Testo copiato: incollalo in WhatsApp o in una mail.' : 'Non riesco a copiare: tieni premuto sul testo e scegli «Copia».');
+  if (fatto) chiediSegnaInviate(lista);
+}
+
+// «Invia»: il foglio di condivisione dell'iPhone (WhatsApp, Mail,
+// Messaggi...) col testo gia' scritto. Chiuso senza scegliere: niente.
+async function invia() {
+  const lista = fattureDelMessaggio(stato.scelta);
+  if (!lista.length) { avvisa('Non ci sono fatture da mandare.'); return; }
+  if (!navigator.share) { copia(); return; }
+  try {
+    await navigator.share({ title: 'Fatture ' + nomeScelta(stato.scelta), text: testoMessaggio(lista, stato.scelta) });
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    avvisa('La condivisione non è partita: usa «Copia il testo».');
+    return;
+  }
+  chiediSegnaInviate(lista);
+}
+
+// ------------------------------------------------------------
+//  LA SCHEDA E IL BACKUP
+// ------------------------------------------------------------
+function salvaProfilo() {
+  const s = (id) => valore(id).slice(0, 80);
+  if (scrivi(CHIAVE_PROFILO, { nome: s('p-nome'), licenza: s('p-licenza'), piva: s('p-piva') })) { avvisa('Dati salvati.'); disegna(); }
+}
+
+function nomeFileBackup() { return `fatture-taxi_${oggiISO()}.json`; }
+
+// Il backup: un file con tutte le fatture e la scheda. Sull'iPhone si
+// condivide il file (Salva su File, iCloud Drive, Mail); dove non si
+// puo', si scarica.
+async function faiBackup() {
+  const dati = { app: 'fatture-taxi', versione: 1, data: new Date().toISOString(), profilo: profilo(), fatture: fatture() };
+  const testo = JSON.stringify(dati, null, 1);
+  const nome = nomeFileBackup();
+  let file = null;
+  try { file = new File([testo], nome, { type: 'application/json' }); } catch (e) { file = null; }
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: nome });
+      scrivi(CHIAVE_BACKUP, oggiISO()); avvisa('Backup fatto.'); disegna(); return;
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(new Blob([testo], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  scrivi(CHIAVE_BACKUP, oggiISO());
+  avvisa('Backup scaricato: tienilo su iCloud Drive.');
+  disegna();
+}
+
+// Rimettere un backup: le fatture del file si uniscono a quelle di adesso
+// (stesso identificativo: vince il file, le altre restano). Prima si dice
+// cosa succede, e si chiede.
+function leggiBackup(file) {
+  if (!file) return;
+  if (file.size > BACKUP_PESO_MAX) { avvisa('Il file è troppo grande per essere un backup delle fatture.'); return; }
+  const lettore = new FileReader();
+  lettore.onload = () => {
+    let dati;
+    try { dati = JSON.parse(String(lettore.result || '')); } catch (e) { avvisa('Il file non è un backup delle fatture.'); return; }
+    if (!dati || typeof dati !== 'object' || dati.app !== 'fatture-taxi' || !Array.isArray(dati.fatture)) {
+      avvisa('Il file non è un backup delle fatture.'); return;
+    }
+    const entrano = dati.fatture.slice(0, FATTURE_MAX).map(pulisci).filter(Boolean);
+    const adesso = fatture();
+    const ids = new Set(adesso.map(f => f.id));
+    const nuove = entrano.filter(f => !ids.has(f.id)).length;
+    const scartate = dati.fatture.length - entrano.length;
+    if (!entrano.length) { avvisa('Nel backup non ci sono fatture valide.'); return; }
+    const frase = `Nel backup ci sono ${entrano.length} fatture: ${nuove} nuove, ${entrano.length - nuove} tornano com'erano nel backup. Quelle che ci sono solo adesso restano.`
+      + (scartate ? `\n${scartate} righe del file sono incomplete e si lasciano fuori.` : '') + '\n\nRimetto il backup?';
+    if (!confirm(frase)) return;
+    const mappa = new Map(adesso.map(f => [f.id, f]));
+    entrano.forEach(f => mappa.set(f.id, f));
+    if (!salvaFatture(Array.from(mappa.values()))) return;
+    const p = dati.profilo;
+    if (p && typeof p === 'object' && !leggi(CHIAVE_PROFILO, null)) {
+      const s = (v) => typeof v === 'string' ? v.trim().slice(0, 80) : '';
+      scrivi(CHIAVE_PROFILO, { nome: s(p.nome), licenza: s(p.licenza), piva: s(p.piva) });
+    }
+    avvisa(`Backup rimesso: ${entrano.length} fatture.`);
+    disegna();
+  };
+  lettore.onerror = () => avvisa('Non riesco a leggere il file.');
+  lettore.readAsText(file);
+}
+
+// ------------------------------------------------------------
+//  IL DISEGNO
+// ------------------------------------------------------------
+const MATITA = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+
+function htmlModulo(tutte) {
+  const f = stato.inModifica ? tutte.find(x => x.id === stato.inModifica) : null;
+  if (stato.inModifica && !f) stato.inModifica = null;
+  const b = f ? null : bozza();
+  const data = f ? f.data : (b && DATA_BUONA.test(b.data) ? b.data : oggiISO());
+  const proposto = f ? '' : prossimoNumero(data.slice(0, 4));
+  const numero = f ? f.numero : (b && b.numero !== b.proposto ? b.numero : proposto);
+  const v = (k) => esc(f ? f[k] : (b ? b[k] : ''));
+  const pagamento = f ? f.pagamento : (b && b.pagamento ? b.pagamento : 'POS');
+  const elencoPag = PAGAMENTI.includes(pagamento) || !pagamento ? PAGAMENTI : PAGAMENTI.concat([pagamento]);
+  const cl = clienti();
+  return `
+    <form id="modulo" class="scheda${f ? ' in-modifica' : ''}" novalidate>
+      <h2 class="etichetta">${f ? 'Modifica la fattura ' + esc(f.numero) : 'Nuova fattura'}</h2>
+      <div class="riga">
+        <div class="campo stretto"><label class="nome" for="f-numero">Numero</label>
+          <input id="f-numero" type="text" value="${esc(numero)}" data-proposto="${esc(proposto)}" placeholder="01/2026" autocomplete="off"></div>
+        <div class="campo"><label class="nome" for="f-data">Data</label>
+          <input id="f-data" type="date" value="${esc(data)}"></div>
+        <div class="campo stretto"><label class="nome" for="f-ora">Ora</label>
+          <input id="f-ora" type="time" value="${v('ora')}"></div>
+      </div>
+
+      <fieldset>
+        <legend class="etichetta">Dati cliente</legend>
+        ${!f && cl.length ? `
+          <p class="nome" style="color:var(--tenue);margin:0">Clienti già usati: tocca per riempire</p>
+          <div class="clienti">${cl.slice(0, 8).map((c, i) => `<button type="button" data-cliente="${i}">${esc(c.ditta)}</button>`).join('')}</div>` : ''}
+        <div class="campo"><label class="nome" for="f-ditta">Ditta</label>
+          <input id="f-ditta" type="text" list="lista-clienti" value="${v('ditta')}" maxlength="${LUNGHEZZA_TESTO}" autocomplete="off" placeholder="Es. Synthesis SRL">
+          <datalist id="lista-clienti">${cl.map(c => `<option value="${esc(c.ditta)}"></option>`).join('')}</datalist></div>
+        <div class="campo"><label class="nome" for="f-indirizzo">Indirizzo</label>
+          <input id="f-indirizzo" type="text" value="${v('indirizzo')}" maxlength="${LUNGHEZZA_TESTO}" placeholder="Via, numero, CAP, città (provincia)"></div>
+        <div class="riga" style="margin-top:10px">
+          <div class="campo"><label class="nome" for="f-piva">P.IVA</label>
+            <input id="f-piva" type="text" value="${v('piva')}" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="11 cifre"></div>
+          <div class="campo"><label class="nome" for="f-codice">Codice Unico</label>
+            <input id="f-codice" type="text" value="${v('codice')}" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="7 caratteri"></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend class="etichetta">Dati corsa</legend>
+        <div class="riga">
+          <div class="campo"><label class="nome" for="f-importo">Totale corsa (€)</label>
+            <input id="f-importo" type="text" inputmode="decimal" value="${f ? esc(String(f.importo).replace('.', ',')) : v('importo')}" placeholder="0,00" autocomplete="off"></div>
+          <div class="campo"><label class="nome" for="f-pagamento">Tipo di pagamento</label>
+            <select id="f-pagamento">${elencoPag.map(m => `<option value="${esc(m)}"${m === pagamento ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+        </div>
+        <div class="campo"><label class="nome" for="f-da">Da</label>
+          <input id="f-da" type="text" list="lista-indirizzi" value="${v('da')}" maxlength="${LUNGHEZZA_TESTO}" placeholder="Es. Hotel, via, città"></div>
+        <div class="campo"><label class="nome" for="f-a">A</label>
+          <input id="f-a" type="text" list="lista-indirizzi" value="${v('a')}" maxlength="${LUNGHEZZA_TESTO}" placeholder="Es. Via Sestriere 7, Candiolo (TO)">
+          <datalist id="lista-indirizzi">${indirizzi().map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist></div>
+        <div class="campo"><label class="nome" for="f-nota">Note per la segretaria (facoltative)</label>
+          <input id="f-nota" type="text" value="${v('nota')}" maxlength="${LUNGHEZZA_TESTO}" placeholder="Es. nome del passeggero"></div>
+      </fieldset>
+
+      ${f ? `<label class="nome" style="display:flex;gap:10px;align-items:center;margin-top:16px">
+          <input type="checkbox" id="f-inviata"${f.inviata ? ' checked' : ''}> Già inviata alla segretaria${f.inviata ? ' (il ' + esc(ggMmAaaa(f.inviata)) + ')' : ''}</label>` : ''}
+
+      <div class="tasti">
+        <button type="submit" class="primario">${f ? 'Salva le modifiche' : 'Salva la fattura'}</button>
+        ${f ? `<button type="button" class="secondario" data-azione="annulla">Annulla</button>
+               <button type="button" class="pericolo spinto" data-azione="elimina" data-id="${esc(f.id)}">Elimina</button>`
+            : b ? '<button type="button" class="secondario" data-azione="svuota">Svuota</button>' : ''}
+      </div>
+    </form>`;
+}
+
+function htmlMessaggio(tutte) {
+  const perMese = new Map();
+  tutte.forEach(f => { const ym = f.data.slice(0, 7); perMese.set(ym, (perMese.get(ym) || 0) + 1); });
+  const daInviare = tutte.filter(f => !f.inviata).length;
+  const opzioni = [{ v: 'da-inviare', t: `Solo quelle da inviare (${daInviare})` }]
+    .concat(Array.from(perMese.entries()).map(([ym, n]) => ({ v: ym, t: `${nomeMeseAnno(ym)} (${n})` })));
+  const anni = Array.from(new Set(tutte.map(f => f.data.slice(0, 4))));
+  anni.forEach(a => opzioni.push({ v: a, t: `Tutto il ${a} (${tutte.filter(f => f.data.startsWith(a)).length})` }));
+  if (!opzioni.some(o => o.v === stato.scelta)) stato.scelta = 'da-inviare';
+  const lista = fattureDelMessaggio(stato.scelta);
+  return `
+    <section class="scheda" aria-labelledby="titolo-messaggio">
+      <h2 class="etichetta" id="titolo-messaggio">Manda alla segretaria</h2>
+      <label class="nome" for="scelta">Quali fatture</label>
+      <select id="scelta">${opzioni.map(o => `<option value="${esc(o.v)}"${o.v === stato.scelta ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}</select>
+      ${lista.length ? `
+        <p class="totale">${lista.length} ${lista.length === 1 ? 'fattura' : 'fatture'} · ${euro(lista.reduce((t, f) => t + f.importo, 0))}</p>
+        <textarea id="testo-messaggio" readonly rows="10" aria-label="Il testo che verrà mandato">${esc(testoMessaggio(lista, stato.scelta))}</textarea>
+        <div class="tasti">
+          <button type="button" class="primario" data-azione="invia">Invia</button>
+          <button type="button" class="secondario" data-azione="copia">Copia il testo</button>
+        </div>
+        <p class="piccolo">«Invia» apre WhatsApp, Mail o Messaggi con il testo già scritto. Dopo, l'app chiede se segnarle come inviate: la volta dopo fra quelle da inviare restano solo le nuove.</p>`
+      : `<p class="vuoto" style="margin-top:12px">${stato.scelta === 'da-inviare' ? (tutte.length ? 'Nessuna fattura da inviare: sono già state mandate tutte.' : 'Ancora nessuna fattura: scrivi la prima qui sopra.') : 'Nessuna fattura in questo periodo.'}</p>`}
+    </section>`;
+}
+
+function htmlElenco(tutte) {
+  if (!tutte.length) return '';
+  const gruppi = [];
+  tutte.forEach(f => {
+    const ym = f.data.slice(0, 7);
+    const g = gruppi[gruppi.length - 1];
+    if (g && g.ym === ym) g.righe.push(f); else gruppi.push({ ym, righe: [f] });
+  });
+  return gruppi.map(g => `
+    <div>
+      <p class="gruppo-titolo">${esc(nomeMeseAnno(g.ym))} · ${euro(g.righe.reduce((t, f) => t + f.importo, 0))}</p>
+      <div class="elenco">${g.righe.map(f => `
+        <div class="voce${stato.inModifica === f.id ? ' aperta' : ''}" data-fattura="${esc(f.id)}">
+          <div class="corpo">
+            <div class="su"><span class="cifra">${euro(f.importo)}</span><span class="ditta">${esc(f.ditta)}</span></div>
+            <div class="segni">
+              ${f.numero ? `<span class="pastiglia">N. ${esc(f.numero)}</span>` : ''}
+              <span class="data">${ggMmAaaa(f.data)}${f.ora ? ' · ' + esc(f.ora) : ''}</span>
+              ${f.pagamento ? `<span class="pastiglia">${esc(f.pagamento)}</span>` : ''}
+              ${f.inviata ? `<span class="pastiglia inviata">Inviata il ${esc(ggMmAaaa(f.inviata).slice(0, 5))}</span>` : '<span class="pastiglia da-inviare">Da inviare</span>'}
+            </div>
+            ${f.da || f.a ? `<span class="percorso">${esc([f.da, f.a].filter(Boolean).join(' → '))}</span>` : ''}
+          </div>
+          <button type="button" class="matita" data-azione="modifica" data-id="${esc(f.id)}" aria-label="Modifica la fattura ${esc(f.numero)} per ${esc(f.ditta)}">${MATITA}</button>
+        </div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+function htmlImpostazioni(tutte) {
+  const p = profilo();
+  const ultimo = leggi(CHIAVE_BACKUP, '');
+  const giorni = DATA_BUONA.test(String(ultimo)) ? Math.round((new Date(oggiISO()) - new Date(ultimo)) / 864e5) : null;
+  const serveBackup = tutte.length && (giorni === null || giorni > 30);
+  return `
+    ${serveBackup ? `<p class="avviso">Le fatture stanno solo su questo telefono. ${giorni === null ? 'Non hai ancora fatto un backup' : `L'ultimo backup è di ${giorni} giorni fa`}: fanne uno da «I tuoi dati e il backup», qui sotto.</p>` : ''}
+    <details class="scheda"${serveBackup ? ' open' : ''}>
+      <summary>I tuoi dati e il backup</summary>
+      <p class="piccolo">In testa al messaggio per la segretaria.</p>
+      <div class="campo"><label class="nome" for="p-nome">Nome e cognome</label><input id="p-nome" type="text" value="${esc(p.nome)}" maxlength="80"></div>
+      <div class="riga" style="margin-top:10px">
+        <div class="campo"><label class="nome" for="p-licenza">Licenza</label><input id="p-licenza" type="text" value="${esc(p.licenza)}" maxlength="80"></div>
+        <div class="campo"><label class="nome" for="p-piva">La tua P.IVA</label><input id="p-piva" type="text" value="${esc(p.piva)}" maxlength="80"></div>
+      </div>
+      <div class="tasti"><button type="button" class="secondario" data-azione="profilo">Salva i tuoi dati</button></div>
+      <p class="piccolo" style="margin-top:18px">Le fatture stanno solo su questo telefono, non sul Cloud. Il backup ne fa una copia in un file da tenere su iCloud Drive; dallo stesso file si rimettono.${DATA_BUONA.test(String(ultimo)) ? ` Ultimo backup: ${esc(ggMmAaaa(ultimo))}.` : ''}</p>
+      <div class="tasti">
+        <button type="button" class="primario" data-azione="backup">Fai un backup</button>
+        <button type="button" class="secondario" data-azione="ripristina">Rimetti un backup</button>
+      </div>
+    </details>`;
+}
+
+function disegna() {
+  const tutte = fatture();
+  document.getElementById('app').innerHTML = htmlModulo(tutte) + htmlMessaggio(tutte) + htmlElenco(tutte) + htmlImpostazioni(tutte)
+    + '<p class="piccolo" style="text-align:center">Le fatture non sono incassi: la corsa registrala in TaxiManager come sempre.</p>';
+}
+
+// ------------------------------------------------------------
+//  I TOCCHI
+//  Un ascoltatore solo, sulla pagina: i tasti dicono cosa fanno con
+//  data-azione, e nessun testo scritto dall'utente finisce dentro un
+//  onclick.
+// ------------------------------------------------------------
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.dataset.cliente !== undefined) { const c = clienti()[parseInt(t.dataset.cliente, 10)]; if (c) compilaCliente(c.ditta, true); return; }
+  const a = t.dataset.azione;
+  if (a === 'modifica') apriModifica(t.dataset.id);
+  else if (a === 'annulla') annullaModifica();
+  else if (a === 'elimina') elimina(t.dataset.id);
+  else if (a === 'svuota') svuotaBozza();
+  else if (a === 'invia') invia();
+  else if (a === 'copia') copia();
+  else if (a === 'profilo') salvaProfilo();
+  else if (a === 'backup') faiBackup();
+  else if (a === 'ripristina') { const el = document.getElementById('scegli-backup'); el.value = ''; el.click(); }
+});
+document.addEventListener('submit', (e) => { if (e.target.id === 'modulo') { e.preventDefault(); salvaDalModulo(); } });
+document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#modulo')) ricordaBozza(); });
+document.addEventListener('change', (e) => {
+  const id = e.target.id;
+  if (id === 'scelta') { stato.scelta = e.target.value; disegna(); return; }
+  if (id === 'f-data') dataCambiata();
+  if (id === 'f-ditta') compilaCliente(e.target.value, false);
+  if (id === 'scegli-backup') { leggiBackup(e.target.files && e.target.files[0]); return; }
+  if (e.target.closest && e.target.closest('#modulo')) ricordaBozza();
+});
+
+// ------------------------------------------------------------
+//  L'AVVIO
+// ------------------------------------------------------------
+document.getElementById('versione').textContent = 'v' + VERSIONE;
+disegna();
+
+// La copia per aprirsi senza campo. Se manca (un TaxiManager vecchio, prima
+// della sua v188, le cancellava tutte aggiornandosi), si chiede di rifarla.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js', { scope: './' }).then((reg) => {
+    reg.update().catch(() => {});
+    if (!('caches' in window)) return;
+    caches.keys().then((chiavi) => {
+      if (chiavi.some(k => k.startsWith('fatture-'))) return;
+      const sw = reg.active || reg.waiting || reg.installing;
+      if (sw) sw.postMessage({ tipo: 'RISCARICA' });
+    });
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
