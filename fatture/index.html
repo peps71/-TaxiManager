@@ -65,6 +65,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
   main > * { min-width: 0; }
+  /* Portata in vista da scrollIntoView, non finisce sotto la barra gialla. */
+  .scheda { scroll-margin-top: calc(70px + env(safe-area-inset-top)); }
   .scheda { background: var(--carta); border: 1px solid var(--bordo); border-radius: 18px; padding: 18px; min-width: 0; }
   .scheda.in-modifica { border-color: var(--giallo); box-shadow: 0 0 0 2px var(--anello); }
   .etichetta { display: block; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); margin: 0 0 10px; }
