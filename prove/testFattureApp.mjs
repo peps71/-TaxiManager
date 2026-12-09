@@ -81,11 +81,10 @@ const scriviFoto = async (p) => {
 
 const PROFILO_TAXI = { nome: 'Mario', cognome: 'Rossi', licenza: '123', piva: '01234567890', colore: 'giallo' };
 const TESTO_ATTESO = [
-  'FATTURE DA EMETTERE (da inviare)',
-  'Mario Rossi · licenza 123 · P.IVA 01234567890',
-  '1 fattura · totale 36,50€',
-  '', '————————————', '',
-  'FATTURA 01/2026', '',
+  'Dovrei emettere una fattura',
+  '',
+  'Tipo di Pagamento: POS',
+  '',
   'DATI CLIENTE',
   'Ditta: Synthesis SRL',
   'Indirizzo: Via Tiburtina KM 18.300, CAP 00012, Guidonia (RM)',
@@ -96,8 +95,7 @@ const TESTO_ATTESO = [
   'Totale Corsa: 36,50€',
   'Percorso:',
   '- Da: Hotel Motel Prestige, Strada del Portone 102, Grugliasco',
-  '- A: Via Sestriere 7, Candiolo (TO)',
-  'Tipo di Pagamento: POS'
+  '- A: Via Sestriere 7, Candiolo (TO)'
 ].join('\n');
 
 // ------------------------------------------------------------------
@@ -202,7 +200,7 @@ await caso('3. IL MESSAGGIO PER LA SEGRETARIA', async () => {
   const p = await pagina();
   await iniziaCon(p, { taxi_profilo: PROFILO_TAXI });
   await scriviFoto(p); await salva(p);
-  ok(await p.inputValue('#testo-messaggio') === TESTO_ATTESO, 'il testo e\' quello della nota di prima, riga per riga, con nome e licenza presi da TaxiManager', await p.inputValue('#testo-messaggio'));
+  ok(await p.inputValue('#testo-messaggio') === TESTO_ATTESO, 'il testo e\' quello del suo modello, riga per riga: niente intestazione, niente numero', await p.inputValue('#testo-messaggio'));
   await p.evaluate(() => {
     window.__condivisi = [];
     Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => {
@@ -221,14 +219,31 @@ await caso('3. IL MESSAGGIO PER LA SEGRETARIA', async () => {
   ok(/^\d{4}-\d{2}-\d{2}$/.test((await disco(p))[0].inviata), 'con «si\'» segnata inviata con la data');
   ok(await p.locator('#testo-messaggio').count() === 0 && await p.locator('text=Nessuna fattura da inviare').count() === 1, 'fra quelle da inviare non resta niente');
   await p.selectOption('#scelta', '2026-04'); await p.waitForTimeout(80);
-  ok((await p.inputValue('#testo-messaggio')).startsWith('FATTURE DA EMETTERE (aprile 2026)'), 'scelto aprile 2026: il messaggio torna, col mese nel titolo');
+  ok(await p.inputValue('#testo-messaggio') === TESTO_ATTESO, 'scelto aprile 2026: il messaggio torna, uguale');
   await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copiato = t; } } }); });
   p.dialoghi = []; await p.click('[data-azione="copia"]'); await p.waitForTimeout(80);
   ok(await p.evaluate(() => window.__copiato) === await p.inputValue('#testo-messaggio') && p.dialoghi.length === 0, 'copia il testo mostrato; gia\' inviata: nessuna domanda');
   // La scheda propria vince su quella di TaxiManager
   await p.evaluate(() => { document.querySelector('details').open = true; });
   await p.fill('#p-nome', 'Giuseppe Verdi'); await p.click('[data-azione="profilo"]'); await p.waitForTimeout(80);
-  ok((await p.inputValue('#testo-messaggio')).split('\n')[1] === 'Giuseppe Verdi · licenza 123 · P.IVA 01234567890', 'i dati scritti qui vanno in testa al messaggio');
+  ok(await p.inputValue('#testo-messaggio') === TESTO_ATTESO, 'i dati del tassista non entrano nel messaggio');
+  ok(JSON.parse(await p.evaluate(() => localStorage.fatture_profilo)).nome === 'Giuseppe Verdi', 'ma restano salvati, per il backup');
+  // L'esempio mandato da lui, carattere per carattere, e due fatture insieme
+  const IL_MARGINE = { id: '1765270000000001', data: '2026-12-09', ora: '10:00', numero: '', ditta: 'IL MARGINE S.C.S.', indirizzo: 'Via Eritrea 20', piva: '02430520011', codice: 'SUBM7ON', importo: 13, da: 'Via Giovanni Battista e Carlo Felice Biscarra 12', a: 'corso giordano Bruno 195 Torino', pagamento: 'POS', nota: '', inviata: '', creato: '' };
+  const ESEMPIO = 'Dovrei emettere una fattura\n\nTipo di Pagamento: POS\n\nDATI CLIENTE\nDitta: IL MARGINE S.C.S.\nIndirizzo: Via Eritrea 20\nP.IVA: 02430520011\nCodice Unico: SUBM7ON\n\nDATI CORSA\nData: 09/12/26 - 10:00\nTotale Corsa: 13,00€\nPercorso:\n- Da: Via Giovanni Battista e Carlo Felice Biscarra 12\n- A: corso giordano Bruno 195 Torino';
+  await p.evaluate((f) => { const a = JSON.parse(localStorage.fatture_archivio); a.unshift(f); localStorage.fatture_archivio = JSON.stringify(a); }, IL_MARGINE);
+  await p.reload(); await p.waitForTimeout(150);
+  await p.selectOption('#scelta', 'da-inviare'); await p.waitForTimeout(80);
+  ok(await p.inputValue('#testo-messaggio') === ESEMPIO, 'il suo esempio esce identico', await p.inputValue('#testo-messaggio'));
+  await p.selectOption('#scelta', '2026'); await p.waitForTimeout(80);
+  const due = await p.inputValue('#testo-messaggio');
+  ok(due.startsWith('Dovrei emettere 2 fatture\n\n————————————\n\nTipo di Pagamento: POS\n\nDATI CLIENTE\nDitta: Synthesis SRL') && due.endsWith(ESEMPIO.split('\n').slice(1).join('\n')) && (due.match(/Tipo di Pagamento/g) || []).length === 2, 'due fatture: «Dovrei emettere 2 fatture», un blocco ciascuna dalla piu\' vecchia, ognuna col suo pagamento', due);
+  // Senza pagamento la riga sparisce con la sua riga vuota; la nota chiude il blocco
+  await p.evaluate(() => { const a = JSON.parse(localStorage.fatture_archivio); a[0].pagamento = ''; a[1].nota = 'Fattura intestata al reparto'; localStorage.fatture_archivio = JSON.stringify(a); });
+  await p.reload(); await p.waitForTimeout(150);
+  await p.selectOption('#scelta', '2026'); await p.waitForTimeout(80);
+  const varie = await p.inputValue('#testo-messaggio');
+  ok((varie.match(/Tipo di Pagamento/g) || []).length === 1 && !/\n\n\n/.test(varie) && varie.endsWith(ESEMPIO.split('\n').slice(3).join('\n')) && varie.includes('- A: Via Sestriere 7, Candiolo (TO)\nNote: Fattura intestata al reparto\n\n————————————\n\nDATI CLIENTE'), 'senza pagamento niente riga ne\' vuoto doppio; la nota chiude il suo blocco', varie);
   ok(p.errori.length === 0, 'nessun errore JS', p.errori);
   await p.context().close();
 });

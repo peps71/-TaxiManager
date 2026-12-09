@@ -148,6 +148,44 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Fatture Taxi: il messaggio alla segretaria come lo scrive lui (Fatture v3)
+
+Solo l'app `fatture/`; TaxiManager resta alla v188. Il testo da mandare alla segretaria
+ricalca adesso, riga per riga, il modello che il tassista usava già:
+
+```
+Dovrei emettere una fattura
+
+Tipo di Pagamento: POS
+
+DATI CLIENTE
+Ditta: …
+Indirizzo: …
+P.IVA: …
+Codice Unico: …
+
+DATI CORSA
+Data: 09/12/26 - 10:00
+Totale Corsa: 13,00€
+Percorso:
+- Da: …
+- A: …
+```
+
+- Via il titolo «FATTURE DA EMETTERE», la riga col nome/licenza/P.IVA del tassista, il conto
+  e il totale, e la riga «FATTURA NN/AAAA»: la fattura la numera e la intesta la segretaria.
+  Il numero resta nella scheda della fattura e nell'elenco; i dati del tassista restano
+  salvati e nel backup. Nessun dato cambia di formato.
+- Il tipo di pagamento passa in cima, subito dopo la richiesta.
+- Più fatture in un messaggio: «Dovrei emettere N fatture», poi un blocco per fattura
+  (dalla più vecchia) separato da una riga, ognuno col suo «Tipo di Pagamento».
+- La nota, se c'è, chiude il blocco come «Note: …».
+- `VERSIONE` 3 in `fatture/index.html`, `fatture-v3` in `fatture/sw.js`.
+
+Prove: `prove/testFattureApp.mjs` (109 controlli) — il testo atteso nuovo, l'esempio mandato
+dal tassista che deve uscire identico carattere per carattere, due fatture insieme, senza pagamento e con la nota, i dati
+del tassista che non entrano nel messaggio ma restano salvati. Giro completo pulito.
+
 ## Fatture Taxi, un'app a parte; TaxiManager lascia stare la sua cartella (versione 188)
 
 Su richiesta del titolare c'è un'**app nuova e separata**, **Fatture Taxi**, nella cartella

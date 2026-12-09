@@ -157,12 +157,12 @@
 //  telefono (localStorage, chiavi che cominciano con «fatture_», mai
 //  «taxi_»), e un tasto ne fa una copia in un file. Di TaxiManager si legge
 //  una cosa sola, e solo la prima volta: nome, licenza e partita IVA della
-//  scheda del tassista, per proporli in testa al messaggio.
+//  scheda del tassista, da tenere nel backup (nel messaggio non vanno).
 //
 //  NON SONO INCASSI. La corsa si registra in TaxiManager come sempre; qui ci
 //  sono solo i dati per la fattura.
 // ============================================================
-const VERSIONE = 2;
+const VERSIONE = 3;
 const CHIAVE_ARCHIVIO = 'fatture_archivio';
 const CHIAVE_PROFILO = 'fatture_profilo';
 const CHIAVE_BOZZA = 'fatture_bozza';
@@ -299,7 +299,7 @@ function indirizzi() {
 }
 
 // LA SCHEDA DEL TASSISTA
-// Quello che va in testa al messaggio. La prima volta, se c'e', si prende
+// Chi e' il tassista, salvato nel backup. La prima volta, se c'e', si prende
 // da TaxiManager (stesso sito, stesso telefono): si legge e basta.
 function profilo() {
   const mio = leggi(CHIAVE_PROFILO, null);
@@ -486,18 +486,17 @@ function nomeScelta(s) {
   if (/^\d{4}-\d{2}$/.test(s)) return nomeMeseAnno(s);
   return 'anno ' + s;
 }
-// Per ogni fattura gli stessi blocchi, nello stesso ordine, della nota con
-// cui le mandava prima: la segretaria li ritrova dove li cercava.
-function testoMessaggio(lista, scelta) {
-  const p = profilo();
-  const chi = [p.nome, p.licenza ? 'licenza ' + p.licenza : '', p.piva ? 'P.IVA ' + p.piva : ''].filter(Boolean).join(' · ');
-  const totale = lista.reduce((t, f) => t + f.importo, 0);
-  const r = [`FATTURE DA EMETTERE (${nomeScelta(scelta)})`];
-  if (chi) r.push(chi);
-  r.push(`${lista.length} ${lista.length === 1 ? 'fattura' : 'fatture'} · totale ${euroMessaggio(totale)}`);
+// Il testo come lo scrive lui alla segretaria: una richiesta in una riga,
+// subito il tipo di pagamento, poi cliente e corsa. Piu' fatture insieme:
+// stessa richiesta col numero, e un blocco per fattura, ognuno col suo
+// pagamento in testa. Il numero di fattura e i dati del tassista non ci
+// vanno: la fattura la numera e la intesta lei.
+function testoMessaggio(lista) {
+  const r = [lista.length === 1 ? 'Dovrei emettere una fattura' : `Dovrei emettere ${lista.length} fatture`];
   lista.forEach(f => {
-    r.push('', '————————————', '');
-    r.push(f.numero ? `FATTURA ${f.numero}` : 'FATTURA (numero da assegnare)', '');
+    if (lista.length > 1) r.push('', '————————————');
+    r.push('');
+    if (f.pagamento) r.push(`Tipo di Pagamento: ${f.pagamento}`, '');
     r.push('DATI CLIENTE', `Ditta: ${f.ditta}`);
     if (f.indirizzo) r.push(`Indirizzo: ${f.indirizzo}`);
     if (f.piva) r.push(`P.IVA: ${f.piva}`);
@@ -510,7 +509,6 @@ function testoMessaggio(lista, scelta) {
       if (f.da) r.push(`- Da: ${f.da}`);
       if (f.a) r.push(`- A: ${f.a}`);
     }
-    if (f.pagamento) r.push(`Tipo di Pagamento: ${f.pagamento}`);
     if (f.nota) r.push(`Note: ${f.nota}`);
   });
   return r.join('\n');
@@ -535,7 +533,7 @@ function chiediSegnaInviate(lista) {
 async function copia() {
   const lista = fattureDelMessaggio(stato.scelta);
   if (!lista.length) { avvisa('Non ci sono fatture da mandare.'); return; }
-  const testo = testoMessaggio(lista, stato.scelta);
+  const testo = testoMessaggio(lista);
   let fatto = false;
   try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(testo); fatto = true; } }
   catch (e) { /* si prova al vecchio modo */ }
@@ -556,7 +554,7 @@ async function invia() {
   if (!lista.length) { avvisa('Non ci sono fatture da mandare.'); return; }
   if (!navigator.share) { copia(); return; }
   try {
-    await navigator.share({ title: 'Fatture ' + nomeScelta(stato.scelta), text: testoMessaggio(lista, stato.scelta) });
+    await navigator.share({ title: 'Fatture ' + nomeScelta(stato.scelta), text: testoMessaggio(lista) });
   } catch (e) {
     if (e && e.name === 'AbortError') return;
     avvisa('La condivisione non è partita: usa «Copia il testo».');
@@ -750,7 +748,7 @@ function htmlMessaggio(tutte) {
       <select id="scelta">${opzioni.map(o => `<option value="${esc(o.v)}"${o.v === stato.scelta ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}</select>
       ${lista.length ? `
         <p class="totale">${lista.length} ${lista.length === 1 ? 'fattura' : 'fatture'} · ${euro(lista.reduce((t, f) => t + f.importo, 0))}</p>
-        <textarea id="testo-messaggio" readonly rows="10" aria-label="Il testo che verrà mandato">${esc(testoMessaggio(lista, stato.scelta))}</textarea>
+        <textarea id="testo-messaggio" readonly rows="10" aria-label="Il testo che verrà mandato">${esc(testoMessaggio(lista))}</textarea>
         <div class="tasti">
           <button type="button" class="primario" data-azione="invia">Invia</button>
           <button type="button" class="secondario" data-azione="copia">Copia il testo</button>
@@ -798,7 +796,7 @@ function htmlImpostazioni(tutte) {
     ${serveBackup ? `<p class="avviso">Le fatture stanno solo su questo telefono. ${giorni === null ? 'Non hai ancora fatto un backup' : `L'ultimo backup è di ${giorni} giorni fa`}: fanne uno da «I tuoi dati e il backup», qui sotto.</p>` : ''}
     <details class="scheda"${serveBackup ? ' open' : ''}>
       <summary>I tuoi dati e il backup</summary>
-      <p class="piccolo">In testa al messaggio per la segretaria.</p>
+      <p class="piccolo">Restano nel backup: nel messaggio per la segretaria non compaiono, la fattura la intesta lei.</p>
       <div class="campo"><label class="nome" for="p-nome">Nome e cognome</label><input id="p-nome" type="text" value="${esc(p.nome)}" maxlength="80"></div>
       <div class="riga" style="margin-top:10px">
         <div class="campo"><label class="nome" for="p-licenza">Licenza</label><input id="p-licenza" type="text" value="${esc(p.licenza)}" maxlength="80"></div>
