@@ -145,8 +145,49 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
    riapertura la modifica è ancora lì e riparte da sola. In `Gestione → Backup e impostazioni` una riga dice
    quante modifiche aspettano.
 
-Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
-impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
+Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze,
+fatture e impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
+
+## Le fatture da far emettere, e il messaggio per la segretaria (versione 188)
+
+Su richiesta del titolare. Quando un cliente chiede la fattura, i dati finora stavano in una
+nota del telefono («FATTURA 01/2026 — DATI CLIENTE — DATI CORSA»), ricopiati a mano ogni volta
+e mandati alla segretaria uno per uno. Adesso c'è **`Gestione → Fatture`**:
+
+- un modulo con **numero, data, ora**, poi **ditta, indirizzo, P.IVA, codice unico** (i dati
+  del cliente) e **totale corsa, tipo di pagamento, da, a** e una nota facoltativa (i dati
+  della corsa). Il **numero si propone da solo** (01/2026, 02/2026… nell'anno della data) e
+  si può cambiare;
+- i **clienti già usati** compaiono come tasti sopra il modulo: un tocco e ditta, indirizzo,
+  P.IVA e codice unico sono al loro posto. Scrivendo il nome a mano si riempiono solo i campi
+  ancora vuoti. Anche gli indirizzi già scritti si ripescano dal suggerimento del campo;
+- prima di salvare l'app chiede, senza bloccare, se la **P.IVA non ha 11 cifre**, se il
+  **codice unico non ha 7 caratteri** o se il **numero c'è già**;
+- **«Manda alla segretaria»**: si sceglie quali (quelle **ancora da inviare**, un mese, o
+  l'anno), si vede il testo esatto — gli stessi blocchi della nota di prima, una fattura dopo
+  l'altra dalla più vecchia, con in cima nome, licenza, P.IVA del tassista e il totale — e il
+  tasto **«Invia»** apre la condivisione dell'iPhone (WhatsApp, Mail, Messaggi). Mandate da
+  lì, le fatture si segnano **inviate** con la data: la volta dopo fra quelle da inviare
+  restano solo le nuove. «Copia il testo» copia e chiede se segnarle. Una fattura si può
+  sempre rimettere «da inviare» dalla sua modifica.
+
+**Le fatture non sono movimenti**: l'incasso della corsa si registra come sempre fra le corse
+della giornata, e incassi, utile e tasse non cambiano di un centesimo (la prova lo controlla).
+
+I dati: un archivio nuovo, `taxi_fatture`, che si sincronizza come le note
+(`artifacts/…/users/{uid}/taxi_fatture`, già coperto dalle regole: `firestore.rules` non
+cambia), entra nel registro delle modifiche in attesa e nel backup (campo `fatture`). Un
+backup di prima non ha le fatture e rientra come sempre, lasciando quelle di adesso; dal
+Cloud e dai backup ogni fattura passa da una pulizia (testi a 200 caratteri, ora e data
+d'invio controllate, senza ditta o senza data vera non entra). Mentre il modulo ha qualcosa
+scritto, un elenco in arrivo dal Mac non lo cancella.
+
+Prove: `prove/testFatture.mjs` (81 controlli) — il modulo dai tasti veri con la fattura
+della foto, il testo del messaggio riga per riga, la condivisione finta (mandata, annullata,
+copiata), i conti fermi, il backup in uscita e in entrata con righe storte, due dispositivi
+col Cloud finto, l'interfaccia a 320, 390 e 1280 px in chiaro e scuro con codice nella ditta.
+Da vedere sull'iPhone vero: il foglio di condivisione e i suggerimenti dei campi sopra la
+tastiera.
 
 ## «Fattura Taxi Torino» anche nei corrispettivi (versione 187)
 
