@@ -2677,7 +2677,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 187;
+        const VERSIONE_APP = 188;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -9051,13 +9051,20 @@
             if (!confirm('Butto via la copia dei file salvata sul telefono e la rifaccio da zero?\n\nServe la rete. I tuoi dati - corse, spese, turni, note, foto - non si toccano.')) return;
             showToast('Butto via la copia salvata...');
             try {
+                // Solo i nostri: nella cartella fatture/ c'e' un'app a parte
+                // (v188) con il suo service worker e la sua copia, che qui
+                // non c'entrano - buttarle via la lascerebbe senza campo.
+                const dellAltraApp = (indirizzo) => {
+                    try { return new URL(indirizzo).pathname.startsWith(new URL('fatture/', document.baseURI).pathname); }
+                    catch (e) { return false; }
+                };
                 if (navigator.serviceWorker) {
                     const registrazioni = await navigator.serviceWorker.getRegistrations();
-                    for (const r of registrazioni) await r.unregister();
+                    for (const r of registrazioni) if (!dellAltraApp(r.scope)) await r.unregister();
                 }
                 if (window.caches) {
                     const chiavi = await caches.keys();
-                    for (const k of chiavi) await caches.delete(k);
+                    for (const k of chiavi) if (!k.startsWith('fatture-')) await caches.delete(k);
                 }
             } catch (err) {
                 console.error('Non sono riuscito a buttare via la copia salvata:', err);

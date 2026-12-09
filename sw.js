@@ -2,7 +2,7 @@
    Cambia il numero di VERSIONE ogni volta che aggiorni l'app:
    è così che il telefono capisce che deve scaricare la versione nuova. */
 
-const VERSIONE = 'taximanager-v187';
+const VERSIONE = 'taximanager-v188';
 
 // File dell'app da tenere sempre disponibili offline
 const FILE_APP = [
@@ -71,12 +71,18 @@ self.addEventListener('install', (evento) => {
   // di chi stava battendo una corsa.
 });
 
-// Attivazione: cancello le cache delle versioni precedenti
+// Attivazione: cancello le cache delle versioni precedenti.
+// Tutte tranne quelle dell'altra app (che cominciano con «fatture-»): le
+// cache sono di tutto il sito, e nella cartella fatture/ vive un'app a
+// parte (v188) con la sua copia offline. Prima si cancellava tutto quello
+// che non era questa versione, e a ogni aggiornamento di TaxiManager l'app
+// delle fatture restava senza copia: senza campo non si apriva piu'. Le
+// copie vecchie di TaxiManager con nomi d'altri tempi se ne vanno ancora.
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     caches.keys()
       .then((chiavi) => Promise.all(
-        chiavi.filter((k) => k !== VERSIONE).map((k) => caches.delete(k))
+        chiavi.filter((k) => k !== VERSIONE && !k.startsWith('fatture-')).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
@@ -160,10 +166,23 @@ function eUnaPaginaDellApp(url) {
   return estensione === 'html' || estensione === 'htm';
 }
 
+// LA CARTELLA DELL'ALTRA APP NON E' NOSTRA
+// In fatture/ c'e' un'app separata, con il suo service worker (v188). Il
+// nostro comanda su tutta la cartella del progetto, sottocartelle comprese:
+// su un telefono dove l'app delle fatture non e' ancora installata, aprendo
+// il suo indirizzo si riceveva la copia salvata di TaxiManager. Di la' non
+// si risponde: va alla rete, o al service worker suo.
+function dellAltraApp(url) {
+  try {
+    return new URL(url).pathname.startsWith(new URL('./fatture/', self.registration.scope).pathname);
+  } catch (err) { return false; }
+}
+
 self.addEventListener('fetch', (evento) => {
   const richiesta = evento.request;
 
   if (richiesta.method !== 'GET') return;
+  if (dellAltraApp(richiesta.url)) return;
   // Estensioni del browser e simili: non sono roba nostra
   if (!richiesta.url.startsWith('http')) return;
   if (daNonIntercettare(richiesta.url)) return;
