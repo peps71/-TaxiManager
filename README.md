@@ -168,8 +168,11 @@ e mandati alla segretaria uno per uno. Adesso c'è **`Gestione → Fatture`**:
   l'altra dalla più vecchia, con in cima nome, licenza, P.IVA del tassista e il totale — e il
   tasto **«Invia»** apre la condivisione dell'iPhone (WhatsApp, Mail, Messaggi). Mandate da
   lì, le fatture si segnano **inviate** con la data: la volta dopo fra quelle da inviare
-  restano solo le nuove. «Copia il testo» copia e chiede se segnarle. Una fattura si può
-  sempre rimettere «da inviare» dalla sua modifica.
+  restano solo le nuove. Dopo «Invia» e dopo «Copia il testo» l'app **chiede** se segnarle
+  (sull'iPhone la condivisione risulta riuscita anche scegliendo «Copia» o annullando dentro
+  WhatsApp). Una fattura si può sempre rimettere «da inviare» dalla sua modifica;
+- il modulo tiene una **bozza**: cambiare il menu «Quali fatture», l'anno o aprire un'altra
+  fattura non cancella quello che si stava scrivendo davanti al cliente. «Svuota» la toglie.
 
 **Le fatture non sono movimenti**: l'incasso della corsa si registra come sempre fra le corse
 della giornata, e incassi, utile e tasse non cambiano di un centesimo (la prova lo controlla).
@@ -182,7 +185,11 @@ Cloud e dai backup ogni fattura passa da una pulizia (testi a 200 caratteri, ora
 d'invio controllate, senza ditta o senza data vera non entra). Mentre il modulo ha qualcosa
 scritto, un elenco in arrivo dal Mac non lo cancella.
 
-Prove: `prove/testFatture.mjs` (81 controlli) — il modulo dai tasti veri con la fattura
+La revisione (`code-reviewer`) ha trovato prima della consegna la bozza che si perdeva, una modifica
+che restava aperta cambiando scheda, un numero inventato cambiando la data di una fattura senza
+numero, e «1/2026» non riconosciuto doppio di «01/2026»: corretti e provati.
+
+Prove: `prove/testFatture.mjs` (94 controlli) — il modulo dai tasti veri con la fattura
 della foto, il testo del messaggio riga per riga, la condivisione finta (mandata, annullata,
 copiata), i conti fermi, il backup in uscita e in entrata con righe storte, due dispositivi
 col Cloud finto, l'interfaccia a 320, 390 e 1280 px in chiaro e scuro con codice nella ditta.
