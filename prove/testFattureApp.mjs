@@ -136,10 +136,15 @@ await caso('1. IL MODULO DAI TASTI VERI', async () => {
   ok(p.dialoghi.length === 1 && /11 cifre/.test(p.dialoghi[0]) && /7 caratteri/.test(p.dialoghi[0]) && /già una fattura numero 1\/2026/.test(p.dialoghi[0]),
      'P.IVA corta, codice di 5 e «1/2026» doppio di «01/2026»: una domanda', p.dialoghi);
   ok((await disco(p)).length === 1, 'con «no» non si salva');
+  p.risposta = false; p.dialoghi = [];
+  await p.fill('#f-piva', '09413051006'); await p.fill('#f-codice', 'SUBM7ON'); await p.fill('#f-numero', '02/2026'); await salva(p);
+  ok(p.dialoghi.length === 1 && /09413051006» non torna/.test(p.dialoghi[0]), 'P.IVA di 11 cifre con la cifra di controllo sbagliata: chiede', p.dialoghi);
   p.risposta = true;
+  await p.fill('#f-importo', '20,004');
   await p.fill('#f-piva', '09413051005'); await p.fill('#f-codice', 'SUBM7ON'); await p.fill('#f-numero', '02/2026');
   p.dialoghi = []; await salva(p);
   ok(p.dialoghi.length === 0 && (await disco(p)).length === 2, 'corretta, la seconda si salva senza domande', p.dialoghi);
+  ok((await disco(p)).find(x => x.numero === '02/2026').importo === 20, '«20,004» si salva ai centesimi: 20');
 
   // Modifica e numero che non si inventa
   const id2 = (await disco(p)).find(x => x.numero === '02/2026').id;
@@ -164,12 +169,24 @@ await caso('1. IL MODULO DAI TASTI VERI', async () => {
 await caso('2. LA BOZZA', async () => {
   const p = await pagina();
   await iniziaCon(p, { fatture_archivio: [{ id: '1', data: '2026-03-02', numero: '01/2026', ditta: 'Altra', importo: 10, inviata: '' }] });
-  await p.fill('#f-ditta', 'Bozza SRL'); await p.fill('#f-piva', '09413051005'); await p.fill('#f-importo', '36,50'); await p.selectOption('#f-pagamento', 'Contanti');
+  ok(await p.locator('[data-azione="svuota"]').isHidden(), 'modulo vuoto: «Svuota» non si vede');
+  await p.fill('#f-ditta', 'Bozza SRL');
+  ok(await p.locator('[data-azione="svuota"]').isVisible(), 'appena si scrive, «Svuota» compare');
+  await p.fill('#f-piva', '09413051005'); await p.fill('#f-importo', '36,50'); await p.selectOption('#f-pagamento', 'Contanti');
   await p.selectOption('#scelta', '2026-03'); await p.waitForTimeout(80);
   ok(await p.inputValue('#f-ditta') === 'Bozza SRL' && await p.inputValue('#f-importo') === '36,50' && await p.inputValue('#f-pagamento') === 'Contanti',
      'cambiato «Quali fatture»: il modulo scritto resta');
   await p.click('[data-fattura="1"] .matita'); await p.click('[data-azione="annulla"]');
   ok(await p.inputValue('#f-ditta') === 'Bozza SRL', 'aperta un\'altra fattura e annullato: torna la bozza');
+  // Le correzioni a una fattura aperta non si perdono al ridisegno
+  await p.click('[data-fattura="1"] .matita'); await p.fill('#f-ditta', 'Altra corretta'); await p.fill('#f-importo', '11');
+  await p.selectOption('#scelta', 'da-inviare'); await p.waitForTimeout(80);
+  ok(await p.inputValue('#f-ditta') === 'Altra corretta' && await p.inputValue('#f-importo') === '11' && await p.locator('#modulo.in-modifica').count() === 1,
+     'in modifica, cambiato «Quali fatture»: le correzioni restano');
+  await p.evaluate(() => { document.querySelector('details').open = true; }); await p.click('[data-azione="profilo"]'); await p.waitForTimeout(80);
+  ok(await p.inputValue('#f-ditta') === 'Altra corretta', 'e restano anche dopo «Salva i tuoi dati»');
+  await p.click('[data-azione="annulla"]');
+  ok(await p.inputValue('#f-ditta') === 'Bozza SRL' && (await disco(p))[0].ditta === 'Altra', 'Annulla: la fattura resta com\'era, torna la bozza nuova');
   await p.reload(); await p.waitForSelector('#modulo');
   ok(await p.inputValue('#f-ditta') === 'Bozza SRL' && await p.inputValue('#f-piva') === '09413051005', 'chiusa e riaperta l\'app: la bozza c\'e\' ancora');
   await p.click('[data-azione="svuota"]');
@@ -230,13 +247,27 @@ await caso('4. IL BACKUP', async () => {
   const pacco = JSON.parse(readFileSync(file, 'utf8'));
   ok(/^fatture-taxi_\d{4}-\d{2}-\d{2}\.json$/.test(scarico.suggestedFilename()) && pacco.app === 'fatture-taxi' && pacco.fatture.length === 1 && pacco.fatture[0].ditta === 'Synthesis SRL',
      'il backup esce in un file col giorno nel nome, con le fatture', scarico.suggestedFilename());
-  ok(await p.locator('.avviso').count() === 0, 'fatto il backup, l\'avviso se ne va');
+  await p.waitForTimeout(600);
+  ok(p.dialoghi.some(d => /Hai salvato il file «fatture-taxi_/.test(d)), 'dopo lo scarico chiede se il file e\' salvato davvero', p.dialoghi);
+  ok(await p.locator('.avviso').count() === 0, 'detto di si\', l\'avviso se ne va');
+  // Detto di no: il backup non si segna
+  await p.evaluate(() => { localStorage.removeItem('fatture_ultimo_backup'); }); await p.reload(); await p.waitForSelector('#modulo');
+  await p.evaluate(() => { navigator.canShare = undefined; });
+  p.risposta = false;
+  await Promise.all([p.waitForEvent('download'), p.click('[data-azione="backup"]')]); await p.waitForTimeout(600);
+  ok(await p.evaluate(() => localStorage.fatture_ultimo_backup === undefined) && await p.locator('.avviso').count() === 1, 'detto di no: il backup non si segna e l\'avviso resta');
+  p.risposta = true;
   // Rientra: svuotato e rimesso
   await p.evaluate(() => { localStorage.fatture_archivio = '[]'; }); await p.reload(); await p.waitForSelector('#modulo');
   p.dialoghi = [];
   await p.setInputFiles('#scegli-backup', file); await p.waitForTimeout(200);
   ok(p.dialoghi.length === 1 && /1 fatture: 1 nuove/.test(p.dialoghi[0]), 'prima chiede, dicendo quante entrano', p.dialoghi);
   ok((await disco(p)).length === 1 && (await disco(p))[0].ditta === 'Synthesis SRL', 'e rientra');
+  // Segnata inviata dopo il backup: rimettere il backup vecchio non la fa tornare «da inviare»
+  await p.evaluate(() => { const a = JSON.parse(localStorage.fatture_archivio); a[0].inviata = '2026-04-25'; localStorage.fatture_archivio = JSON.stringify(a); });
+  await p.reload(); await p.waitForSelector('#modulo');
+  p.dialoghi = []; await p.setInputFiles('#scegli-backup', file); await p.waitForTimeout(200);
+  ok((await disco(p))[0].inviata === '2026-04-25' && /già inviata resta inviata/.test(p.dialoghi[0] || ''), 'un backup di prima dell\'invio non toglie il segno «inviata» (niente fatture doppie)', await disco(p));
   // Righe storte e un'altra fattura in piu'
   const storto = { app: 'fatture-taxi', versione: 1, fatture: [
     { id: '2', data: '2026-05-02', ditta: '  Ditta\ncon a capo  ', importo: '12,50', ora: '25:99', inviata: 'ieri', piva: 9413051005, nota: { x: 1 } },
@@ -315,6 +346,14 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
     await p.waitForFunction(() => caches.keys().then(k => k.some(x => x.startsWith('fatture-'))), null, { timeout: 15000 }).catch(() => {});
     const regs = await p.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.map(x => new URL(x.scope).pathname).sort()));
     ok(JSON.stringify(regs) === '["/","/fatture/"]', 'due service worker, ognuno sulla sua cartella', regs);
+    // L'iPhone, toccando «Aggiungi alla schermata Home», apre l'icona:
+    // deve ricevere l'icona, non la pagina
+    await p.goto(BASE + 'fatture/'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => !!navigator.serviceWorker.controller), 'la pagina delle fatture e\' servita dal suo service worker');
+    const icona = await p.goto(BASE + 'fatture/icona-180.png');
+    ok((icona.headers()['content-type'] || '').startsWith('image/png'), 'navigando verso l\'icona arriva una PNG, non la pagina', icona.headers()['content-type']);
+    const man = await p.goto(BASE + 'fatture/manifest.webmanifest');
+    ok(/Fatture Taxi/.test(await man.text()), 'e verso il manifesto arriva il manifesto');
     // Esce un TaxiManager nuovo: si installa e prende il comando
     swTaxi = swTaxi.replace(/const VERSIONE = 'taximanager-v\d+'/, "const VERSIONE = 'taximanager-v999'");
     await p.goto(BASE);
@@ -333,6 +372,12 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
     ok(await p.title() === 'Fatture Taxi' && await p.locator('#modulo').count() === 1, 'senza rete le fatture si aprono dalla copia salvata');
     await p.goto(BASE).catch(() => {}); await p.waitForTimeout(500);
     ok(/TaxiManager/.test(await p.title()), 'e anche TaxiManager, dalla sua', await p.title());
+    // «Butto via la copia salvata» di TaxiManager: tocca solo la sua
+    spento = false;
+    await p.goto(BASE); await p.waitForFunction(() => typeof window.rifaiCopiaSalvata === 'function', null, { timeout: 15000 });
+    await p.evaluate(() => rifaiCopiaSalvata()); await p.waitForTimeout(1500);
+    const dopoRifai = await p.evaluate(async () => ({ regs: (await navigator.serviceWorker.getRegistrations()).map(x => new URL(x.scope).pathname), chiavi: await caches.keys() }));
+    ok(dopoRifai.regs.includes('/fatture/') && dopoRifai.chiavi.some(k => k.startsWith('fatture-')), '«Butto via la copia salvata» di TaxiManager lascia service worker e copia delle fatture', dopoRifai);
     // Senza rete TaxiManager prova ad aggiornarsi e il browser se ne lamenta:
     // e' di TaxiManager, succede anche senza le fatture, e non e' un errore loro.
     const errori = p.errori.filter(e => !/Failed to update a ServiceWorker for scope \('http:\/\/127\.0\.0\.1:\d+\/'\)/.test(e));

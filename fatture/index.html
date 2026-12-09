@@ -136,7 +136,7 @@
   <h1>Fatture Taxi</h1>
   <span class="versione" id="versione"></span>
 </header>
-<main id="app" aria-live="polite"></main>
+<main id="app"></main>
 <div id="messaggio-toast" role="status"></div>
 <input type="file" id="scegli-backup" accept="application/json,.json" class="sr" tabindex="-1" aria-hidden="true">
 
@@ -162,7 +162,7 @@
 //  NON SONO INCASSI. La corsa si registra in TaxiManager come sempre; qui ci
 //  sono solo i dati per la fattura.
 // ============================================================
-const VERSIONE = 1;
+const VERSIONE = 2;
 const CHIAVE_ARCHIVIO = 'fatture_archivio';
 const CHIAVE_PROFILO = 'fatture_profilo';
 const CHIAVE_BOZZA = 'fatture_bozza';
@@ -177,9 +177,14 @@ const ID_BUONO = /^[A-Za-z0-9_-]{1,64}$/;
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 // Un backup e' un file come un altro: oltre questa misura non si legge.
 const BACKUP_PESO_MAX = 5 * 1024 * 1024;
-const FATTURE_MAX = 20000;
+// Sul Mac e in Safari lo spazio del sito e' uno solo, diviso con
+// TaxiManager (che si tiene sotto i 5 MB): duemila fatture sono un mezzo
+// mega, e anni di lavoro.
+const FATTURE_MAX = 2000;
 
-const stato = { inModifica: null, scelta: 'da-inviare' };
+// bozzaModifica: le correzioni non ancora salvate alla fattura aperta con la
+// matita. Sta in memoria, non sul disco: la fattura vera c'e' gia'.
+const stato = { inModifica: null, scelta: 'da-inviare', bozzaModifica: null };
 
 // ------------------------------------------------------------
 //  ATTREZZI
@@ -315,14 +320,26 @@ function valore(id) { const el = document.getElementById(id); return el ? String
 // telefono. Ditta e P.IVA battute davanti al cliente non devono sparire:
 // la bozza sta sul disco finche' non si salva o non si tocca «Svuota».
 function ricordaBozza() {
-  if (stato.inModifica) return;
   const b = {};
   CAMPI_BOZZA.forEach(k => { const el = document.getElementById('f-' + k); if (el) b[k] = String(el.value || ''); });
+  // In modifica le correzioni restano in memoria, cosi' un ridisegno (il
+  // menu «Quali fatture», «Salva i tuoi dati», un invio) non le butta via.
+  if (stato.inModifica) {
+    const spunta = document.getElementById('f-inviata');
+    stato.bozzaModifica = Object.assign(b, { id: stato.inModifica, spunta: !!(spunta && spunta.checked) });
+    return;
+  }
   const n = document.getElementById('f-numero');
   b.proposto = n ? String(n.dataset.proposto || '') : '';
   const vuota = ['ditta', 'indirizzo', 'piva', 'codice', 'importo', 'da', 'a', 'nota'].every(k => !String(b[k] || '').trim());
-  if (vuota && b.numero === b.proposto) { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* pazienza */ } return; }
+  const tasto = document.querySelector('[data-azione="svuota"]');
+  if (vuota && b.numero === b.proposto) {
+    try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* pazienza */ }
+    if (tasto) tasto.hidden = true;
+    return;
+  }
   scrivi(CHIAVE_BOZZA, b);
+  if (tasto) tasto.hidden = false;
 }
 function bozza() {
   const b = leggi(CHIAVE_BOZZA, null);
@@ -374,14 +391,32 @@ function leggiModulo() {
   if (!f.ditta) { avvisa('Scrivi a chi va fatta la fattura (la ditta).'); return null; }
   if (!Number.isFinite(importo) || importo <= 0) { avvisa('Scrivi il totale della corsa.'); return null; }
   if (importo >= 1e7) { avvisa('Il totale della corsa non torna: controlla la cifra.'); return null; }
+  // Ai centesimi: il totale del messaggio e' sempre la somma delle righe
+  // che si vedono.
+  f.importo = Math.round(importo * 100) / 100;
   return f;
 }
 
 // Quello che non blocca ma va guardato: la segretaria con una partita IVA
 // di dieci cifre non emette niente, e lo scopre dopo.
+// La cifra di controllo della partita IVA: la stessa regola di
+// partitaIvaValida in TaxiManager. Una cifra battuta storta di solito la fa
+// saltare, ed e' proprio quello che la segretaria scopre dopo.
+function cifraControlloBuona(t) {
+  let somma = 0;
+  for (let i = 0; i < 11; i++) {
+    let n = parseInt(t[i], 10);
+    if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+    somma += n;
+  }
+  return somma % 10 === 0;
+}
+
 function dubbi(f, idEscluso) {
   const d = [];
-  if (f.piva && !/^(IT)?\d{11}$/.test(f.piva) && !/^[A-Z0-9]{16}$/.test(f.piva)) d.push(`La partita IVA «${f.piva}» non ha 11 cifre.`);
+  const undici = /^(IT)?(\d{11})$/.exec(f.piva);
+  if (f.piva && !undici && !/^[A-Z0-9]{16}$/.test(f.piva)) d.push(`La partita IVA «${f.piva}» non ha 11 cifre.`);
+  else if (undici && !cifraControlloBuona(undici[2])) d.push(`La partita IVA «${f.piva}» non torna: probabilmente c'è una cifra sbagliata.`);
   if (f.codice && !/^[A-Z0-9]{7}$/.test(f.codice)) d.push(`Il codice unico «${f.codice}» di solito ha 7 caratteri.`);
   if (f.numero && fatture().some(x => x.id !== idEscluso && chiaveNumero(x.numero) === chiaveNumero(f.numero))) d.push(`C'è già una fattura numero ${f.numero}.`);
   return d;
@@ -406,26 +441,34 @@ function salvaDalModulo() {
   }
   if (!salvaFatture(elenco)) return;
   stato.inModifica = null;
+  stato.bozzaModifica = null;
   if (!vecchia) { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* pazienza */ } }
   avvisa(vecchia ? `Fattura ${f.numero} aggiornata.` : `Fattura ${f.numero} per ${f.ditta} salvata.`);
   disegna();
   window.scrollTo(0, 0);
 }
 
+// Un'altra fattura aperta mentre si correggeva questa: le correzioni non
+// salvate si perderebbero, e si chiede.
+function correzioniInSospeso(idNuovo) {
+  return stato.inModifica && stato.bozzaModifica && stato.bozzaModifica.id === stato.inModifica && stato.inModifica !== idNuovo;
+}
 function apriModifica(id) {
+  if (correzioniInSospeso(id) && !confirm('Le correzioni alla fattura aperta non sono salvate e si perdono. Apro l\'altra?')) return;
+  stato.bozzaModifica = null;
   stato.inModifica = id;
   disegna();
   const el = document.getElementById('modulo');
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
 }
-function annullaModifica() { stato.inModifica = null; disegna(); }
+function annullaModifica() { stato.inModifica = null; stato.bozzaModifica = null; disegna(); }
 
 function elimina(id) {
   const f = fatture().find(x => x.id === id);
   if (!f) return;
   if (!confirm(`Elimino la fattura ${f.numero} per ${f.ditta} del ${ggMmAaaa(f.data)}?`)) return;
   if (!salvaFatture(fatture().filter(x => x.id !== id))) return;
-  if (stato.inModifica === id) stato.inModifica = null;
+  if (stato.inModifica === id) { stato.inModifica = null; stato.bozzaModifica = null; }
   avvisa('Fattura eliminata.');
   disegna();
 }
@@ -541,19 +584,24 @@ async function faiBackup() {
   const nome = nomeFileBackup();
   let file = null;
   try { file = new File([testo], nome, { type: 'application/json' }); } catch (e) { file = null; }
+  // Si segna il giorno del backup solo se il file c'e' davvero: sull'iPhone
+  // «Salva su File» si puo' chiudere senza salvare, e lo scarico da un'app
+  // sulla schermata Home a volte apre un'anteprima e basta. Un backup
+  // creduto fatto spegne l'avviso per trenta giorni, su dati che stanno
+  // solo sul telefono: per questo si chiede.
+  const segna = () => {
+    if (!confirm(`Hai salvato il file «${nome}» (per esempio in File → iCloud Drive)?`)) { avvisa('Backup non segnato: riprova quando puoi salvarlo.'); return; }
+    scrivi(CHIAVE_BACKUP, oggiISO()); avvisa('Backup fatto.'); disegna();
+  };
   if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: nome });
-      scrivi(CHIAVE_BACKUP, oggiISO()); avvisa('Backup fatto.'); disegna(); return;
-    } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: nome }); segna(); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
   }
   const url = URL.createObjectURL(new Blob([testo], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-  scrivi(CHIAVE_BACKUP, oggiISO());
-  avvisa('Backup scaricato: tienilo su iCloud Drive.');
-  disegna();
+  setTimeout(segna, 300);
 }
 
 // Rimettere un backup: le fatture del file si uniscono a quelle di adesso
@@ -569,17 +617,30 @@ function leggiBackup(file) {
     if (!dati || typeof dati !== 'object' || dati.app !== 'fatture-taxi' || !Array.isArray(dati.fatture)) {
       avvisa('Il file non è un backup delle fatture.'); return;
     }
-    const entrano = dati.fatture.slice(0, FATTURE_MAX).map(pulisci).filter(Boolean);
+    const lette = dati.fatture.slice(0, FATTURE_MAX);
+    const entrano = lette.map(pulisci).filter(Boolean);
     const adesso = fatture();
     const ids = new Set(adesso.map(f => f.id));
     const nuove = entrano.filter(f => !ids.has(f.id)).length;
-    const scartate = dati.fatture.length - entrano.length;
+    const scartate = lette.length - entrano.length;
+    const oltre = dati.fatture.length - lette.length;
     if (!entrano.length) { avvisa('Nel backup non ci sono fatture valide.'); return; }
-    const frase = `Nel backup ci sono ${entrano.length} fatture: ${nuove} nuove, ${entrano.length - nuove} tornano com'erano nel backup. Quelle che ci sono solo adesso restano.`
-      + (scartate ? `\n${scartate} righe del file sono incomplete e si lasciano fuori.` : '') + '\n\nRimetto il backup?';
+    const frase = `Nel backup ci sono ${entrano.length} fatture: ${nuove} nuove, ${entrano.length - nuove} tornano com'erano nel backup. Quelle che ci sono solo adesso restano, e una già inviata resta inviata.`
+      + (scartate ? `\n${scartate} righe del file sono incomplete e si lasciano fuori.` : '')
+      + (oltre ? `\nOltre le prime ${FATTURE_MAX} fatture del file, ${oltre} non entrano.` : '') + '\n\nRimetto il backup?';
     if (!confirm(frase)) return;
+    stato.inModifica = null; stato.bozzaModifica = null;
+    // Con lo stesso identificativo vince il file - tranne il segno
+    // «inviata»: un backup di prima dell'invio lo toglierebbe, e alla
+    // prossima volta la segretaria si troverebbe le stesse fatture due
+    // volte. Se e' segnata da una parte o dall'altra, resta segnata (con la
+    // data piu' vecchia).
     const mappa = new Map(adesso.map(f => [f.id, f]));
-    entrano.forEach(f => mappa.set(f.id, f));
+    entrano.forEach(f => {
+      const c = mappa.get(f.id);
+      const date = [f.inviata, c && c.inviata].filter(Boolean).sort();
+      mappa.set(f.id, Object.assign({}, f, { inviata: date[0] || '' }));
+    });
     if (!salvaFatture(Array.from(mappa.values()))) return;
     const p = dati.profilo;
     if (p && typeof p === 'object' && !leggi(CHIAVE_PROFILO, null)) {
@@ -602,11 +663,15 @@ function htmlModulo(tutte) {
   const f = stato.inModifica ? tutte.find(x => x.id === stato.inModifica) : null;
   if (stato.inModifica && !f) stato.inModifica = null;
   const b = f ? null : bozza();
-  const data = f ? f.data : (b && DATA_BUONA.test(b.data) ? b.data : oggiISO());
+  // La fattura aperta, con sopra le correzioni non ancora salvate.
+  const bm = f && stato.bozzaModifica && stato.bozzaModifica.id === f.id ? stato.bozzaModifica : null;
+  const fm = f ? Object.assign({}, f, bm || {}) : null;
+  const data = f ? (DATA_BUONA.test(fm.data) ? fm.data : f.data) : (b && DATA_BUONA.test(b.data) ? b.data : oggiISO());
   const proposto = f ? '' : prossimoNumero(data.slice(0, 4));
-  const numero = f ? f.numero : (b && b.numero !== b.proposto ? b.numero : proposto);
-  const v = (k) => esc(f ? f[k] : (b ? b[k] : ''));
-  const pagamento = f ? f.pagamento : (b && b.pagamento ? b.pagamento : 'POS');
+  const numero = f ? fm.numero : (b && b.numero !== b.proposto ? b.numero : proposto);
+  const v = (k) => esc(f ? fm[k] : (b ? b[k] : ''));
+  const pagamento = f ? fm.pagamento : (b && b.pagamento ? b.pagamento : 'POS');
+  const inviataSpunta = f ? (bm ? bm.spunta : !!f.inviata) : false;
   const elencoPag = PAGAMENTI.includes(pagamento) || !pagamento ? PAGAMENTI : PAGAMENTI.concat([pagamento]);
   const cl = clienti();
   return `
@@ -643,7 +708,7 @@ function htmlModulo(tutte) {
         <legend class="etichetta">Dati corsa</legend>
         <div class="riga">
           <div class="campo"><label class="nome" for="f-importo">Totale corsa (€)</label>
-            <input id="f-importo" type="text" inputmode="decimal" value="${f ? esc(String(f.importo).replace('.', ',')) : v('importo')}" placeholder="0,00" autocomplete="off"></div>
+            <input id="f-importo" type="text" inputmode="decimal" value="${f ? (bm ? v('importo') : esc(String(f.importo).replace('.', ','))) : v('importo')}" placeholder="0,00" autocomplete="off"></div>
           <div class="campo"><label class="nome" for="f-pagamento">Tipo di pagamento</label>
             <select id="f-pagamento">${elencoPag.map(m => `<option value="${esc(m)}"${m === pagamento ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
         </div>
@@ -657,13 +722,13 @@ function htmlModulo(tutte) {
       </fieldset>
 
       ${f ? `<label class="nome" style="display:flex;gap:10px;align-items:center;margin-top:16px">
-          <input type="checkbox" id="f-inviata"${f.inviata ? ' checked' : ''}> Già inviata alla segretaria${f.inviata ? ' (il ' + esc(ggMmAaaa(f.inviata)) + ')' : ''}</label>` : ''}
+          <input type="checkbox" id="f-inviata"${inviataSpunta ? ' checked' : ''}> Già inviata alla segretaria${f.inviata ? ' (il ' + esc(ggMmAaaa(f.inviata)) + ')' : ''}</label>` : ''}
 
       <div class="tasti">
         <button type="submit" class="primario">${f ? 'Salva le modifiche' : 'Salva la fattura'}</button>
         ${f ? `<button type="button" class="secondario" data-azione="annulla">Annulla</button>
                <button type="button" class="pericolo spinto" data-azione="elimina" data-id="${esc(f.id)}">Elimina</button>`
-            : b ? '<button type="button" class="secondario" data-azione="svuota">Svuota</button>' : ''}
+            : `<button type="button" class="secondario" data-azione="svuota"${b ? '' : ' hidden'}>Svuota</button>`}
       </div>
     </form>`;
 }

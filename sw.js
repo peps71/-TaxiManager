@@ -72,16 +72,17 @@ self.addEventListener('install', (evento) => {
 });
 
 // Attivazione: cancello le cache delle versioni precedenti.
-// Solo le NOSTRE (quelle che cominciano con «taximanager-»): le cache sono
-// di tutto il sito, e nella cartella fatture/ vive un'altra app (v188) con
-// la sua copia offline. Prima si cancellava tutto quello che non era questa
-// versione, e a ogni aggiornamento di TaxiManager l'app delle fatture
-// restava senza copia: senza campo non si apriva piu'.
+// Tutte tranne quelle dell'altra app (che cominciano con «fatture-»): le
+// cache sono di tutto il sito, e nella cartella fatture/ vive un'app a
+// parte (v188) con la sua copia offline. Prima si cancellava tutto quello
+// che non era questa versione, e a ogni aggiornamento di TaxiManager l'app
+// delle fatture restava senza copia: senza campo non si apriva piu'. Le
+// copie vecchie di TaxiManager con nomi d'altri tempi se ne vanno ancora.
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     caches.keys()
       .then((chiavi) => Promise.all(
-        chiavi.filter((k) => k.startsWith('taximanager-') && k !== VERSIONE).map((k) => caches.delete(k))
+        chiavi.filter((k) => k !== VERSIONE && !k.startsWith('fatture-')).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
