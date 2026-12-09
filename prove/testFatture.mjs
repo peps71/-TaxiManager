@@ -393,57 +393,6 @@ await caso('5. L\'INTERFACCIA: 320, 390 E 1280 PX, CHIARO E SCURO', async () => 
   }
 });
 
-// ------------------------------------------------------------------
-// Dalla revisione: il modulo mezzo scritto non si perde ai ridisegni della
-// sua scheda, la modifica non resta appesa cambiando scheda, la data di una
-// fattura senza numero non gliene inventa uno, «1/2026» e «01/2026» sono
-// doppi, un a capo nella ditta diventa uno spazio.
-await caso('6. LA BOZZA DEL MODULO E I CASI DELLA REVISIONE', async () => {
-  const p = await paginaSenzaCloud();
-  const F0 = { id: '1745000000000009', data: '2026-03-02', numero: '', ditta: 'Senza\nNumero', importo: 10, inviata: '' };
-  await iniziaCon(p, { taxi_fatture: [F0] });
-  await apriFatture(p);
-  ok(await p.evaluate(() => window.fatture.length === 1 && fattureLette()[0].ditta === 'Senza Numero'), 'un a capo nella ditta si legge come uno spazio');
-  await p.fill('#fatt-ditta', 'Bozza SRL'); await p.fill('#fatt-piva', '09413051005'); await p.fill('#fatt-importo', '36,50');
-  await p.selectOption('#fatt-pagamento', 'Contanti');
-  await p.selectOption('#fatt-report-scelta', '2026-03'); await p.waitForTimeout(100);
-  ok(await p.inputValue('#fatt-ditta') === 'Bozza SRL' && await p.inputValue('#fatt-piva') === '09413051005'
-     && await p.inputValue('#fatt-importo') === '36,50' && await p.inputValue('#fatt-pagamento') === 'Contanti',
-     'cambiato «Quali fatture»: ditta, P.IVA, totale e pagamento restano');
-  ok(await p.evaluate(() => formConDatiNonSalvati()), 'col modulo scritto, un elenco dal Cloud non ridisegna');
-  // La matita su un'altra fattura, poi Annulla: la bozza torna
-  await p.click('[data-fattura] button'); await p.waitForTimeout(100);
-  ok((await p.inputValue('#fatt-ditta')) === 'Senza Numero', 'la matita apre la fattura da modificare');
-  await p.fill('#fatt-data', '2026-03-05'); await p.dispatchEvent('#fatt-data', 'change');
-  ok(await p.inputValue('#fatt-numero') === '', 'in modifica, cambiata la data, il numero vuoto resta vuoto');
-  await p.click('#fatt-modulo button:has-text("Annulla")'); await p.waitForTimeout(100);
-  ok(await p.inputValue('#fatt-ditta') === 'Bozza SRL', 'Annulla: torna la bozza');
-  // Cambiare scheda con una modifica aperta
-  await p.click('[data-fattura] button'); await p.waitForTimeout(100);
-  await p.evaluate(() => switchTab('giornata')); await p.waitForTimeout(100);
-  ok(await p.evaluate(() => window.fatturaInModifica === null && !formConDatiNonSalvati()), 'cambiata scheda: niente resta in modifica, e fuori dalla scheda non si blocca niente');
-  await apriFatture(p);
-  ok(await p.inputValue('#fatt-ditta') === 'Bozza SRL', 'tornando, il modulo e\' quello nuovo con la bozza');
-  // Numero doppio scritto in un'altra forma
-  await p.evaluate(() => { window.fatture[0].numero = '01/2026'; salvaFatture(); });
-  await p.fill('#fatt-numero', '1/2026');
-  p.risposta = false; p.dialoghi = [];
-  await p.click('#fatt-modulo button[type=submit]'); await p.waitForTimeout(100);
-  ok(p.dialoghi.some(d => /già una fattura numero 1\/2026/.test(d)), '«1/2026» e «01/2026» sono lo stesso numero', p.dialoghi);
-  p.risposta = true;
-  await p.fill('#fatt-numero', '02/2026');
-  await p.click('#fatt-modulo button[type=submit]'); await p.waitForTimeout(100);
-  ok(await p.evaluate(() => window.fatture.length === 2 && window.bozzaFattura === null), 'salvata: la bozza se ne va');
-  ok(await p.inputValue('#fatt-ditta') === '' && await p.inputValue('#fatt-numero') === '03/2026' || await p.evaluate(() => new Date().getFullYear() !== 2026),
-     'e il modulo torna vuoto col numero dopo');
-  // Svuota
-  await p.fill('#fatt-ditta', 'Da buttare'); await p.selectOption('#fatt-report-scelta', 'da-inviare'); await p.waitForTimeout(100);
-  await p.click('#fatt-modulo button:has-text("Svuota")'); await p.waitForTimeout(100);
-  ok(await p.inputValue('#fatt-ditta') === '', '«Svuota» toglie la bozza');
-  ok(p.errori.length === 0, 'nessun errore JS', p.errori);
-  await p.context().close();
-});
-
 await b.close();
 console.log(`\nfatture: ${passati} ok, ${guai} da guardare${guai ? ' ***' : ''}`);
 process.exit(0);

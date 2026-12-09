@@ -5214,9 +5214,7 @@
         function pulisciFattura(x) {
             if (!x || typeof x !== 'object' || !idBackupBuono(x.id)) return null;
             if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.data || ''))) return null;
-            // Ogni campo sta su una riga: un a capo arrivato da fuori diventa
-            // uno spazio (dentro l'onclick del tasto del cliente lo chiuderebbe).
-            const testo = (v) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LUNGHEZZA_TESTO_FATTURA)
+            const testo = (v) => typeof v === 'string' ? v.trim().slice(0, LUNGHEZZA_TESTO_FATTURA)
                 : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
             const f = { id: String(x.id), data: String(x.data) };
             TESTI_FATTURA.forEach(k => { f[k] = testo(x[k]); });
@@ -5284,7 +5282,6 @@
             metti('fatt-indirizzo', c.indirizzo);
             metti('fatt-piva', c.piva);
             metti('fatt-codice', c.codice);
-            ricordaBozzaFattura();
             if (tutto) { const el = document.getElementById('fatt-importo'); if (el) el.focus(); }
         }
 
@@ -5293,39 +5290,11 @@
         function fatturaDataCambiata(v) {
             const el = document.getElementById('fatt-numero');
             if (!el || !/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) return;
-            // In modifica non c'e' un numero proposto: quello della fattura,
-            // anche vuoto, resta suo.
-            if (!el.dataset.proposto || window.fatturaInModifica) return;
             if (el.value === el.dataset.proposto) {
                 const nuovo = prossimoNumeroFattura(String(v).slice(0, 4));
                 el.value = nuovo;
                 el.dataset.proposto = nuovo;
-                ricordaBozzaFattura();
             }
-        }
-
-        // LA BOZZA DEL MODULO
-        // Il modulo sta in cima alla scheda e la scheda si ridisegna per
-        // tante ragioni: il menu «Quali fatture», l'anno, la matita di
-        // un'altra fattura. Senza bozza, ditta e P.IVA battute davanti al
-        // cliente sparivano al primo ridisegno. Si tiene in memoria finche'
-        // l'app resta aperta, e se ne va salvando o col tasto «Svuota».
-        const CAMPI_BOZZA_FATTURA = ['numero', 'data', 'ora', 'ditta', 'indirizzo', 'piva', 'codice', 'importo', 'pagamento', 'da', 'a', 'nota'];
-        function ricordaBozzaFattura() {
-            if (window.fatturaInModifica) return;
-            const b = {};
-            CAMPI_BOZZA_FATTURA.forEach(k => {
-                const el = document.getElementById('fatt-' + k);
-                if (el) b[k] = String(el.value || '');
-            });
-            const el = document.getElementById('fatt-numero');
-            b.proposto = el ? String(el.dataset.proposto || '') : '';
-            window.bozzaFattura = b;
-        }
-
-        function svuotaBozzaFattura() {
-            window.bozzaFattura = null;
-            renderContent();
         }
 
         // Quello che il modulo dice, controllato. null se manca qualcosa di
@@ -5350,19 +5319,6 @@
             return f;
         }
 
-        // «1/2026» e «01/2026» sono lo stesso numero (prossimoNumeroFattura
-        // li conta cosi'); un numero scritto in un'altra forma si confronta
-        // come testo, senza spazi e senza badare alle maiuscole.
-        function chiaveNumeroFattura(n) {
-            const t = String(n || '').replace(/\s+/g, '').toUpperCase();
-            const m = /^(\d{1,6})\/(\d{4})$/.exec(t);
-            return m ? parseInt(m[1], 10) + '/' + m[2] : t;
-        }
-        function stessoNumeroFattura(a, b) {
-            const x = chiaveNumeroFattura(a);
-            return !!x && x === chiaveNumeroFattura(b);
-        }
-
         // Quello che non blocca ma va guardato: la segretaria con una
         // partita IVA di dieci cifre non emette niente, e lo scopre dopo.
         function dubbiFattura(f, idEscluso) {
@@ -5374,7 +5330,7 @@
                 dubbi.push(`Il codice unico «${f.codice}» di solito ha 7 caratteri.`);
             }
             if (f.numero && elencoFatture().some(x => x && String(x.id) !== String(idEscluso)
-                && stessoNumeroFattura(x.numero, f.numero))) {
+                && String(x.numero || '').replace(/\s+/g, '') === f.numero.replace(/\s+/g, ''))) {
                 dubbi.push(`C'è già una fattura numero ${f.numero}.`);
             }
             return dubbi;
@@ -5401,7 +5357,6 @@
             salvaFatture();
             if (window.saveFatturaToCloud) window.saveFatturaToCloud(fattura);
             window.fatturaInModifica = null;
-            if (!vecchia) window.bozzaFattura = null;
             showToast(vecchia ? `Fattura ${f.numero || ''} aggiornata.` : `Fattura ${f.numero || ''} per ${f.ditta} salvata.`);
             renderContent();
         }
@@ -5530,11 +5485,9 @@
             renderContent();
         }
 
-        // Copiare: prima navigator.clipboard (vuole https e il tocco
-        // dell'utente, che qui c'e'); se non va, si seleziona il riquadro del
-        // testo e si chiede la copia al vecchio modo - che sull'iPhone, su un
-        // riquadro di sola lettura, spesso non seleziona niente: per questo
-        // il messaggio d'errore dice di tenere premuto sul testo.
+        // Copiare senza navigator.clipboard (che vuole https, e sull'iPhone
+        // a volte un permesso): si seleziona il riquadro del testo e si
+        // chiede la copia al vecchio modo.
         async function copiaTestoFatture() {
             const lista = fattureDelReport();
             if (!lista.length) { showToast('Non ci sono fatture da mandare.'); return; }
@@ -5560,7 +5513,7 @@
 
         // Il tasto «Invia»: il foglio di condivisione dell'iPhone (WhatsApp,
         // Mail, Messaggi...) con il testo gia' scritto. Chiuso senza scegliere
-        // non segna niente e non chiede; dove la condivisione non c'e' (il Mac con un
+        // non segna niente; dove la condivisione non c'e' (il Mac con un
         // browser vecchio) si copia il testo.
         async function inviaFattureSegretaria() {
             const lista = fattureDelReport();
@@ -5576,10 +5529,9 @@
                 copiaTestoFatture();
                 return;
             }
-            // Sull'iPhone la condivisione «riesce» anche scegliendo «Copia» o
-            // un'app e poi annullando dentro l'app: non si sa se e' partita
-            // davvero, quindi si chiede, come dopo «Copia il testo».
-            chiediSegnaInviate(lista);
+            const n = segnaFattureInviate(lista.map(f => f.id));
+            showToast(n ? (n === 1 ? 'Inviata: la fattura è segnata come mandata.' : `Inviate: ${n} fatture segnate come mandate.`) : 'Inviato.');
+            renderContent();
         }
 
         function elencoNote() {
@@ -8027,7 +7979,6 @@
             window.editRecordId = null;
             window.veicoloInModifica = null;
             window.manutenzioneInModifica = null;
-            window.fatturaInModifica = null;
             try { localStorage.setItem('taxi_tab', tabId); } catch (e) { /* spazio esaurito: pazienza */ }
             const main = document.getElementById('main-container');
             if (main) main.scrollTop = 0;
@@ -13135,25 +13086,21 @@
             const id = window.fatturaInModifica;
             const f = id ? fattureLette().find(x => String(x.id) === String(id)) : null;
             if (id && !f) window.fatturaInModifica = null;
-            const bozza = !f && window.bozzaFattura ? window.bozzaFattura : null;
-            const data = f ? f.data : (bozza && /^\d{4}-\d{2}-\d{2}$/.test(bozza.data) ? bozza.data : oggiISO());
-            // Il numero proposto si rifa' (nel frattempo se ne puo' essere
-            // salvata un'altra); quello della bozza resta solo se era scritto a mano.
+            const data = f ? f.data : oggiISO();
             const proposto = f ? '' : prossimoNumeroFattura(data.slice(0, 4));
-            const numeroBozza = bozza && bozza.numero !== bozza.proposto ? bozza.numero : proposto;
-            const v = (k) => esc(f ? (f[k] || '') : (bozza ? (bozza[k] || '') : ''));
+            const v = (k) => esc(f ? (f[k] || '') : '');
             const clienti = clientiFatture();
-            const pagamento = f ? f.pagamento : (bozza && bozza.pagamento ? bozza.pagamento : 'POS');
+            const pagamento = f ? f.pagamento : 'POS';
             const campo = 'w-full p-2.5 border rounded-lg outline-none focus:ring-2 focus:ring-yellow-400';
             const etichetta = 'block text-xs font-bold text-gray-700 mb-1';
             return `
-                <form id="fatt-modulo" onsubmit="salvaFatturaDalModulo(event)" oninput="ricordaBozzaFattura()" onchange="ricordaBozzaFattura()" class="bg-white p-5 rounded-2xl shadow-sm border ${f ? 'border-yellow-400' : 'border-gray-100'} space-y-4">
+                <form id="fatt-modulo" onsubmit="salvaFatturaDalModulo(event)" class="bg-white p-5 rounded-2xl shadow-sm border ${f ? 'border-yellow-400' : 'border-gray-100'} space-y-4">
                     <p class="etichetta block">${f ? `Modifica la fattura ${esc(f.numero || '')}` : 'Nuova fattura'}</p>
 
                     <div class="flex flex-wrap gap-2">
                         <div class="w-28">
                             <label for="fatt-numero" class="${etichetta}">Numero</label>
-                            <input type="text" id="fatt-numero" value="${f ? v('numero') : esc(numeroBozza)}" data-proposto="${esc(proposto)}" placeholder="01/2026" class="${campo}" />
+                            <input type="text" id="fatt-numero" value="${f ? v('numero') : esc(proposto)}" data-proposto="${esc(proposto)}" placeholder="01/2026" class="${campo}" />
                         </div>
                         <div class="min-w-[8rem] flex-1">
                             <label for="fatt-data" class="${etichetta}">Data</label>
@@ -13189,7 +13136,7 @@
                         <div class="flex flex-wrap gap-2">
                             <div class="flex-1 min-w-[8rem]">
                                 <label for="fatt-piva" class="${etichetta}">P.IVA</label>
-                                <input type="text" id="fatt-piva" autocapitalize="characters" value="${v('piva')}" maxlength="20" autocomplete="off" placeholder="11 cifre" class="${campo}" />
+                                <input type="text" id="fatt-piva" inputmode="numeric" value="${v('piva')}" maxlength="20" autocomplete="off" placeholder="11 cifre" class="${campo}" />
                             </div>
                             <div class="flex-1 min-w-[8rem]">
                                 <label for="fatt-codice" class="${etichetta}">Codice Unico</label>
@@ -13203,7 +13150,7 @@
                         <div class="flex flex-wrap gap-2">
                             <div class="w-28">
                                 <label for="fatt-importo" class="${etichetta}">Totale corsa</label>
-                                <input type="text" inputmode="decimal" id="fatt-importo" required value="${f ? esc(String(f.importo).replace('.', ',')) : v('importo')}" placeholder="0,00" class="${campo}" />
+                                <input type="text" inputmode="decimal" id="fatt-importo" required value="${f ? esc(String(f.importo).replace('.', ',')) : ''}" placeholder="0,00" class="${campo}" />
                             </div>
                             <div class="flex-1 min-w-[8rem]">
                                 <label for="fatt-pagamento" class="${etichetta}">Tipo di pagamento</label>
@@ -13238,8 +13185,7 @@
                         <button type="submit" class="flex-1 sm:flex-none bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-2.5 px-5 rounded-xl text-sm">${f ? 'Salva le modifiche' : 'Salva la fattura'}</button>
                         ${f ? `
                             <button type="button" onclick="annullaModificaFattura()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 px-4 rounded-xl text-sm">Annulla</button>
-                            <button type="button" onclick="eliminaFattura('${escJs(f.id)}')" class="text-red-600 bg-red-50 hover:bg-red-100 font-bold py-2.5 px-4 rounded-xl text-sm ml-auto">Elimina</button>`
-                          : bozza ? `<button type="button" onclick="svuotaBozzaFattura()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 px-4 rounded-xl text-sm">Svuota</button>` : ''}
+                            <button type="button" onclick="eliminaFattura('${escJs(f.id)}')" class="text-red-600 bg-red-50 hover:bg-red-100 font-bold py-2.5 px-4 rounded-xl text-sm ml-auto">Elimina</button>` : ''}
                     </div>
                 </form>`;
         }
