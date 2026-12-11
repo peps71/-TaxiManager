@@ -1,7 +1,7 @@
 // L'APP SEPARATA «FATTURE TAXI» (cartella fatture/)
 // Un'app a se', accanto a TaxiManager: i dati per le fatture dei clienti e
-// il messaggio per la segretaria. Niente Cloud: i dati stanno sul telefono,
-// con un backup a file. Qui si prova:
+// il messaggio per la segretaria. I dati stanno sul telefono, con un backup
+// a file e, con l'accesso Google, sul Cloud di TaxiManager. Qui si prova:
 //   1. il modulo DAI TASTI VERI con la fattura della foto (Synthesis SRL,
 //      36,50 €, POS): cosa finisce sul disco, il numero proposto, il cliente
 //      gia' visto che si ripesca, i dubbi che chiedono, i campi che bloccano,
@@ -18,7 +18,12 @@
 //      installato l'indirizzo fatture/ apre le fatture e non TaxiManager, un
 //      aggiornamento di TaxiManager non cancella la copia delle fatture, e
 //      le fatture si aprono senza rete;
-//   7. l'interfaccia a 320, 390 e 1280 px, chiaro e scuro.
+//   7. l'interfaccia a 320, 390 e 1280 px, chiaro e scuro;
+//   8. il Cloud (Fatture v4), col Firebase finto di prove/_finto: senza
+//      accesso le fatture restano qui e aspettano; entrando salgono nella
+//      cartella «fatture» dell'account e solo li'; quelle del Mac arrivano,
+//      quelle cancellate dal Mac se ne vanno; senza campo si aspetta e la
+//      copia in memoria non cancella niente; un altro account chiede.
 // Chromium non e' Safari: il foglio di condivisione vero, il salvataggio del
 // file di backup su iCloud e i suggerimenti dei campi vanno visti sull'iPhone.
 import { fileURLToPath } from 'node:url';
@@ -57,9 +62,17 @@ const pagina = async (opz = {}) => {
   p.on('dialog', d => { p.dialoghi.push(d.message()); p.risposta ? d.accept() : d.dismiss(); });
   return p;
 };
+// Chromium manda le scritture in localStorage al suo magazzino con un
+// attimo di ritardo: ricaricando SUBITO dopo, la pagina nuova a volte
+// legge quello di prima (una prova su dieci falliva cosi', anche prima del
+// Cloud). Prima di ogni ricarica che segue una scrittura si aspetta un
+// poco. Sull'iPhone non succede: la pagina non si ricarica da sola.
+const posa = (p) => p.waitForTimeout(150);
+const ricarica = async (p) => { await posa(p); await ricarica(p); };
 const iniziaCon = async (p, chiavi = {}) => {
   await p.goto(APP);
   await p.evaluate((o) => { localStorage.clear(); Object.entries(o).forEach(([k, v]) => localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))); }, chiavi);
+  await posa(p);
   await p.goto(APP);
   await p.waitForSelector('#modulo');
 };
@@ -185,7 +198,7 @@ await caso('2. LA BOZZA', async () => {
   ok(await p.inputValue('#f-ditta') === 'Altra corretta', 'e restano anche dopo «Salva i tuoi dati»');
   await p.click('[data-azione="annulla"]');
   ok(await p.inputValue('#f-ditta') === 'Bozza SRL' && (await disco(p))[0].ditta === 'Altra', 'Annulla: la fattura resta com\'era, torna la bozza nuova');
-  await p.reload(); await p.waitForSelector('#modulo');
+  await ricarica(p);
   ok(await p.inputValue('#f-ditta') === 'Bozza SRL' && await p.inputValue('#f-piva') === '09413051005', 'chiusa e riaperta l\'app: la bozza c\'e\' ancora');
   await p.click('[data-azione="svuota"]');
   ok(await p.inputValue('#f-ditta') === '' && await p.evaluate(() => localStorage.fatture_bozza === undefined), '«Svuota» la toglie');
@@ -232,7 +245,7 @@ await caso('3. IL MESSAGGIO PER LA SEGRETARIA', async () => {
   const IL_MARGINE = { id: '1765270000000001', data: '2026-12-09', ora: '10:00', numero: '', ditta: 'IL MARGINE S.C.S.', indirizzo: 'Via Eritrea 20', piva: '02430520011', codice: 'SUBM7ON', importo: 13, da: 'Via Giovanni Battista e Carlo Felice Biscarra 12', a: 'corso giordano Bruno 195 Torino', pagamento: 'POS', nota: '', inviata: '', creato: '' };
   const ESEMPIO = 'Dovrei emettere una fattura\n\nTipo di Pagamento: POS\n\nDATI CLIENTE\nDitta: IL MARGINE S.C.S.\nIndirizzo: Via Eritrea 20\nP.IVA: 02430520011\nCodice Unico: SUBM7ON\n\nDATI CORSA\nData: 09/12/26 - 10:00\nTotale Corsa: 13,00€\nPercorso:\n- Da: Via Giovanni Battista e Carlo Felice Biscarra 12\n- A: corso giordano Bruno 195 Torino';
   await p.evaluate((f) => { const a = JSON.parse(localStorage.fatture_archivio); a.unshift(f); localStorage.fatture_archivio = JSON.stringify(a); }, IL_MARGINE);
-  await p.reload(); await p.waitForTimeout(150);
+  await ricarica(p);
   await p.selectOption('#scelta', 'da-inviare'); await p.waitForTimeout(80);
   ok(await p.inputValue('#testo-messaggio') === ESEMPIO, 'il suo esempio esce identico', await p.inputValue('#testo-messaggio'));
   await p.selectOption('#scelta', '2026'); await p.waitForTimeout(80);
@@ -240,7 +253,7 @@ await caso('3. IL MESSAGGIO PER LA SEGRETARIA', async () => {
   ok(due.startsWith('Dovrei emettere 2 fatture\n\n————————————\n\nTipo di Pagamento: POS\n\nDATI CLIENTE\nDitta: Synthesis SRL') && due.endsWith(ESEMPIO.split('\n').slice(1).join('\n')) && (due.match(/Tipo di Pagamento/g) || []).length === 2, 'due fatture: «Dovrei emettere 2 fatture», un blocco ciascuna dalla piu\' vecchia, ognuna col suo pagamento', due);
   // Senza pagamento la riga sparisce con la sua riga vuota; la nota chiude il blocco
   await p.evaluate(() => { const a = JSON.parse(localStorage.fatture_archivio); a[0].pagamento = ''; a[1].nota = 'Fattura intestata al reparto'; localStorage.fatture_archivio = JSON.stringify(a); });
-  await p.reload(); await p.waitForTimeout(150);
+  await ricarica(p);
   await p.selectOption('#scelta', '2026'); await p.waitForTimeout(80);
   const varie = await p.inputValue('#testo-messaggio');
   ok((varie.match(/Tipo di Pagamento/g) || []).length === 1 && !/\n\n\n/.test(varie) && varie.endsWith(ESEMPIO.split('\n').slice(3).join('\n')) && varie.includes('- A: Via Sestriere 7, Candiolo (TO)\nNote: Fattura intestata al reparto\n\n————————————\n\nDATI CLIENTE'), 'senza pagamento niente riga ne\' vuoto doppio; la nota chiude il suo blocco', varie);
@@ -253,7 +266,7 @@ await caso('4. IL BACKUP', async () => {
   const p = await pagina();
   const F1 = { id: '1745210000000001', data: '2026-04-21', ora: '08:30', numero: '01/2026', ditta: 'Synthesis SRL', indirizzo: 'Via Tiburtina', piva: '09413051005', codice: 'SUBM7ON', importo: 36.5, da: 'Grugliasco', a: 'Candiolo', pagamento: 'POS', nota: '', inviata: '', creato: '' };
   await iniziaCon(p, { fatture_archivio: [F1] });
-  ok(await p.locator('.avviso', { hasText: 'Non hai ancora fatto un backup' }).count() === 1, 'con fatture e nessun backup, l\'avviso c\'e\'');
+  ok(await p.locator('.avviso', { hasText: 'Non hai ancora fatto un backup' }).count() === 1, 'con fatture e nessun backup, l\'avviso c\'e\'', await p.evaluate(() => [location.href, Object.keys(localStorage).join(','), document.querySelectorAll('.voce').length, (document.querySelector('.avviso') || {}).textContent, document.readyState]));
   await p.evaluate(() => { navigator.canShare = undefined; });
   const [scarico] = await Promise.all([p.waitForEvent('download'), p.click('[data-azione="backup"]')]);
   const cartella = mkdtempSync(join(tmpdir(), 'fatt-'));
@@ -266,21 +279,21 @@ await caso('4. IL BACKUP', async () => {
   ok(p.dialoghi.some(d => /Hai salvato il file «fatture-taxi_/.test(d)), 'dopo lo scarico chiede se il file e\' salvato davvero', p.dialoghi);
   ok(await p.locator('.avviso').count() === 0, 'detto di si\', l\'avviso se ne va');
   // Detto di no: il backup non si segna
-  await p.evaluate(() => { localStorage.removeItem('fatture_ultimo_backup'); }); await p.reload(); await p.waitForSelector('#modulo');
+  await p.evaluate(() => { localStorage.removeItem('fatture_ultimo_backup'); }); await ricarica(p);
   await p.evaluate(() => { navigator.canShare = undefined; });
   p.risposta = false;
   await Promise.all([p.waitForEvent('download'), p.click('[data-azione="backup"]')]); await p.waitForTimeout(600);
   ok(await p.evaluate(() => localStorage.fatture_ultimo_backup === undefined) && await p.locator('.avviso').count() === 1, 'detto di no: il backup non si segna e l\'avviso resta');
   p.risposta = true;
   // Rientra: svuotato e rimesso
-  await p.evaluate(() => { localStorage.fatture_archivio = '[]'; }); await p.reload(); await p.waitForSelector('#modulo');
+  await p.evaluate(() => { localStorage.fatture_archivio = '[]'; }); await ricarica(p);
   p.dialoghi = [];
   await p.setInputFiles('#scegli-backup', file); await p.waitForTimeout(200);
   ok(p.dialoghi.length === 1 && /1 fatture: 1 nuove/.test(p.dialoghi[0]), 'prima chiede, dicendo quante entrano', p.dialoghi);
   ok((await disco(p)).length === 1 && (await disco(p))[0].ditta === 'Synthesis SRL', 'e rientra');
   // Segnata inviata dopo il backup: rimettere il backup vecchio non la fa tornare «da inviare»
   await p.evaluate(() => { const a = JSON.parse(localStorage.fatture_archivio); a[0].inviata = '2026-04-25'; localStorage.fatture_archivio = JSON.stringify(a); });
-  await p.reload(); await p.waitForSelector('#modulo');
+  await ricarica(p);
   p.dialoghi = []; await p.setInputFiles('#scegli-backup', file); await p.waitForTimeout(200);
   ok((await disco(p))[0].inviata === '2026-04-25' && /già inviata resta inviata/.test(p.dialoghi[0] || ''), 'un backup di prima dell\'invio non toglie il segno «inviata» (niente fatture doppie)', await disco(p));
   // Righe storte e un'altra fattura in piu'
@@ -324,7 +337,9 @@ await caso('5. TAXIMANAGER NON SI TOCCA', async () => {
   ok(JSON.stringify(prima) === JSON.stringify(dopo), 'le chiavi di TaxiManager sono identiche, byte per byte, e non ne nascono di nuove');
   ok(await p.evaluate(() => Object.keys(localStorage).filter(k => !k.startsWith('fatture_') && !k.startsWith('taxi_')).length) === 0, 'tutto quello che scrive comincia con «fatture_»');
   const html = readFileSync(join(RADICE, 'fatture/index.html'), 'utf8');
-  ok(!/firebase|firestore|gstatic|googleapis/i.test(html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\/.*$/gm, '')), 'nel codice dell\'app non c\'e\' Firebase');
+  const codice = html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\/.*$/gm, '');
+  ok((codice.match(/collection\(|doc\(db/g) || []).length === 2 && /'users', uid, 'fatture'\)/.test(codice) && /'users', uid, 'fatture', m\.id\)/.test(codice), 'sul Cloud l\'app conosce una cartella sola: «fatture» dell\'account');
+  ok(!/taxi_records|taxi_shifts|taxi_foto|'users', uid, '(?!fatture')|deleteDoc|getDocs/.test(codice), 'e non nomina le cartelle di TaxiManager');
   await p.context().close();
 });
 
@@ -437,6 +452,95 @@ await caso('7. L\'INTERFACCIA: 320, 390 E 1280 PX, CHIARO E SCURO', async () => 
       await p.context().close();
     }
   }
+});
+
+// ------------------------------------------------------------------
+const FINTO = join(RADICE, 'prove', '_finto');
+const CARTELLA = 'artifacts/taximanager-2026/users/u1/fatture/';
+const paginaCloud = async () => {
+  const p = await pagina();
+  for (const [n, f] of [['firebase-app.js', 'app.js'], ['firebase-auth.js', 'auth.js'], ['firebase-firestore.js', 'firestore.js']])
+    await p.context().route('**/firebasejs/11.6.1/' + n, r => r.fulfill({ contentType: 'application/javascript', body: readFileSync(join(FINTO, f), 'utf8') }));
+  return p;
+};
+const pronta = (p) => p.waitForFunction(() => window.cloudFatture && window.cloudFatture.modulo && window.__authFatto === true, null, { timeout: 15000 }).then(() => p.waitForTimeout(250));
+const nuvola = (p) => p.evaluate(() => JSON.parse(localStorage.__cloud || '{}'));
+const inAttesa = (p) => p.evaluate(() => Object.keys((JSON.parse(localStorage.fatture_cloud || '{}').attesa) || {}).length);
+const scheda = (p) => p.locator('#titolo-cloud').locator('..').innerText();
+const riapri = async (p) => { await ricarica(p); await pronta(p); };
+
+await caso('8. IL CLOUD (FIREBASE FINTO)', async () => {
+  const p = await paginaCloud();
+  await iniziaCon(p, { __uid: '', taxi_profilo: PROFILO_TAXI });
+  await pronta(p);
+  ok(/Entra con Google/.test(await scheda(p)), 'senza accesso: la scheda Cloud propone «Entra con Google»', await scheda(p));
+  await scriviFoto(p); await salva(p);
+  const id = (await disco(p))[0].id;
+  ok(Object.keys(await nuvola(p)).length === 0, 'senza accesso sul Cloud non va niente');
+
+  await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(300);
+  const lassu = (await nuvola(p))[CARTELLA + id];
+  ok(lassu && lassu.ditta === 'Synthesis SRL' && lassu.importo === 36.5 && lassu.numero === '01/2026', 'entrando, la fattura sale intera in artifacts/…/users/u1/fatture/<id>', await nuvola(p));
+  ok(await inAttesa(p) === 0 && /Collegata come u1@esempio\.it/.test(await scheda(p)) && /Tutte le fatture sono anche sul Cloud/.test(await scheda(p)), 'niente in attesa, e la scheda lo dice', await scheda(p));
+  ok(!(await p.locator('.avviso').allInnerTexts()).some(t => /solo su questo telefono/.test(t)), 'col Cloud non si avvisa piu\' «stanno solo su questo telefono»');
+
+  // Il Mac aggiunge una fattura: alla riapertura c'e'
+  const MAC = { id: '1765270000000001', data: '2026-12-09', ora: '10:00', numero: '02/2026', ditta: 'IL MARGINE S.C.S.', indirizzo: 'Via Eritrea 20', piva: '02430520011', codice: 'SUBM7ON', importo: 13, da: 'Via Biscarra 12', a: 'corso Giordano Bruno 195', pagamento: 'POS', nota: '', inviata: '', creato: '' };
+  await p.evaluate(([k, v]) => { const o = JSON.parse(localStorage.__cloud); o[k] = v; localStorage.__cloud = JSON.stringify(o); }, [CARTELLA + MAC.id, MAC]);
+  await riapri(p);
+  ok((await disco(p)).some(f => f.id === MAC.id && f.ditta === 'IL MARGINE S.C.S.'), 'quella scritta dal Mac arriva sul telefono');
+  ok(await inAttesa(p) === 0 && Object.keys(await nuvola(p)).length === 2, 'e non rimbalza: lassu\' sempre due');
+
+  // Il Mac la cancella: se ne va anche qui
+  await p.evaluate((k) => { const o = JSON.parse(localStorage.__cloud); delete o[k]; localStorage.__cloud = JSON.stringify(o); }, CARTELLA + MAC.id);
+  await riapri(p);
+  ok(!(await disco(p)).some(f => f.id === MAC.id) && (await disco(p)).length === 1, 'cancellata dal Mac, sparisce anche dal telefono; l\'altra resta');
+
+  // Senza campo: si corregge, aspetta, poi parte
+  await p.evaluate(() => { window.__offline = true; });
+  await p.evaluate((i) => apriModifica(i), id);
+  await p.fill('#f-importo', '40,00'); await salva(p);
+  ok((await nuvola(p))[CARTELLA + id].importo === 36.5 && await inAttesa(p) === 1, 'senza campo la correzione resta sul telefono, in attesa');
+  ok(/Una fattura aspetta di salire/.test(await scheda(p)), 'e la scheda lo dice', await scheda(p));
+  await p.evaluate(() => window.__tornaRete()); await p.waitForTimeout(300);
+  ok((await nuvola(p))[CARTELLA + id].importo === 40 && await inAttesa(p) === 0, 'torna il campo: la correzione sale da sola');
+
+  // Riaperta senza campo: l'elenco vuoto della copia in memoria non cancella
+  await p.evaluate(() => { localStorage.__offline = '1'; });
+  await riapri(p);
+  ok((await disco(p)).length === 1, 'riaperta senza campo, la fattura resta (l\'elenco vuoto «dalla memoria» non conta)', await p.evaluate(() => [localStorage.fatture_archivio, localStorage.fatture_cloud, localStorage.__cloud, localStorage.__offline]));
+  await p.evaluate(() => window.__tornaRete()); await p.waitForTimeout(300);
+  ok((await disco(p)).length === 1 && Object.keys(await nuvola(p)).length === 1, 'tornata la rete, tutto come prima');
+
+  // Chiusa a meta': la correzione scritta senza campo riparte alla riapertura
+  await p.evaluate(() => { window.__offline = true; });
+  await p.evaluate((i) => apriModifica(i), id);
+  await p.fill('#f-importo', '41,00'); await salva(p);
+  await riapri(p);
+  ok((await nuvola(p))[CARTELLA + id].importo === 41 && await inAttesa(p) === 0, 'app chiusa senza campo: alla riapertura la correzione parte');
+
+  // Eliminata qui: se ne va anche lassu'
+  await p.evaluate((i) => elimina(i), id); await p.waitForTimeout(200);
+  ok(!(CARTELLA + id in await nuvola(p)) && await inAttesa(p) === 0, 'eliminata sul telefono, eliminata anche sul Cloud');
+  ok((await p.evaluate(() => window.__scritture)).every(([, k]) => k.startsWith(CARTELLA)), 'ogni scrittura va nella cartella «fatture» di u1, e basta', await p.evaluate(() => window.__scritture));
+
+  // Un altro account: si chiede
+  await scriviFoto(p); await salva(p);
+  await p.waitForTimeout(200);
+  await p.click('[data-azione="esci-cloud"]'); await p.waitForTimeout(150);
+  ok(/Entra con Google/.test(await scheda(p)), 'uscito: la scheda torna a «Entra con Google»');
+  await p.evaluate(() => { localStorage.__prossimo = 'u2'; });
+  p.dialoghi = []; p.risposta = false;
+  const uscitePrimaU2 = await p.evaluate(() => window.__uscite || 0);
+  await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(300);
+  ok(p.dialoghi.length === 1 && /dell'account di prima/.test(p.dialoghi[0]), 'entrando con un altro account si chiede', p.dialoghi);
+  ok(!Object.keys(await nuvola(p)).some(k => k.includes('/users/u2/')) && await p.evaluate(() => window.__uscite || 0) > uscitePrimaU2, 'con «Annulla» si esce, e in u2 non va niente');
+  p.risposta = true; p.dialoghi = [];
+  await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(300);
+  ok(Object.keys(await nuvola(p)).some(k => k.startsWith('artifacts/taximanager-2026/users/u2/fatture/')), 'con OK le fatture del telefono salgono anche in u2');
+  ok(await p.evaluate(() => Object.keys(localStorage).filter(k => !k.startsWith('fatture_') && !k.startsWith('taxi_') && !k.startsWith('__')).length) === 0, 'sul telefono solo chiavi «fatture_» (piu\' quelle del finto)');
+  ok(p.errori.length === 0, 'nessun errore JS', p.errori);
+  await p.context().close();
 });
 
 await b.close();
