@@ -4,7 +4,7 @@
    Comanda solo sulla cartella fatture/: TaxiManager, nella cartella sopra,
    ha il suo. */
 
-const VERSIONE = 'fatture-v3';
+const VERSIONE = 'fatture-v4';
 
 const FILE_APP = [
   './',
@@ -74,6 +74,11 @@ self.addEventListener('message', (evento) => {
 self.addEventListener('fetch', (evento) => {
   const richiesta = evento.request;
   if (richiesta.method !== 'GET' || !richiesta.url.startsWith('http')) return;
+  // Firebase (gstatic.com, Google, il database) va dritto in rete: il
+  // database tiene aperti collegamenti lunghi, e una copia salvata di quelle
+  // risposte sarebbe solo sbagliata. Senza campo l'app si apre lo stesso e
+  // il Cloud aspetta.
+  if (new URL(richiesta.url).origin !== self.location.origin) return;
   // L'apertura non aspetta la rete: la copia salvata, subito. Senza copia,
   // la rete - e quello che arriva si mette da parte.
   // Dalla rete si mette da parte come pagina solo la pagina vera (./ o

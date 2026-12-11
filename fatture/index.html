@@ -10,9 +10,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Fatture">
-<!-- Niente da fuori: niente script, niente fogli di stile, niente caratteri
-     scaricati. L'app e' tutta qui dentro, e si apre senza campo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- Da fuori arriva solo Firebase, per il Cloud: i suoi tre file da
+     gstatic.com, l'accesso con Google e il database. Gli stessi indirizzi
+     che TaxiManager lascia passare, non uno di piu'. Niente fogli di stile
+     o caratteri scaricati: l'app e' tutta qui dentro, e senza campo si apre
+     lo stesso (il Cloud aspetta). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://taximanager-5ac5b.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Fatture Taxi</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icona-180.png">
@@ -153,20 +156,22 @@
 //  ancora da mandare, nello stesso ordine di campi della nota di prima.
 //
 //  E' UN'APP A SE'. Sta nella cartella fatture/ del progetto TaxiManager ma
-//  non ne usa niente: niente Firebase, niente Cloud. I dati stanno sul
-//  telefono (localStorage, chiavi che cominciano con «fatture_», mai
-//  «taxi_»), e un tasto ne fa una copia in un file. Di TaxiManager si legge
+//  non ne usa il codice. I dati stanno sul telefono (localStorage, chiavi
+//  che cominciano con «fatture_», mai «taxi_»), un tasto ne fa una copia in
+//  un file e, con l'accesso Google, salgono anche sul Cloud di TaxiManager,
+//  nella cartella «fatture» dello stesso account (vedi IL CLOUD). Di TaxiManager si legge
 //  una cosa sola, e solo la prima volta: nome, licenza e partita IVA della
 //  scheda del tassista, da tenere nel backup (nel messaggio non vanno).
 //
 //  NON SONO INCASSI. La corsa si registra in TaxiManager come sempre; qui ci
 //  sono solo i dati per la fattura.
 // ============================================================
-const VERSIONE = 3;
+const VERSIONE = 4;
 const CHIAVE_ARCHIVIO = 'fatture_archivio';
 const CHIAVE_PROFILO = 'fatture_profilo';
 const CHIAVE_BOZZA = 'fatture_bozza';
 const CHIAVE_BACKUP = 'fatture_ultimo_backup';
+const CHIAVE_CLOUD = 'fatture_cloud';
 const PAGAMENTI = ['POS', 'Contanti', 'Bonifico', 'App'];
 const TESTI = ['numero', 'ora', 'ditta', 'indirizzo', 'piva', 'codice', 'da', 'a', 'pagamento', 'nota', 'inviata', 'creato'];
 const CAMPI_BOZZA = ['numero', 'data', 'ora', 'ditta', 'indirizzo', 'piva', 'codice', 'importo', 'pagamento', 'da', 'a', 'nota'];
@@ -266,7 +271,22 @@ function fatture() {
   const tutte = leggi(CHIAVE_ARCHIVIO, []);
   return (Array.isArray(tutte) ? tutte : []).map(pulisci).filter(Boolean).sort(perData);
 }
-function salvaFatture(elenco) { return scrivi(CHIAVE_ARCHIVIO, elenco.slice().sort(perData)); }
+// Ogni fattura nuova, corretta o tolta si segna per il Cloud, qui e in un
+// posto solo: cosi' non c'e' strada (modulo, «inviata», backup rimesso,
+// eliminazione) che se ne dimentichi. Quello che arriva DAL Cloud no
+// (dalCloud), se no rimbalzerebbe lassu'.
+function salvaFatture(elenco, opz) {
+  const prima = opz && opz.dalCloud ? null : new Map(fatture().map(f => [f.id, JSON.stringify(f)]));
+  if (!scrivi(CHIAVE_ARCHIVIO, elenco.slice().sort(perData))) return false;
+  if (prima) {
+    const dopo = new Set();
+    const cambiate = [];
+    elenco.forEach(x => { dopo.add(x.id); if (prima.get(x.id) !== JSON.stringify(pulisci(x))) cambiate.push(x.id); });
+    prima.forEach((_, id) => { if (!dopo.has(id)) cambiate.push(id); });
+    if (cambiate.length) segnaPerIlCloud(cambiate);
+  }
+  return true;
+}
 
 // Il numero dopo, nell'anno della fattura: «01/2026», «02/2026»...
 function prossimoNumero(anno) {
@@ -432,8 +452,12 @@ function salvaDalModulo() {
   if (d.length && !confirm(d.join('\n') + '\n\nLa salvo lo stesso?')) return;
   let elenco;
   if (vecchia) {
+    // La spunta conta solo se e' stata toccata: intanto il Mac puo' aver
+    // segnato la fattura inviata, e una correzione all'indirizzo non deve
+    // togliere quel segno (la segretaria la riceverebbe due volte).
     const spunta = document.getElementById('f-inviata');
-    const inviata = spunta && spunta.checked ? (vecchia.inviata || oggiISO()) : '';
+    const toccata = spunta && spunta.checked !== (spunta.dataset.prima === '1');
+    const inviata = !toccata ? vecchia.inviata : (spunta.checked ? (vecchia.inviata || oggiISO()) : '');
     elenco = tutte.map(x => x.id === id ? Object.assign({}, vecchia, f, { inviata }) : x);
   } else {
     if (tutte.length >= FATTURE_MAX) { avvisa('Troppe fatture sul telefono: fai un backup e togli le vecchie.'); return; }
@@ -568,7 +592,10 @@ async function invia() {
 // ------------------------------------------------------------
 function salvaProfilo() {
   const s = (id) => valore(id).slice(0, 80);
-  if (scrivi(CHIAVE_PROFILO, { nome: s('p-nome'), licenza: s('p-licenza'), piva: s('p-piva') })) { avvisa('Dati salvati.'); disegna(); }
+  if (!scrivi(CHIAVE_PROFILO, { nome: s('p-nome'), licenza: s('p-licenza'), piva: s('p-piva') })) return;
+  // Salvati: i campi non sono piu' «scritti e non salvati» (vedi disegna).
+  ['p-nome', 'p-licenza', 'p-piva'].forEach(id => { const el = document.getElementById(id); if (el) el.defaultValue = el.value; });
+  avvisa('Dati salvati.'); disegna();
 }
 
 function nomeFileBackup() { return `fatture-taxi_${oggiISO()}.json`; }
@@ -653,6 +680,198 @@ function leggiBackup(file) {
 }
 
 // ------------------------------------------------------------
+//  IL CLOUD
+//  Il telefono resta la fonte: si scrive sempre qui, anche senza campo e
+//  senza accesso, e l'app funziona tutta lo stesso. Con l'accesso Google
+//  (lo stesso account di TaxiManager) ogni fattura va anche in
+//  artifacts/taximanager-2026/users/<account>/fatture/<id>: la cartella
+//  dell'account che le regole di Firestore gia' aprono solo al titolare,
+//  in una sezione che TaxiManager non usa. Firebase lo porta il copione
+//  in fondo alla pagina; di qui si decide cosa mandare e cosa tenere.
+//
+//  In fatture_cloud il telefono ricorda:
+//   - uid: l'account a cui manda (un altro account all'accesso chiede);
+//   - attesa: le fatture cambiate qui e non ancora arrivate lassu', id ->
+//     numero progressivo. Si toglie solo dopo la risposta del server, e solo
+//     se nel frattempo non e' cambiata di nuovo (stesso numero): chiusa
+//     l'app a meta', alla prossima apertura ripartono;
+//   - viste: le fatture che l'ultimo elenco del Cloud conteneva. Una che
+//     c'era e non c'e' piu' e' stata cancellata da un altro dispositivo, e
+//     si toglie anche qui; una mai vista e' nuova di qui, e sale.
+// ------------------------------------------------------------
+// Lo stato di adesso, scritto dal copione di Firebase: modulo = i file di
+// Firebase sono arrivati; uid/email = chi e' entrato; errore = l'ultimo
+// rifiuto del server.
+window.cloudFatture = window.cloudFatture || { modulo: false, uid: '', email: '', errore: '' };
+const cloudVivo = window.cloudFatture;
+
+function statoCloud() {
+  const c = leggi(CHIAVE_CLOUD, null);
+  const o = c && typeof c === 'object' ? c : {};
+  const attesa = {};
+  if (o.attesa && typeof o.attesa === 'object') Object.keys(o.attesa).forEach(id => { if (ID_BUONO.test(id) && Number.isFinite(o.attesa[id])) attesa[id] = o.attesa[id]; });
+  return {
+    uid: typeof o.uid === 'string' ? o.uid.slice(0, 128) : '',
+    n: Number.isFinite(o.n) ? o.n : 0,
+    attesa,
+    viste: Array.isArray(o.viste) ? o.viste.filter(id => typeof id === 'string' && ID_BUONO.test(id)) : [],
+    primo: o.primo === true
+  };
+}
+function segnaPerIlCloud(ids) {
+  const c = statoCloud();
+  ids.forEach(id => { c.n += 1; c.attesa[id] = c.n; });
+  scrivi(CHIAVE_CLOUD, c);
+  inviaAlCloud();
+}
+function quanteInAttesa() { return Object.keys(statoCloud().attesa).length; }
+
+// Chi entra. Lo stesso account di prima, o il primo: si va. Un account
+// diverso:
+//  - con modifiche dell'altro ancora da salire, no: entrando si
+//    perderebbero (una fattura cancellata senza campo tornerebbe da sola,
+//    da inviare). Prima si rientra con quello, col campo;
+//  - con fatture sul telefono, si chiede, perche' con OK salgono anche li'.
+// Entrando con un account nuovo non si segna niente in blocco: si aspetta
+// il primo elenco dal Cloud (primo), e li' si decide fattura per fattura
+// (vedi fattureDalCloud). Cosi' un backup vecchio rimesso su un telefono
+// nuovo non riscrive lassu' le versioni piu' recenti.
+window.accountFatture = function (uid, email) {
+  const c = statoCloud();
+  const n = fatture().length;
+  const attesa = Object.keys(c.attesa).length;
+  if (c.uid && c.uid !== uid) {
+    if (attesa) {
+      alert(`Sei entrato con ${email || 'un altro account'}, ma ${attesa === 1 ? 'una modifica' : attesa + ' modifiche'} dell'account di prima non ${attesa === 1 ? 'è ancora salita' : 'sono ancora salite'} sul Cloud. Esco da ${email || 'questo account'}: rientra prima con l'account di prima, con il campo, e poi cambia.`);
+      return false;
+    }
+    if (n && !confirm(`Sei entrato con ${email || 'un altro account'}. Su questo telefono ci sono ${n === 1 ? 'una fattura' : n + ' fatture'} dell'account di prima.\n\nOK: le porto anche in ${email || 'questo account'}.\nAnnulla: esco e non tocco niente.`)) return false;
+  }
+  if (c.uid !== uid && !scrivi(CHIAVE_CLOUD, { uid, n: c.n, attesa: {}, viste: [], primo: true })) return false;
+  return true;
+};
+
+// L'elenco completo dal Cloud (mai quello della copia in memoria senza
+// campo: vuoto, farebbe credere cancellato tutto). Quello che aspetta di
+// salire vince: e' piu' nuovo di quello che c'e' lassu'.
+// Il primo elenco di un account (primo): una fattura che c'e' da tutte e
+// due le parti prende quella del Cloud, ma il segno «inviata» resta se
+// c'e' da una parte o dall'altra (la data piu' vecchia), come rimettendo
+// un backup; se cosi' cambia rispetto al Cloud, sale.
+window.fattureDalCloud = function (arrivate) {
+  const c = statoCloud();
+  const locali = new Map(fatture().map(f => [f.id, f]));
+  const sulCloud = new Set();
+  const daMandare = [];
+  let cambiato = false;
+  arrivate.forEach(({ id, dati }) => {
+    if (!ID_BUONO.test(String(id))) return;
+    sulCloud.add(id);
+    if (c.attesa[id]) return;
+    let f = pulisci(Object.assign({}, dati, { id }));
+    if (!f) return;
+    const qui = locali.get(id);
+    if (!qui && locali.size >= FATTURE_MAX) return;
+    if (c.primo && qui) {
+      const date = [f.inviata, qui.inviata].filter(Boolean).sort();
+      const unita = Object.assign({}, f, { inviata: date[0] || '' });
+      if (unita.inviata !== f.inviata) daMandare.push(id);
+      f = unita;
+    }
+    if (!qui || JSON.stringify(qui) !== JSON.stringify(f)) { locali.set(id, f); cambiato = true; }
+  });
+  const viste = new Set(c.viste);
+  Array.from(locali.keys()).forEach(id => {
+    if (sulCloud.has(id) || c.attesa[id]) return;
+    if (viste.has(id)) { locali.delete(id); cambiato = true; }
+    else daMandare.push(id);
+  });
+  // Prima l'archivio, poi il ricordo di cosa c'e' lassu': se il telefono
+  // e' pieno e l'archivio non si scrive, una fattura cancellata dal Mac
+  // deve restare fra le «viste», o al giro dopo risalirebbe.
+  if (cambiato && !salvaFatture(Array.from(locali.values()), { dalCloud: true })) return;
+  c.viste = Array.from(sulCloud);
+  c.primo = false;
+  scrivi(CHIAVE_CLOUD, c);
+  if (daMandare.length) segnaPerIlCloud(daMandare);
+  ridisegnaQuandoSiPuo();
+};
+
+// Si manda quello che aspetta, a blocchi. Una mandata alla volta: senza
+// campo la risposta non arriva finche' la rete non torna, e intanto le
+// fatture nuove si segnano e partono dopo. Firestore non accetta
+// identificativi come «__x__»: una fattura cosi' (solo da un backup
+// storto) resta sul telefono e non si riprova.
+let cloudInVolo = false, cloudAncora = false, cloudGiro = 0;
+async function inviaAlCloud() {
+  const uid = cloudVivo.uid;
+  if (!uid || typeof window.mandaAlCloud !== 'function') return;
+  if (cloudInVolo) { cloudAncora = true; return; }
+  const c = statoCloud();
+  if (c.uid !== uid) return;
+  const ids = Object.keys(c.attesa);
+  if (!ids.length) return;
+  cloudInVolo = true; cloudAncora = false;
+  const giro = ++cloudGiro;
+  const locali = new Map(fatture().map(f => [f.id, f]));
+  const riservato = (id) => /^__.*__$/.test(id);
+  const mandate = ids.map(id => ({ id, n: c.attesa[id], dati: locali.get(id) || null }));
+  const arrivate = mandate.filter(m => riservato(m.id));
+  const buone = mandate.filter(m => !riservato(m.id));
+  try {
+    for (let i = 0; i < buone.length; i += 400) {
+      const pezzo = buone.slice(i, i + 400);
+      await window.mandaAlCloud(uid, pezzo);
+      arrivate.push(...pezzo);
+    }
+    cloudVivo.errore = '';
+  } catch (e) {
+    cloudVivo.errore = (e && e.code) || 'errore';
+  }
+  // Arrivate lassu': fuori dall'attesa, e dentro (o fuori) le «viste»,
+  // cosi' anche senza un elenco nuovo dal server si sa cosa c'e'.
+  const d = statoCloud();
+  if (d.uid === uid) {
+    const viste = new Set(d.viste);
+    arrivate.forEach(m => {
+      if (d.attesa[m.id] === m.n) delete d.attesa[m.id];
+      if (riservato(m.id)) return;
+      if (m.dati) viste.add(m.id); else viste.delete(m.id);
+    });
+    d.viste = Array.from(viste);
+    scrivi(CHIAVE_CLOUD, d);
+  }
+  // Un invio vecchio, lasciato appeso da un'uscita (azzeraInvio), che
+  // risponde tardi non libera la porta a quello partito dopo.
+  if (giro !== cloudGiro) return;
+  cloudInVolo = false;
+  ridisegnaQuandoSiPuo();
+  if (cloudAncora && !cloudVivo.errore) inviaAlCloud();
+}
+window.inviaAlCloud = inviaAlCloud;
+// Uscendo senza campo, l'invio appeso puo' non rispondere mai: chi entra
+// dopo riparte da capo, senza aspettarlo.
+window.azzeraInvio = () => { cloudInVolo = false; cloudAncora = false; cloudGiro++; };
+// Riprovare quando torna il campo o si torna nell'app.
+window.addEventListener('online', () => inviaAlCloud());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') inviaAlCloud(); });
+
+// Ridisegnare mentre si scrive in un campo farebbe perdere il cursore (e
+// sull'iPhone chiudere la tastiera): si aspetta che si esca dal campo.
+let ridisegnoInSospeso = false;
+const staScrivendo = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input, textarea, select')); };
+function ridisegnaQuandoSiPuo() {
+  if (staScrivendo()) { ridisegnoInSospeso = true; return; }
+  ridisegnoInSospeso = false;
+  disegna();
+}
+window.ridisegnaQuandoSiPuo = ridisegnaQuandoSiPuo;
+document.addEventListener('focusout', () => {
+  if (!ridisegnoInSospeso) return;
+  setTimeout(() => { if (ridisegnoInSospeso && !staScrivendo()) { ridisegnoInSospeso = false; disegna(); } }, 0);
+});
+
+// ------------------------------------------------------------
 //  IL DISEGNO
 // ------------------------------------------------------------
 const MATITA = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
@@ -720,7 +939,7 @@ function htmlModulo(tutte) {
       </fieldset>
 
       ${f ? `<label class="nome" style="display:flex;gap:10px;align-items:center;margin-top:16px">
-          <input type="checkbox" id="f-inviata"${inviataSpunta ? ' checked' : ''}> Già inviata alla segretaria${f.inviata ? ' (il ' + esc(ggMmAaaa(f.inviata)) + ')' : ''}</label>` : ''}
+          <input type="checkbox" id="f-inviata" data-prima="${f.inviata ? '1' : ''}"${inviataSpunta ? ' checked' : ''}> Già inviata alla segretaria${f.inviata ? ' (il ' + esc(ggMmAaaa(f.inviata)) + ')' : ''}</label>` : ''}
 
       <div class="tasti">
         <button type="submit" class="primario">${f ? 'Salva le modifiche' : 'Salva la fattura'}</button>
@@ -787,12 +1006,37 @@ function htmlElenco(tutte) {
     </div>`).join('');
 }
 
+function htmlCloud() {
+  const attesa = quanteInAttesa();
+  let corpo;
+  if (cloudVivo.uid) {
+    const stato = cloudVivo.errore
+      ? `Il Cloud ha rifiutato l'ultimo invio (${esc(cloudVivo.errore)}): ${attesa === 1 ? 'una fattura resta' : attesa + ' fatture restano'} sul telefono e si riprova alla prossima apertura.`
+      : attesa ? `${attesa === 1 ? 'Una fattura aspetta' : attesa + ' fatture aspettano'} di salire: partono da sole appena c'è campo.` : 'Tutte le fatture sono anche sul Cloud.';
+    corpo = `<p class="piccolo">Collegata come <strong>${esc(cloudVivo.email || 'il tuo account')}</strong>. ${stato}</p>
+      <div class="tasti"><button type="button" class="secondario" data-azione="esci-cloud">Esci dal Cloud</button></div>
+      <p class="piccolo">L'accesso è lo stesso di TaxiManager: sul computer, uscendo da qui esci anche da TaxiManager aperto nello stesso browser.</p>`;
+  } else if (cloudVivo.modulo) {
+    corpo = `<p class="piccolo">Entra con lo stesso account Google di TaxiManager: le fatture salgono sul Cloud e le ritrovi sugli altri dispositivi. Senza accesso restano solo su questo telefono.${attesa && statoCloud().uid ? ` ${attesa === 1 ? 'Una fattura aspetta' : attesa + ' fatture aspettano'} di salire.` : ''}</p>
+      <div class="tasti"><button type="button" class="primario" data-azione="entra-cloud">Entra con Google</button></div>`;
+  } else {
+    corpo = `<p class="piccolo">Il Cloud adesso non si raggiunge (senza campo?). Le fatture si salvano sul telefono${statoCloud().uid ? ' e salgono da sole alla prossima apertura con la rete' : ''}.</p>`;
+  }
+  return `
+    <section class="scheda" aria-labelledby="titolo-cloud" aria-live="polite">
+      <h2 class="etichetta" id="titolo-cloud">Cloud</h2>
+      ${corpo}
+    </section>`;
+}
+
 function htmlImpostazioni(tutte) {
   const p = profilo();
   const ultimo = leggi(CHIAVE_BACKUP, '');
   const giorni = DATA_BUONA.test(String(ultimo)) ? Math.round((new Date(oggiISO()) - new Date(ultimo)) / 864e5) : null;
-  const serveBackup = tutte.length && (giorni === null || giorni > 30);
+  const sulCloud = !!cloudVivo.uid;
+  const serveBackup = !sulCloud && tutte.length && (giorni === null || giorni > 30);
   return `
+    ${htmlCloud()}
     ${serveBackup ? `<p class="avviso">Le fatture stanno solo su questo telefono. ${giorni === null ? 'Non hai ancora fatto un backup' : `L'ultimo backup è di ${giorni} giorni fa`}: fanne uno da «I tuoi dati e il backup», qui sotto.</p>` : ''}
     <details class="scheda"${serveBackup ? ' open' : ''}>
       <summary>I tuoi dati e il backup</summary>
@@ -803,7 +1047,7 @@ function htmlImpostazioni(tutte) {
         <div class="campo"><label class="nome" for="p-piva">La tua P.IVA</label><input id="p-piva" type="text" value="${esc(p.piva)}" maxlength="80"></div>
       </div>
       <div class="tasti"><button type="button" class="secondario" data-azione="profilo">Salva i tuoi dati</button></div>
-      <p class="piccolo" style="margin-top:18px">Le fatture stanno solo su questo telefono, non sul Cloud. Il backup ne fa una copia in un file da tenere su iCloud Drive; dallo stesso file si rimettono.${DATA_BUONA.test(String(ultimo)) ? ` Ultimo backup: ${esc(ggMmAaaa(ultimo))}.` : ''}</p>
+      <p class="piccolo" style="margin-top:18px">${sulCloud ? 'Le fatture sono anche sul Cloud; il backup è una scorta in più.' : 'Senza accesso al Cloud le fatture stanno solo su questo telefono.'} Il backup ne fa una copia in un file da tenere su iCloud Drive; dallo stesso file si rimettono.${DATA_BUONA.test(String(ultimo)) ? ` Ultimo backup: ${esc(ggMmAaaa(ultimo))}.` : ''}</p>
       <div class="tasti">
         <button type="button" class="primario" data-azione="backup">Fai un backup</button>
         <button type="button" class="secondario" data-azione="ripristina">Rimetti un backup</button>
@@ -811,10 +1055,22 @@ function htmlImpostazioni(tutte) {
     </details>`;
 }
 
+// Un ridisegno (anche quello che arriva dal Cloud) lascia aperto il
+// riquadro aperto a mano e non perde i dati del tassista scritti e non
+// ancora salvati.
 function disegna() {
   const tutte = fatture();
-  document.getElementById('app').innerHTML = htmlModulo(tutte) + htmlMessaggio(tutte) + htmlElenco(tutte) + htmlImpostazioni(tutte)
+  const app = document.getElementById('app');
+  const aperti = Array.from(app.querySelectorAll('details')).map(d => d.open);
+  const scritti = {};
+  ['p-nome', 'p-licenza', 'p-piva'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.value !== el.defaultValue) scritti[id] = el.value;
+  });
+  app.innerHTML = htmlModulo(tutte) + htmlMessaggio(tutte) + htmlElenco(tutte) + htmlImpostazioni(tutte)
     + '<p class="piccolo" style="text-align:center">Le fatture non sono incassi: la corsa registrala in TaxiManager come sempre.</p>';
+  app.querySelectorAll('details').forEach((d, i) => { if (aperti[i]) d.open = true; });
+  Object.keys(scritti).forEach(id => { const el = document.getElementById(id); if (el) el.value = scritti[id]; });
 }
 
 // ------------------------------------------------------------
@@ -836,6 +1092,8 @@ document.addEventListener('click', (e) => {
   else if (a === 'copia') copia();
   else if (a === 'profilo') salvaProfilo();
   else if (a === 'backup') faiBackup();
+  else if (a === 'entra-cloud') { if (window.entraConGoogle) window.entraConGoogle(); }
+  else if (a === 'esci-cloud') { if (window.esciDalCloud) window.esciDalCloud(); }
   else if (a === 'ripristina') { const el = document.getElementById('scegli-backup'); el.value = ''; el.click(); }
 });
 document.addEventListener('submit', (e) => { if (e.target.id === 'modulo') { e.preventDefault(); salvaDalModulo(); } });
@@ -868,6 +1126,131 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     });
   }).catch(() => {});
 }
+</script>
+
+<script type="module">
+// ============================================================
+//  FIREBASE: l'accesso con Google e la cartella «fatture» sul Cloud
+//  Stesso progetto, stessa configurazione e stessa versione di TaxiManager
+//  (11.6.1): e' lo stesso Cloud, e l'account e' lo stesso. Qui si entra, si
+//  esce, si ascolta l'elenco e si scrive: cosa scrivere e cosa tenere lo
+//  decide il copione di sopra (IL CLOUD). Se questi file non arrivano
+//  (senza campo) l'app funziona lo stesso, solo sul telefono.
+// ============================================================
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+         getRedirectResult, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, collection, doc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+const appId = 'taximanager-2026';
+const firebaseConfig = {
+  apiKey: "AIzaSyBEwQksNARpGev_yI8Z0sDhqET7tU6sfic",
+  authDomain: "taximanager-5ac5b.firebaseapp.com",
+  projectId: "taximanager-5ac5b",
+  storageBucket: "taximanager-5ac5b.firebasestorage.app",
+  messagingSenderId: "1026887809693",
+  appId: "1:1026887809693:web:ed0d6508582aa4c3b0b274"
+};
+const cloud = window.cloudFatture;
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+let smettiDiAscoltare = null;
+let appenaEntrato = false;
+
+const cartella = (uid) => collection(db, 'artifacts', appId, 'users', uid, 'fatture');
+
+// Un blocco di fatture: quelle che ci sono si scrivono intere, quelle
+// tolte (dati null) si cancellano. La risposta arriva quando il server le
+// ha davvero.
+window.mandaAlCloud = async function (uid, pezzo) {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) throw Object.assign(new Error('uscito'), { code: 'uscito' });
+  const b = writeBatch(db);
+  pezzo.forEach(m => {
+    const r = doc(db, 'artifacts', appId, 'users', uid, 'fatture', m.id);
+    if (m.dati) b.set(r, m.dati); else b.delete(r);
+  });
+  await b.commit();
+};
+
+function avvisaErrore(err) {
+  const codice = (err && err.code) || '';
+  if (!codice || codice === 'auth/popup-closed-by-user' || codice === 'auth/cancelled-popup-request') return;
+  const messaggi = {
+    'auth/unauthorized-domain': 'Questo indirizzo non è autorizzato nella console Firebase (Authentication → Settings → Authorized domains).',
+    'auth/network-request-failed': 'Senza rete non si può fare l\'accesso: le fatture intanto restano sul telefono.'
+  };
+  if (window.avvisa) window.avvisa(messaggi[codice] || ('Accesso non riuscito: ' + codice));
+}
+
+// Come in TaxiManager: il popup prima; se il telefono lo blocca (capita con
+// l'app sulla schermata Home) il reindirizzamento, che esce e rientra.
+window.entraConGoogle = async function () {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  appenaEntrato = true;
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    appenaEntrato = false;
+    const codice = (err && err.code) || '';
+    if (['auth/popup-blocked', 'auth/popup-closed-by-user', 'auth/operation-not-supported-in-this-environment', 'auth/internal-error'].includes(codice)) {
+      try { await signInWithRedirect(auth, provider); return; } catch (err2) { avvisaErrore(err2); return; }
+    }
+    avvisaErrore(err);
+  }
+};
+
+window.esciDalCloud = async function () {
+  try {
+    await signOut(auth);
+    if (window.avvisa) window.avvisa('Uscito dal Cloud. Le fatture restano su questo telefono.');
+  } catch (err) { console.warn('Uscita non riuscita:', err); }
+};
+
+function ascolta(uid) {
+  // Senza campo l'elenco arriva dalla copia in memoria (fromCache): puo'
+  // essere vuoto o a meta', e non dice niente di quello che c'e' lassu'.
+  smettiDiAscoltare = onSnapshot(cartella(uid), (snap) => {
+    if (snap.metadata && snap.metadata.fromCache) return;
+    if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+    const arrivate = [];
+    snap.forEach(d => arrivate.push({ id: d.id, dati: d.data() }));
+    window.fattureDalCloud(arrivate);
+  }, (err) => {
+    cloud.errore = (err && err.code) || 'errore';
+    window.ridisegnaQuandoSiPuo();
+  });
+}
+
+try { await setPersistence(auth, browserLocalPersistence); } catch (err) { /* pazienza */ }
+try {
+  const ritorno = await getRedirectResult(auth);
+  if (ritorno && ritorno.user) appenaEntrato = true;
+} catch (err) { avvisaErrore(err); }
+
+cloud.modulo = true;
+window.ridisegnaQuandoSiPuo();
+
+onAuthStateChanged(auth, (user) => {
+  if (smettiDiAscoltare) { try { smettiDiAscoltare(); } catch (e) { /* pazienza */ } smettiDiAscoltare = null; }
+  window.azzeraInvio();
+  const appena = appenaEntrato;
+  appenaEntrato = false;
+  if (user && !window.accountFatture(user.uid, user.email || '')) {
+    signOut(auth).catch(() => {});
+    user = null;
+  }
+  cloud.uid = user ? user.uid : '';
+  cloud.email = user ? (user.email || '') : '';
+  cloud.errore = '';
+  if (user) {
+    if (appena && window.avvisa) window.avvisa(`Cloud attivo per ${user.email || 'il tuo account'}.`);
+    ascolta(user.uid);
+    window.inviaAlCloud();
+  }
+  window.ridisegnaQuandoSiPuo();
+});
 </script>
 </body>
 </html>

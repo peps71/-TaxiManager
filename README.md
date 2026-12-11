@@ -182,6 +182,65 @@ trovava una riga grigia.
 Preparata come v188, è diventata la **189** perché nel frattempo la 188 era già uscita con
 l'app «Fatture Taxi»: con lo stesso numero i telefoni non avrebbero scaricato la novità.
 
+## Fatture Taxi sul Cloud, con lo stesso account di TaxiManager (Fatture v4)
+
+Solo l'app `fatture/`; TaxiManager non cambia. Prima le fatture stavano solo sul telefono, con
+il backup a file; adesso, entrando con Google, salgono anche sul Cloud e si ritrovano sugli
+altri dispositivi.
+
+- **Dove:** `artifacts/taximanager-2026/users/<account>/fatture/<id>`, una fattura per
+  documento, con gli stessi campi che ha sul telefono. È la cartella dell'account che le
+  regole di Firestore aprono già solo al titolare: **`firestore.rules` non cambia**, e non
+  serve niente nella console. TaxiManager quella sezione non la usa e non la vede.
+- **Firebase:** stesso progetto, stessa configurazione e stessa versione dell'SDK (11.6.1) di
+  TaxiManager, copiate in un `<script type="module">` in fondo a `fatture/index.html`. Accesso
+  come in TaxiManager: popup, e se il telefono lo blocca il reindirizzamento. La protezione
+  sugli indirizzi (CSP) lascia passare gli stessi indirizzi di Google che passano in
+  TaxiManager, non uno di più.
+- **Il telefono resta la fonte.** Si salva sempre lì, anche senza campo e senza accesso. Ogni
+  fattura nuova, corretta, segnata inviata, eliminata o rientrata da un backup si segna in
+  `fatture_cloud` (`attesa`) e parte appena si può; si toglie dall'attesa solo dopo la
+  risposta del server, quindi un'app chiusa senza campo riparte alla prossima apertura.
+- **Dagli altri dispositivi:** l'elenco del Cloud arriva intero; quello che aspetta di salire
+  vince, il resto si prende da lassù. Una fattura che il Cloud aveva (`viste`) e non ha più è
+  stata cancellata altrove, e si toglie anche qui. L'elenco «dalla memoria» che Firestore dà
+  senza campo non conta: vuoto, farebbe credere cancellato tutto.
+- **Il primo accesso** di un account non riscrive tutto: si aspetta il primo elenco dal
+  Cloud. Le fatture che ci sono solo sul telefono salgono; per quelle che ci sono da tutte e
+  due le parti vince la versione del Cloud, ma il segno «inviata» resta se c'è da una parte o
+  dall'altra, come quando si rimette un backup. Così un backup vecchio rimesso su un telefono
+  nuovo non cancella lassù le correzioni più recenti.
+- **Un altro account:** se ci sono modifiche dell'account di prima ancora da salire, non si
+  entra (si perderebbero: una fattura cancellata senza campo tornerebbe da inviare); si
+  rientra prima con quello, con il campo. Senza modifiche in attesa ma con fatture sul
+  telefono, si chiede: Annulla = si esce e non si tocca niente; OK = salgono anche lì.
+- **Una correzione non toglie il segno «inviata»** messo intanto da un altro dispositivo: la
+  spunta conta solo se la si tocca.
+- **Il ridisegno** che arriva dal Cloud aspetta che si esca dal campo, lascia aperto il
+  riquadro aperto a mano e non perde i dati del tassista scritti e non ancora salvati.
+- **Sul computer l'accesso è uno solo** per TaxiManager e Fatture (stesso sito, stesso
+  browser): uscendo da uno si esce anche dall'altro. Non si perde niente, ma TaxiManager
+  smette di sincronizzare finché non si rientra. La scheda Cloud lo dice.
+- **La scheda «Cloud»** sopra «I tuoi dati e il backup»: «Entra con Google», oppure con chi si
+  è collegati e quante fatture aspettano di salire, ed «Esci dal Cloud». Col Cloud l'avviso
+  «stanno solo su questo telefono» non compare più; il backup resta, come scorta.
+- **Il service worker** (`fatture-v4`) non tocca più le richieste verso altri indirizzi:
+  Firebase va dritto in rete. Senza campo l'app si apre lo stesso, e il Cloud aspetta.
+- Non sale: la scheda del tassista (nome, licenza, P.IVA), che resta sul telefono e nel
+  backup. `VERSIONE` 4.
+
+**Sull'iPhone:** l'accesso con Google in Fatture va fatto almeno una volta: un'app sulla
+schermata Home può non vedere l'accesso già fatto in TaxiManager (Safari tiene separata la
+memoria delle app installate). Da provare sul telefono, insieme al popup di Google.
+
+Prove: `prove/testFattureApp.mjs` (142 controlli), con due casi nuovi col Firebase finto di
+`prove/_finto`: l'8 (accesso, salita, arrivo dal Mac, cancellazioni, senza campo, chiusura a
+metà, altro account) e il 9 (i casi della revisione qui sopra). Il caso 5 adesso controlla che sul Cloud l'app conosca una cartella sola.
+La prova falliva una volta su dieci anche prima del Cloud: Chromium salva `localStorage` con
+un attimo di ritardo, e una ricarica subito dopo una scrittura a volte leggeva la memoria di
+prima. Adesso la prova aspetta un poco prima di ricaricare. Revisione di `code-reviewer` e di
+`security-engineer`.
+
 ## Fatture Taxi: il messaggio alla segretaria come lo scrive lui (Fatture v3)
 
 Solo l'app `fatture/`; TaxiManager resta alla v188. Il testo da mandare alla segretaria
