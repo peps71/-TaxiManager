@@ -148,6 +148,40 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Nei corrispettivi anche i giorni di riposo (versione 189)
+
+Il registro dei corrispettivi ha una riga per ogni giorno, ma la tabella «Corrispettivi giorno
+per giorno» mostrava solo i giorni con incassi: ricopiando, un festivo saltato faceva
+sbagliare riga. Su richiesta del titolare adesso ci sono **tutti i giorni del mese fino a
+oggi**, nell'ordine del registro.
+
+- I giorni senza incassi sono **in grigio** e dicono perché: il turno di riposo segnato nel
+  calendario («Recupero festivo · nessun incasso», «Festivo», «Fermo macchina»…), oppure
+  **«Nessun incasso»** se c'era un turno ma nessuna corsa, o non c'era niente di segnato.
+- Si parte dal **primo giorno di lavoro registrato**: ottobre 2025 comincia dal 22, non
+  dal 1°. Il mese in corso arriva a oggi, non ai giorni che devono ancora venire.
+- Anche con i tasti dei metodi e con «Fattura Taxi Torino» ci sono tutti i giorni: quelli
+  lavorati senza quel metodo con 0,00 €.
+- Il **.csv** ha una riga per giorno: quelli vuoti con gli zeri, e il motivo in una colonna
+  **«Note»** in fondo, così le colonne di prima restano al loro posto.
+- I totali non cambiano. Un mese senza nessun incasso resta com'era: la frase, non una
+  tabella di righe grigie.
+- Il giorno di oggi, se non ha ancora incassi, dice **«Oggi, ancora nessun incasso»**.
+
+La revisione ha trovato alcune cose, già corrette: un giorno con un turno lavorato e uno di
+riposo (es. lavorato e poi segnato festivo) dice «Nessun incasso» e non il nome del riposo;
+un incasso con la data scritta male (vecchi backup) resta comunque in tabella, come prima, e
+non solo nel totale; la colonna fissa del giorno nelle righe grigie ha lo stesso colore della
+riga anche nel modo scuro; i nomi di riposo lunghi vanno a capo invece di allargare la
+tabella. `prove/testVerifica.mjs` è stata adattata: cercava la prima riga «normale» e
+trovava una riga grigia.
+
+`prove/testCorrispettiviRiposi.mjs` (nuova) lo controlla a 320, 390 e 1280 punti, col .csv;
+`prove/testFatturaTT.mjs` è aggiornata ai giorni in più.
+
+Preparata come v188, è diventata la **189** perché nel frattempo la 188 era già uscita con
+l'app «Fatture Taxi»: con lo stesso numero i telefoni non avrebbero scaricato la novità.
+
 ## Fatture Taxi: il messaggio alla segretaria come lo scrive lui (Fatture v3)
 
 Solo l'app `fatture/`; TaxiManager resta alla v188. Il testo da mandare alla segretaria

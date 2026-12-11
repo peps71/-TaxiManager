@@ -456,6 +456,9 @@
         .col-ferma-chiara { background-color: #fff; }
         .col-ferma-grigia { background-color: #f3f4f6; }
         .col-ferma-scura  { background-color: #111827; }
+        /* La colonna ferma di un giorno senza incassi (v188): lo stesso fondo
+           della sua riga (bg-gray-50, cioe' --sfondo), al chiaro e al buio. */
+        .col-ferma-vuota  { background-color: var(--sfondo); }
 
         /* I CORRISPETTIVI CHE ASPETTANO UN CONTROLLO
            Si accendono due caselle e due soltanto: il GIORNO e il METODO con
@@ -2677,7 +2680,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 188;
+        const VERSIONE_APP = 189;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -8128,12 +8131,72 @@
             // Le colonne a zero per tutto il mese non si mostrano: cinque colonne
             // di cui tre vuote rendono illeggibile la tabella su un telefono.
             const usati = METODI_CORRISPETTIVI.filter(k => totali[k] > 0);
+
+            // ============================================================
+            //  ANCHE I GIORNI SENZA INCASSI (versione 188)
+            //  Il registro dei corrispettivi ha una riga per ogni giorno. Qui
+            //  prima comparivano solo i giorni con incassi, e ricopiando si
+            //  perdeva il segno: un festivo saltato spostava tutto di una
+            //  riga. Su richiesta del titolare ci sono tutti i giorni, fino a
+            //  oggi, e quelli vuoti dicono perche': il turno di riposo segnato
+            //  (Festivo, Recupero festivo, Fermo macchina...) o «Nessun
+            //  incasso». Si parte dal primo giorno di lavoro registrato: prima
+            //  di cominciare l'attivita' non c'e' niente da ricopiare.
+            //  I totali non cambiano: un giorno vuoto vale zero.
+            // ============================================================
+            const ultimo = `${ym}-${String(giorniMese).padStart(2, '0')}`;
+            const oggi = oggiISO();
+            const inizioAttivita = primoGiornoDiLavoro();
+            const primo = inizioAttivita && inizioAttivita > `${ym}-01` ? inizioAttivita : `${ym}-01`;
+            const fine = oggi < ultimo ? oggi : ultimo;
+            const turniDelMese = (window.shifts || []).filter(t => String(t.data || '').startsWith(ym + '-'));
+            const giorni = [];
+            for (let g = 1; g <= giorniMese; g++) {
+                const iso = `${ym}-${String(g).padStart(2, '0')}`;
+                if (per[iso]) { giorni.push(per[iso]); continue; }
+                if (!righe.length || iso < primo || iso > fine) continue;
+                const turni = turniDelMese.filter(t => t.data === iso);
+                // Il nome del riposo solo se quel giorno non si e' lavorato:
+                // con un turno di lavoro accanto a un riposo, il giorno e' di
+                // lavoro, e senza corse e' «Nessun incasso».
+                const riposo = turni.length && turni.every(isRiposo) ? turni[0] : null;
+                // Oggi, a meta' giornata, «Nessun incasso» sembrerebbe un conto
+                // chiuso: la riga dice che il giorno e' ancora aperto.
+                const motivo = riposo ? String(riposo.turno || 'Riposo') : (iso === oggi ? 'Oggi, ancora nessun incasso' : 'Nessun incasso');
+                const vuota = { iso, giorno: g, tot: 0, n: 0, daVerificare: 0, verifica: {}, fatturaTT: 0, nTT: 0, appTT: 0, verificaAppTT: 0,
+                                vuoto: true, motivo, riposo: !!riposo };
+                METODI_CORRISPETTIVI.forEach(k => { vuota[k] = 0; vuota.verifica[k] = 0; });
+                giorni.push(vuota);
+            }
+            // Un incasso con la data scritta in un altro modo («2025-11-9»,
+            // con l'ora attaccata) e' gia' nel totale: la sua riga non deve
+            // sparire, se no il totale non torna con le righe. Prima c'era.
+            const messe = new Set(giorni);
+            righe.forEach(r => { if (!messe.has(r)) giorni.push(r); });
+            giorni.sort((x, y) => x.giorno - y.giorno);
             return {
-                righe, totali, usati, giorniMese,
+                righe, totali, usati, giorniMese, giorni,
+                nVuoti: giorni.filter(x => x.vuoto).length,
                 // la colonna «Fattura Taxi Torino» si mostra solo se c'e' qualcosa
                 conFatturaTT: totali.fatturaTT > 0,
                 senzaIncasso: giorniMese - righe.length
             };
+        }
+
+        // Il primo giorno con un incasso o un turno di lavoro registrato:
+        // l'inizio dell'attivita', per i corrispettivi (vedi ANCHE I GIORNI
+        // SENZA INCASSI). Una data scritta storta non conta.
+        function primoGiornoDiLavoro() {
+            return memo('primoGiornoDiLavoro', () => {
+                let primo = '';
+                const guarda = (d) => {
+                    const v = String(d || '');
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(v) && (!primo || v < primo)) primo = v;
+                };
+                (window.dailyRecords || []).forEach(r => { if (r.tipo === 'ENTRATA') guarda(r.data); });
+                (window.shifts || []).forEach(t => { if (!isRiposo(t)) guarda(t.data); });
+                return primo;
+            });
         }
 
         // Dettaglio giorno per giorno del mese, usato dal grafico a barre
@@ -9292,7 +9355,16 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
-                                ${c.righe.filter(r => scelto === 'ALL' || (soloTT ? r.fatturaTT > 0 : r[scelto] > 0)).map(r => `
+                                ${c.giorni.map(r => r.vuoto ? `
+                                    <tr class="bg-gray-50" data-giorno-vuoto>
+                                        <td class="px-3 py-2 whitespace-nowrap col-ferma col-ferma-vuota">
+                                            <span class="block font-black text-gray-400">${String(r.giorno).padStart(2, '0')}/${String(mese).padStart(2, '0')}</span>
+                                            <span class="block text-xs font-bold text-gray-400">${giornoBreve(r.iso)}</span>
+                                        </td>
+                                        <td colspan="${colonne.length + (colTT ? 1 : 0) + (colTotale ? 1 : 0)}" class="px-3 py-2 text-sm font-bold text-gray-500">
+                                            ${esc(r.motivo)}${r.riposo ? ' <span class="font-medium text-gray-400">· nessun incasso</span>' : ''}
+                                        </td>
+                                    </tr>` : `
                                     <tr class="${r.daVerificare ? 'riga-verifica' : ''}"${r.daVerificare ? ` title="${r.daVerificare} cors${r.daVerificare === 1 ? 'a' : 'e'} da verificare in questa giornata"` : ''}>
                                         <td class="px-3 py-2 whitespace-nowrap col-ferma col-ferma-chiara">
                                             <button onclick="setDashGiorno('${escJs(r.iso)}')" class="font-black text-gray-900 hover:text-yellow-600 tasto-minuto">
@@ -9318,7 +9390,7 @@
                             </tfoot>
                         </table>
                     </div>
-                    ${c.senzaIncasso > 0 ? `<p class="text-xs text-gray-400 px-5 pt-3">I giorni senza incassi non compaiono: in ${nomeMese(mese)} sono ${c.senzaIncasso} su ${c.giorniMese}.</p>` : ''}`;
+                    ${c.nVuoti > 0 ? `<p class="text-xs text-gray-400 px-5 pt-3">In grigio i giorni senza incassi (${c.nVuoti}): riposi e giornate vuote, per ricopiare il registro riga per riga.</p>` : ''}`;
 
             return `
                 <details class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break" ${apertoPieghevole('corrisp', false) ? 'open' : ''} ontoggle="ricordaPieghevole('corrisp', this.open)">
@@ -9365,15 +9437,20 @@
             // La colonna per la fattura a Taxi Torino (v187), solo se nel mese
             // c'e' qualcosa: negli altri mesi il prospetto resta com'era.
             const conTT = c.conFatturaTT;
+            // I giorni senza incassi (v188) hanno zero dappertutto e il motivo
+            // in una colonna «Note» in fondo, dopo le altre: chi ha gia' un
+            // foglio che legge le colonne di prima le ritrova al loro posto.
+            const conNote = c.nVuoti > 0;
             const righe = [['Data', ...colonne.map(k => METODI_BREVI[k]), ...(conTT ? [NOME_FATTURA_TT] : []), 'Totale', 'Corse',
-                            ...(conVerifica ? ['Da verificare'] : [])]];
-            c.righe.forEach(r => righe.push([
+                            ...(conVerifica ? ['Da verificare'] : []), ...(conNote ? ['Note'] : [])]];
+            c.giorni.forEach(r => righe.push([
                 ggMmAaaa(r.iso),
                 ...colonne.map(k => r[k].toFixed(2).replace('.', ',')),
                 ...(conTT ? [r.fatturaTT.toFixed(2).replace('.', ',')] : []),
                 r.tot.toFixed(2).replace('.', ','),
                 String(r.n),
-                ...(conVerifica ? [r.daVerificare ? String(r.daVerificare) : ''] : [])
+                ...(conVerifica ? [r.daVerificare ? String(r.daVerificare) : ''] : []),
+                ...(conNote ? [r.vuoto ? r.motivo : ''] : [])
             ]));
             righe.push([
                 'TOTALE',
@@ -9381,7 +9458,8 @@
                 ...(conTT ? [c.totali.fatturaTT.toFixed(2).replace('.', ',')] : []),
                 c.totali.tot.toFixed(2).replace('.', ','),
                 String(c.totali.n),
-                ...(conVerifica ? [String(c.totali.daVerificare)] : [])
+                ...(conVerifica ? [String(c.totali.daVerificare)] : []),
+                ...(conNote ? [''] : [])
             ]);
             const csv = righe.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
             const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
