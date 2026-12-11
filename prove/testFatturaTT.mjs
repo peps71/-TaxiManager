@@ -197,7 +197,9 @@ for (const [w, h] of [[390, 844], [1280, 800]]) {
   if (t) {
     ok(JSON.stringify(t.testate.map(x => x.toLowerCase())) === JSON.stringify(['giorno', 'fattura taxi torino', 'wetaxi', 'buoni', 'importi', 'app']),
        'col tasto: la somma subito dopo il giorno, poi WeTaxi, Buoni, Importi, App, niente Totale', JSON.stringify(t.testate));
-    ok(t.righe.length === 2, 'e solo i giorni che hanno qualcosa da fatturare (20 e 22)', String(t.righe.length));
+    // dalla v188 ci sono tutti i giorni dal 20 a oggi (25): quelli senza incassi in grigio
+    ok(t.righe.length === 6 && /110,00/.test(t.righe[0][1]) && /0,00/.test(t.righe[1][1]) && /12,00/.test(t.righe[2][1]),
+       'tutti i giorni dal 20 al 25: 110 il 20, 0 il 21 (solo contanti), 12 il 22', JSON.stringify(t.righe.map(r => r[1])));
     // le colonne tornano con la somma: App qui sono solo le App vere (40), non il bonifico
     const n = (x) => parseFloat(String(x).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
     const r20 = t.righe[0];
@@ -255,7 +257,7 @@ for (const [w, h] of [[390, 844], [1280, 800]]) {
     let testo = ''; window.scaricaFile = async (blob) => { testo = await blob.text(); };
     scaricaCorrispettivi('2026-11'); await new Promise(r => setTimeout(r, 100)); return testo;
   });
-  ok(csv.replace(/^﻿/, '').split('\r\n')[0] === '"Data";"Contanti";"Totale";"Corse"', 'il .csv resta identico a prima', csv.split('\r\n')[0]);
+  ok(csv.replace(/^﻿/, '').split('\r\n')[0] === '"Data";"Contanti";"Totale";"Corse";"Note"', 'il .csv non ha la colonna fattura (solo le Note dei giorni vuoti, v188)', csv.split('\r\n')[0]);
   await ctx.close();
 }
 await b.close();
