@@ -166,6 +166,15 @@ oggi**, nell'ordine del registro.
   **«Note»** in fondo, così le colonne di prima restano al loro posto.
 - I totali non cambiano. Un mese senza nessun incasso resta com'era: la frase, non una
   tabella di righe grigie.
+- Il giorno di oggi, se non ha ancora incassi, dice **«Oggi, ancora nessun incasso»**.
+
+La revisione ha trovato alcune cose, già corrette: un giorno con un turno lavorato e uno di
+riposo (es. lavorato e poi segnato festivo) dice «Nessun incasso» e non il nome del riposo;
+un incasso con la data scritta male (vecchi backup) resta comunque in tabella, come prima, e
+non solo nel totale; la colonna fissa del giorno nelle righe grigie ha lo stesso colore della
+riga anche nel modo scuro; i nomi di riposo lunghi vanno a capo invece di allargare la
+tabella. `prove/testVerifica.mjs` è stata adattata: cercava la prima riga «normale» e
+trovava una riga grigia.
 
 `prove/testCorrispettiviRiposi.mjs` (nuova) lo controlla a 320, 390 e 1280 punti, col .csv;
 `prove/testFatturaTT.mjs` è aggiornata ai giorni in più.
