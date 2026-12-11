@@ -21,6 +21,7 @@ un errore qui è un errore nella dichiarazione dei redditi.
 | Pubblicazione | **GitHub Pages da `main`** → `peps71.github.io`. Unire su `main` = pubblicare sul telefono |
 | Prove | `prove/` — `sh prove/tutte.sh` (Python 3 + Node con Playwright/Chromium). Vedi `prove/LEGGIMI.md` |
 | Storia | `README.md` racconta ogni versione: cosa, perché, quali prove |
+| App Fatture Taxi | `fatture/` — **app separata** (v188): file suoi (`index.html`, `sw.js` `fatture-vN`, manifesto, icone da `strumenti/iconeFatture.mjs`), dati solo sul telefono in chiavi `fatture_*`, niente Firebase. Il `sw.js` di TaxiManager non risponde in `fatture/` e cancella solo le cache `taximanager-*` |
 | Riferimento storico | `TaxiManager_2026_iPhone.html` — prima versione, **non si tocca** |
 
 ## Regole che non si discutono

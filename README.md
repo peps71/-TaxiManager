@@ -148,7 +148,7 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
-## Nei corrispettivi anche i giorni di riposo (versione 188)
+## Nei corrispettivi anche i giorni di riposo (versione 189)
 
 Il registro dei corrispettivi ha una riga per ogni giorno, ma la tabella «Corrispettivi giorno
 per giorno» mostrava solo i giorni con incassi: ricopiando, un festivo saltato faceva
@@ -178,6 +178,112 @@ trovava una riga grigia.
 
 `prove/testCorrispettiviRiposi.mjs` (nuova) lo controlla a 320, 390 e 1280 punti, col .csv;
 `prove/testFatturaTT.mjs` è aggiornata ai giorni in più.
+
+Preparata come v188, è diventata la **189** perché nel frattempo la 188 era già uscita con
+l'app «Fatture Taxi»: con lo stesso numero i telefoni non avrebbero scaricato la novità.
+
+## Fatture Taxi: il messaggio alla segretaria come lo scrive lui (Fatture v3)
+
+Solo l'app `fatture/`; TaxiManager resta alla v188. Il testo da mandare alla segretaria
+ricalca adesso, riga per riga, il modello che il tassista usava già:
+
+```
+Dovrei emettere una fattura
+
+Tipo di Pagamento: POS
+
+DATI CLIENTE
+Ditta: …
+Indirizzo: …
+P.IVA: …
+Codice Unico: …
+
+DATI CORSA
+Data: 09/12/26 - 10:00
+Totale Corsa: 13,00€
+Percorso:
+- Da: …
+- A: …
+```
+
+- Via il titolo «FATTURE DA EMETTERE», la riga col nome/licenza/P.IVA del tassista, il conto
+  e il totale, e la riga «FATTURA NN/AAAA»: la fattura la numera e la intesta la segretaria.
+  Il numero resta nella scheda della fattura e nell'elenco; i dati del tassista restano
+  salvati e nel backup. Nessun dato cambia di formato.
+- Il tipo di pagamento passa in cima, subito dopo la richiesta.
+- Più fatture in un messaggio: «Dovrei emettere N fatture», poi un blocco per fattura
+  (dalla più vecchia) separato da una riga, ognuno col suo «Tipo di Pagamento».
+- La nota, se c'è, chiude il blocco come «Note: …».
+- `VERSIONE` 3 in `fatture/index.html`, `fatture-v3` in `fatture/sw.js`.
+
+Prove: `prove/testFattureApp.mjs` (109 controlli) — il testo atteso nuovo, l'esempio mandato
+dal tassista che deve uscire identico carattere per carattere, due fatture insieme, senza pagamento e con la nota, i dati
+del tassista che non entrano nel messaggio ma restano salvati. Giro completo pulito.
+
+## Fatture Taxi, un'app a parte; TaxiManager lascia stare la sua cartella (versione 188)
+
+Su richiesta del titolare c'è un'**app nuova e separata**, **Fatture Taxi**, nella cartella
+[`fatture/`](fatture/): si apre da `…/-TaxiManager/fatture/` e si aggiunge alla schermata Home
+come un'app sua, con nome e icona suoi (una ricevuta nera su giallo). Serve per i clienti che
+chiedono la fattura: prima i dati stavano in una nota del telefono, ricopiati a mano ogni volta.
+
+- **Modulo**: numero (proposto da solo, 01/2026, 02/2026… nell'anno della data), data, ora,
+  ditta, indirizzo, P.IVA, codice unico, totale corsa, tipo di pagamento, da, a, nota.
+- **Clienti già usati** come tasti: un tocco riempie ditta, indirizzo, P.IVA e codice unico.
+- **Avvisi che non bloccano**: P.IVA senza 11 cifre o con la cifra di controllo sbagliata (la
+  stessa regola di TaxiManager), codice unico senza 7 caratteri, numero già usato («1/2026» =
+  «01/2026»). I totali si salvano ai centesimi.
+- **Bozza** sul disco: menu, matita, telefonata che chiude l'app non cancellano quello che si
+  stava scrivendo davanti al cliente. «Svuota» la toglie. Anche le correzioni a una fattura
+  aperta con la matita restano ai ridisegni, e aprendone un'altra l'app chiede.
+- **Manda alla segretaria**: quelle da inviare, un mese o l'anno; il testo ha gli stessi blocchi
+  della nota di prima («DATI CLIENTE», «DATI CORSA»), con in testa nome, licenza e P.IVA del
+  tassista. «Invia» apre la condivisione dell'iPhone (WhatsApp, Mail, Messaggi), «Copia il
+  testo» copia; dopo, l'app chiede se segnarle inviate.
+- **Dati solo sul telefono**, niente Cloud e niente Firebase: chiavi `localStorage` che
+  cominciano con `fatture_`, mai `taxi_`. Un tasto fa il **backup** in un file
+  (`fatture-taxi_AAAA-MM-GG.json`, da tenere su iCloud Drive) e un altro lo rimette, unendo per
+  identificativo e chiedendo prima; una fattura già inviata **resta inviata** anche se nel
+  backup non lo era, così la segretaria non la riceve due volte. Il backup si segna fatto solo
+  se si risponde di sì a «Hai salvato il file?». Se manca da più di 30 giorni l'app lo ricorda.
+  Di TaxiManager si legge soltanto, la prima volta, la scheda del tassista (`taxi_profilo`).
+- **Non sono incassi**: la corsa si registra in TaxiManager come sempre.
+
+L'app ha il suo `fatture/sw.js` (`fatture-v2`) e si apre senza campo. Risponde con la pagina
+solo a chi chiede la pagina: un'icona o il manifesto ricevono il loro file (è il difetto che
+TaxiManager aveva già avuto con «Aggiungi alla schermata Home»). L'installazione non si
+completa se la pagina non è finita nella copia: resta la versione di prima.
+
+**L'unica modifica a TaxiManager è in `sw.js`**, ed è il motivo del numero di versione. Il suo
+service worker comanda su tutta la cartella del progetto, sottocartelle comprese, e faceva due
+cose che rompevano l'altra app: su un telefono con TaxiManager installato, aprendo `fatture/` si
+riceveva **la copia salvata di TaxiManager**; e a ogni aggiornamento **cancellava tutte le copie
+offline del sito**, anche quella delle fatture. Adesso non risponde alle richieste di `fatture/`
+e cancella tutte le cache tranne quelle dell'altra app (`fatture-…`). Lo stesso vale per il
+tasto «Butto via la copia salvata»: toglie solo il service worker e le copie di TaxiManager. Il
+resto dell'app è identico alla v187. Le fatture inserite dentro TaxiManager, provate in un primo momento, non ci sono più:
+erano state chieste come app a parte (PR #16, chiusa senza unire).
+
+La revisione (`code-reviewer`) ha trovato prima della consegna l'icona che riceveva la pagina,
+«Butto via la copia salvata» che cancellava anche le fatture, il backup vecchio che rimetteva
+«da inviare» fatture già mandate, le correzioni in modifica perse a un ridisegno e il backup
+segnato fatto senza file: tutti corretti e provati.
+
+Prove: `prove/testFattureApp.mjs` (105 controlli) — il modulo dai tasti veri con la fattura
+della foto, la bozza anche dopo aver chiuso l'app, il messaggio riga per riga, la condivisione
+finta, il backup in uscita e in entrata (righe storte, file rotti, un backup di TaxiManager
+rifiutato), le chiavi di TaxiManager identiche byte per byte, i **due service worker su HTTP**
+(con TaxiManager installato `fatture/` apre le fatture; aggiornato TaxiManager la copia delle
+fatture resta; senza rete si aprono tutte e due), l'interfaccia a 320, 390 e 1280 px in chiaro
+e scuro. `testSW`, `testOffline`, `installabile`, `testAggiorna` passano come prima.
+Da vedere sull'iPhone: il foglio di condivisione, il salvataggio del backup su File/iCloud, i
+suggerimenti dei campi. **Su un telefono dove TaxiManager è già installato, aggiornarlo alla
+v188 prima di aprire l'app delle fatture la prima volta**: la v187 risponderebbe ancora lei.
+Sull'iPhone le app sulla schermata Home hanno un deposito separato da Safari: se in Safari
+TaxiManager era stato aperto, aprendo `fatture/` può comparire TaxiManager — **basta
+ricaricare la pagina**, e dal secondo caricamento risponde l'app giusta. Per lo stesso motivo,
+installata sulla Home, l'app quasi certamente non trova la scheda di TaxiManager: nome,
+licenza e P.IVA si scrivono una volta in «I tuoi dati e il backup».
 
 ## «Fattura Taxi Torino» anche nei corrispettivi (versione 187)
 

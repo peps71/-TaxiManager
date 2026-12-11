@@ -60,6 +60,7 @@ titolo "calendario di famiglia";  giro testFamiglia.mjs
 titolo "turni di un'altra persona"; giro testAltraPersona.mjs
 titolo "fattura Taxi Torino";      giro testFatturaTT.mjs
 titolo "corrispettivi, giorni vuoti"; giro testCorrispettiviRiposi.mjs
+titolo "app Fatture Taxi";        giro testFattureApp.mjs
 titolo "foto allegate";           giro testFoto.mjs
 titolo "impostazioni fiscali";    giro testFiscali.mjs
 titolo "conguaglio apribile";     giro testConguaglio.mjs

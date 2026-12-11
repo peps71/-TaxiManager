@@ -1,4 +1,4 @@
-// Nei corrispettivi anche i giorni senza incassi (versione 188).
+// Nei corrispettivi anche i giorni senza incassi (versione 189).
 // Il registro dei corrispettivi ha una riga per giorno: ricopiando dalla
 // tabella che saltava i festivi si sbagliava riga. Adesso ci sono tutti i
 // giorni fino a oggi, dal primo giorno di lavoro registrato; quelli vuoti in
