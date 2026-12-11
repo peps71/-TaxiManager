@@ -70,13 +70,21 @@ const pagina = async (opz = {}) => {
 // legge quello di prima (una prova su dieci falliva cosi', anche prima del
 // Cloud). Prima di ogni ricarica che segue una scrittura si aspetta un
 // poco. Sull'iPhone non succede: la pagina non si ricarica da sola.
-const posa = (p) => p.waitForTimeout(150);
+// Col giro completo la macchina e' carica e l'attimo si allunga: la
+// partenza (iniziaCon) controlla anche che i dati seminati ci siano
+// davvero dopo l'apertura, e se no li rimette e riapre.
+const posa = (p) => p.waitForTimeout(300);
 const ricarica = async (p) => { await posa(p); await p.reload(); await p.waitForSelector('#modulo'); };
 const iniziaCon = async (p, chiavi = {}) => {
+  const testi = Object.fromEntries(Object.entries(chiavi).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
   await p.goto(APP);
-  await p.evaluate((o) => { localStorage.clear(); Object.entries(o).forEach(([k, v]) => localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))); }, chiavi);
-  await posa(p);
-  await p.goto(APP);
+  for (let giro = 0; giro < 5; giro++) {
+    await p.evaluate((o) => { localStorage.clear(); Object.entries(o).forEach(([k, v]) => localStorage.setItem(k, v)); }, testi);
+    await posa(p);
+    await p.goto(APP);
+    const ci = await p.evaluate((o) => Object.entries(o).every(([k, v]) => localStorage.getItem(k) === v), testi);
+    if (ci) break;
+  }
   await p.waitForSelector('#modulo');
 };
 const disco = (p) => p.evaluate(() => JSON.parse(localStorage.fatture_archivio || '[]'));
