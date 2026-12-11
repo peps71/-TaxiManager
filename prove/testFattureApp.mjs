@@ -18,7 +18,8 @@
 //      installato l'indirizzo fatture/ apre le fatture e non TaxiManager, un
 //      aggiornamento di TaxiManager non cancella la copia delle fatture, e
 //      le fatture si aprono senza rete;
-//   7. l'interfaccia a 320, 390 e 1280 px, chiaro e scuro;
+//   7. l'interfaccia a 320, 390 e 1280 px, chiaro e scuro (nel 6 anche
+//      l'avviso «C'e' una versione nuova» con la pagina aperta, Fatture v5);
 //   8. il Cloud (Fatture v4), col Firebase finto di prove/_finto: senza
 //      accesso le fatture restano qui e aspettano; entrando salgono nella
 //      cartella «fatture» dell'account e solo li'; quelle del Mac arrivano,
@@ -360,11 +361,13 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
   const tipi = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.ico': 'image/x-icon' };
   // Una copia di sw.js di TaxiManager con un numero diverso: l'«aggiornamento»
   let swTaxi = readFileSync(join(RADICE, 'sw.js'), 'utf8');
+  let swFatture = readFileSync(join(RADICE, 'fatture/sw.js'), 'utf8');
   const server = http.createServer((req, res) => {
     if (spento) { res.socket.destroy(); return; }
     let rel = decodeURIComponent(req.url.split('?')[0]);
     if (rel.endsWith('/')) rel += 'index.html';
     if (rel === '/sw.js') { res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' }); res.end(swTaxi); return; }
+    if (rel === '/fatture/sw.js') { res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' }); res.end(swFatture); return; }
     const file = join(RADICE, rel);
     if (!file.startsWith(RADICE) || !existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404); res.end('no'); return; }
     res.writeHead(200, { 'Content-Type': tipi[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -385,6 +388,10 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
     await p.goto(BASE + 'fatture/'); await p.waitForTimeout(800);
     ok(await p.title() === 'Fatture Taxi', 'con TaxiManager gia\' installato, fatture/ apre le fatture', await p.title());
     await p.waitForFunction(() => caches.keys().then(k => k.some(x => x.startsWith('fatture-'))), null, { timeout: 15000 }).catch(() => {});
+    await p.waitForFunction(() => navigator.serviceWorker.controller && /\/fatture\/sw\.js$/.test(navigator.serviceWorker.controller.scriptURL), null, { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(300);
+    ok(await p.evaluate(() => /\/fatture\/sw\.js$/.test((navigator.serviceWorker.controller || {}).scriptURL || '')) && await p.locator('#aggiornamento').isHidden(),
+       'prima apertura con TaxiManager gia\' al comando: le fatture prendono il comando, e nessun avviso falso di versione nuova');
     const regs = await p.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.map(x => new URL(x.scope).pathname).sort()));
     ok(JSON.stringify(regs) === '["/","/fatture/"]', 'due service worker, ognuno sulla sua cartella', regs);
     // L'iPhone, toccando «Aggiungi alla schermata Home», apre l'icona:
@@ -395,6 +402,20 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
     ok((icona.headers()['content-type'] || '').startsWith('image/png'), 'navigando verso l\'icona arriva una PNG, non la pagina', icona.headers()['content-type']);
     const man = await p.goto(BASE + 'fatture/manifest.webmanifest');
     ok(/Fatture Taxi/.test(await man.text()), 'e verso il manifesto arriva il manifesto');
+    // La versione nuova delle fatture, con la pagina aperta (il Mac): avviso e «Aggiorna»
+    await p.goto(BASE + 'fatture/'); await p.waitForTimeout(500);
+    ok(await p.locator('#aggiornamento').isHidden(), 'pagina servita dalla sua copia: nessun avviso di versione nuova');
+    swFatture = swFatture.replace(/const VERSIONE = 'fatture-v\d+'/, "const VERSIONE = 'fatture-v999'");
+    await p.evaluate(() => navigator.serviceWorker.getRegistration('./').then(r => r.update()));
+    await p.waitForSelector('#aggiornamento:not([hidden])', { timeout: 15000 }).catch(() => {});
+    ok(await p.locator('#aggiornamento').isVisible() && /versione nuova/.test(await p.textContent('#aggiornamento')), 'esce una versione nuova con la pagina aperta: compare l\'avviso «C\'è una versione nuova»');
+    await p.evaluate(() => { stato.bozzaModifica = { id: 'x' }; window.__restata = 1; });
+    p.removeAllListeners('dialog'); p.on('dialog', d => d.dismiss());
+    await p.click('[data-azione="aggiorna"]'); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => window.__restata === 1), 'con correzioni non salvate «Aggiorna» chiede, e con «no» non ricarica');
+    p.removeAllListeners('dialog'); p.on('dialog', d => d.accept());
+    await Promise.all([p.waitForNavigation({ timeout: 15000 }).catch(() => {}), p.click('[data-azione="aggiorna"]')]); await p.waitForTimeout(500);
+    ok(await p.locator('#aggiornamento').isHidden() && await p.evaluate(() => caches.keys().then(k => k.includes('fatture-v999') && !k.some(x => /^fatture-v(?!999)/.test(x)))), '«Aggiorna» ricarica: avviso sparito, la copia vecchia se ne e\' andata');
     // Esce un TaxiManager nuovo: si installa e prende il comando
     swTaxi = swTaxi.replace(/const VERSIONE = 'taximanager-v\d+'/, "const VERSIONE = 'taximanager-v999'");
     await p.goto(BASE);

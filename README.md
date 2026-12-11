@@ -182,6 +182,36 @@ trovava una riga grigia.
 Preparata come v188, è diventata la **189** perché nel frattempo la 188 era già uscita con
 l'app «Fatture Taxi»: con lo stesso numero i telefoni non avrebbero scaricato la novità.
 
+## Fatture Taxi avvisa quando c'è una versione nuova (Fatture v5)
+
+Solo l'app `fatture/`. Sul Mac Fatture restava alla versione vecchia anche dopo la
+pubblicazione. Il motivo: l'app si apre dalla copia salvata e scarica quella nuova in
+silenzio. La copia nuova prende il comando subito, ma la pagina nuova si vede solo
+ricaricando. Sull'iPhone si chiude e si riapre l'app, e basta. Sul Mac invece la scheda resta
+aperta per giorni, e la versione nuova non arriva mai.
+
+- **L'avviso:** quando una copia nuova prende il comando (`controllerchange`) compare sotto la
+  barra gialla «C'è una versione nuova di Fatture», con il tasto **«Aggiorna»**, che ricarica.
+- **Non ricarica da sola:** una correzione a metà si perderebbe. Se c'è una fattura aperta con
+  correzioni non salvate, «Aggiorna» chiede prima. Alla prima installazione l'avviso non
+  compare, perché quella non è una versione nuova.
+- **Quando controlla:** il service worker cerca una versione nuova all'apertura, quando si
+  torna sulla scheda o sull'app, e ogni ora se la pagina resta aperta davanti.
+- **Conta solo la copia delle fatture.** Quella di TaxiManager copre tutto il sito, quindi
+  anche la cartella delle fatture. Senza questo controllo, alla prima apertura di Fatture su
+  un telefono che ha già TaxiManager (o quando TaxiManager si aggiorna) usciva un avviso
+  falso. Lo aveva trovato la revisione.
+- **Una volta sola, a mano:** chi ha aperta una versione di prima (v4 o più vecchia) deve
+  ricaricare a mano, perché lì l'avviso non c'è ancora.
+- `VERSIONE` 5, `fatture-v5`.
+
+Prove: `prove/testFattureApp.mjs` (147 controlli). Il caso 6, sul server HTTP vero, controlla:
+nessun avviso falso alla prima apertura con TaxiManager già installato (la prova fallisce
+senza la correzione); nessun avviso con la pagina servita dalla sua copia; con correzioni
+non salvate «Aggiorna» chiede e con «no» non ricarica; una copia nuova delle fatture
+pubblicata con la pagina aperta fa comparire l'avviso; «Aggiorna» ricarica, l'avviso sparisce
+e la copia vecchia se ne va.
+
 ## Fatture Taxi sul Cloud, con lo stesso account di TaxiManager (Fatture v4)
 
 Solo l'app `fatture/`; TaxiManager non cambia. Prima le fatture stavano solo sul telefono, con
