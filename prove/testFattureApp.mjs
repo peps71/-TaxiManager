@@ -23,7 +23,10 @@
 //      accesso le fatture restano qui e aspettano; entrando salgono nella
 //      cartella «fatture» dell'account e solo li'; quelle del Mac arrivano,
 //      quelle cancellate dal Mac se ne vanno; senza campo si aspetta e la
-//      copia in memoria non cancella niente; un altro account chiede.
+//      copia in memoria non cancella niente; un altro account chiede;
+//   9. i casi della revisione: un backup vecchio al primo accesso, il
+//      segno «inviata» messo dal Mac durante una correzione, il ridisegno
+//      dal Cloud, un altro account con modifiche ancora da salire.
 // Chromium non e' Safari: il foglio di condivisione vero, il salvataggio del
 // file di backup su iCloud e i suggerimenti dei campi vanno visti sull'iPhone.
 import { fileURLToPath } from 'node:url';
@@ -68,7 +71,7 @@ const pagina = async (opz = {}) => {
 // Cloud). Prima di ogni ricarica che segue una scrittura si aspetta un
 // poco. Sull'iPhone non succede: la pagina non si ricarica da sola.
 const posa = (p) => p.waitForTimeout(150);
-const ricarica = async (p) => { await posa(p); await ricarica(p); };
+const ricarica = async (p) => { await posa(p); await p.reload(); await p.waitForSelector('#modulo'); };
 const iniziaCon = async (p, chiavi = {}) => {
   await p.goto(APP);
   await p.evaluate((o) => { localStorage.clear(); Object.entries(o).forEach(([k, v]) => localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))); }, chiavi);
@@ -539,6 +542,53 @@ await caso('8. IL CLOUD (FIREBASE FINTO)', async () => {
   await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(300);
   ok(Object.keys(await nuvola(p)).some(k => k.startsWith('artifacts/taximanager-2026/users/u2/fatture/')), 'con OK le fatture del telefono salgono anche in u2');
   ok(await p.evaluate(() => Object.keys(localStorage).filter(k => !k.startsWith('fatture_') && !k.startsWith('taxi_') && !k.startsWith('__')).length) === 0, 'sul telefono solo chiavi «fatture_» (piu\' quelle del finto)');
+  ok(p.errori.length === 0, 'nessun errore JS', p.errori);
+  await p.context().close();
+});
+
+await caso('9. IL CLOUD: I CASI DELLA REVISIONE', async () => {
+  const VECCHIA = { id: '1745210000000001', data: '2026-04-21', ora: '08:30', numero: '01/2026', ditta: 'Synthesis SRL', indirizzo: 'Via Tiburtina', piva: '09413051005', codice: 'SUBM7ON', importo: 36.5, da: 'Grugliasco', a: 'Candiolo', pagamento: 'POS', nota: '', inviata: '2026-04-25', creato: '' };
+  const NUOVA = Object.assign({}, VECCHIA, { importo: 50, indirizzo: 'Via Tiburtina KM 18.300', inviata: '' });
+  // Telefono nuovo, backup vecchio rimesso, poi il primo accesso
+  const p = await paginaCloud();
+  await iniziaCon(p, { __uid: '', fatture_archivio: [VECCHIA], __cloud: { [CARTELLA + VECCHIA.id]: NUOVA } });
+  await pronta(p);
+  await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(400);
+  const qui = (await disco(p))[0], lassu = (await nuvola(p))[CARTELLA + VECCHIA.id];
+  ok(qui.importo === 50 && qui.indirizzo === 'Via Tiburtina KM 18.300' && lassu.importo === 50, 'primo accesso con un backup vecchio: vince la versione del Cloud, lassu\' non si riscrive il vecchio', [qui, lassu]);
+  ok(qui.inviata === '2026-04-25' && lassu.inviata === '2026-04-25', 'ma il segno «inviata» resta, e sale (niente fattura mandata due volte)', [qui.inviata, lassu.inviata]);
+
+  // Il Mac la segna inviata mentre qui e' aperta in modifica: correggere l'indirizzo non toglie il segno
+  await p.evaluate((i) => { const o = JSON.parse(localStorage.__cloud); o[i].inviata = ''; localStorage.__cloud = JSON.stringify(o); }, CARTELLA + VECCHIA.id);
+  await riapri(p);
+  ok((await disco(p))[0].inviata === '', 'il Mac toglie il segno: arriva anche qui');
+  await p.evaluate((i) => apriModifica(i), VECCHIA.id);
+  await p.evaluate(([k, i]) => { const o = JSON.parse(localStorage.__cloud); o[k].inviata = '2026-12-10'; localStorage.__cloud = JSON.stringify(o); window.fattureDalCloud([{ id: i, dati: o[k] }]); }, [CARTELLA + VECCHIA.id, VECCHIA.id]);
+  await p.fill('#f-indirizzo', 'Via Tiburtina 1'); await salva(p); await p.waitForTimeout(200);
+  ok((await disco(p))[0].inviata === '2026-12-10' && (await nuvola(p))[CARTELLA + VECCHIA.id].indirizzo === 'Via Tiburtina 1', 'spunta non toccata: la correzione sale e il segno messo dal Mac resta', (await disco(p))[0]);
+
+  // Un ridisegno dal Cloud non chiude il riquadro aperto e non perde i dati scritti
+  await p.evaluate(() => { document.querySelector('details').open = true; });
+  await p.fill('#p-nome', 'Mario Bianchi');
+  await p.evaluate(() => document.activeElement.blur());
+  await p.evaluate(() => window.fattureDalCloud(Object.entries(JSON.parse(localStorage.__cloud)).map(([k, v]) => ({ id: k.split('/').pop(), dati: v }))));
+  await p.evaluate(() => window.ridisegnaQuandoSiPuo());
+  ok(await p.evaluate(() => document.querySelector('details').open) && await p.inputValue('#p-nome') === 'Mario Bianchi', 'dopo un ridisegno il riquadro resta aperto e il nome scritto resta');
+
+  // Una modifica in attesa per u1: con un altro account non si entra
+  await p.evaluate(() => { window.__offline = true; });
+  await p.evaluate((i) => elimina(i), VECCHIA.id); await p.waitForTimeout(150);
+  ok(await inAttesa(p) === 1, 'cancellata senza campo: in attesa');
+  await p.click('[data-azione="esci-cloud"]'); await p.waitForTimeout(150);
+  await p.evaluate(() => { localStorage.__prossimo = 'u2'; });
+  p.dialoghi = []; p.risposta = true;
+  await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(300);
+  ok(p.dialoghi.length === 1 && /non è ancora salita/.test(p.dialoghi[0]) && await inAttesa(p) === 1, 'con una cancellazione di u1 in attesa, entrando con u2 si avvisa e non si butta niente', p.dialoghi);
+  ok(await p.evaluate(() => JSON.parse(localStorage.fatture_cloud).uid) === 'u1' && /Entra con Google/.test(await scheda(p)), 'e si resta fuori, col telefono ancora di u1');
+  // Rientrando con u1 e il campo, la cancellazione parte
+  await p.evaluate(() => { localStorage.__prossimo = 'u1'; window.__tornaRete(); });
+  await p.click('[data-azione="entra-cloud"]'); await p.waitForTimeout(400);
+  ok(await inAttesa(p) === 0 && !(CARTELLA + VECCHIA.id in await nuvola(p)), 'rientrati con u1, la cancellazione arriva lassu\'');
   ok(p.errori.length === 0, 'nessun errore JS', p.errori);
   await p.context().close();
 });

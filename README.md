@@ -205,8 +205,22 @@ altri dispositivi.
   vince, il resto si prende da lassù. Una fattura che il Cloud aveva (`viste`) e non ha più è
   stata cancellata altrove, e si toglie anche qui. L'elenco «dalla memoria» che Firestore dà
   senza campo non conta: vuoto, farebbe credere cancellato tutto.
-- **Un altro account** con fatture sul telefono: si chiede. Annulla = si esce e non si tocca
-  niente; OK = le fatture del telefono salgono anche lì.
+- **Il primo accesso** di un account non riscrive tutto: si aspetta il primo elenco dal
+  Cloud. Le fatture che ci sono solo sul telefono salgono; per quelle che ci sono da tutte e
+  due le parti vince la versione del Cloud, ma il segno «inviata» resta se c'è da una parte o
+  dall'altra, come quando si rimette un backup. Così un backup vecchio rimesso su un telefono
+  nuovo non cancella lassù le correzioni più recenti.
+- **Un altro account:** se ci sono modifiche dell'account di prima ancora da salire, non si
+  entra (si perderebbero: una fattura cancellata senza campo tornerebbe da inviare); si
+  rientra prima con quello, con il campo. Senza modifiche in attesa ma con fatture sul
+  telefono, si chiede: Annulla = si esce e non si tocca niente; OK = salgono anche lì.
+- **Una correzione non toglie il segno «inviata»** messo intanto da un altro dispositivo: la
+  spunta conta solo se la si tocca.
+- **Il ridisegno** che arriva dal Cloud aspetta che si esca dal campo, lascia aperto il
+  riquadro aperto a mano e non perde i dati del tassista scritti e non ancora salvati.
+- **Sul computer l'accesso è uno solo** per TaxiManager e Fatture (stesso sito, stesso
+  browser): uscendo da uno si esce anche dall'altro. Non si perde niente, ma TaxiManager
+  smette di sincronizzare finché non si rientra. La scheda Cloud lo dice.
 - **La scheda «Cloud»** sopra «I tuoi dati e il backup»: «Entra con Google», oppure con chi si
   è collegati e quante fatture aspettano di salire, ed «Esci dal Cloud». Col Cloud l'avviso
   «stanno solo su questo telefono» non compare più; il backup resta, come scorta.
@@ -219,8 +233,9 @@ altri dispositivi.
 schermata Home può non vedere l'accesso già fatto in TaxiManager (Safari tiene separata la
 memoria delle app installate). Da provare sul telefono, insieme al popup di Google.
 
-Prove: `prove/testFattureApp.mjs` (132 controlli), con un caso nuovo, l'8, col Firebase finto
-di `prove/_finto`. Il caso 5 adesso controlla che sul Cloud l'app conosca una cartella sola.
+Prove: `prove/testFattureApp.mjs` (142 controlli), con due casi nuovi col Firebase finto di
+`prove/_finto`: l'8 (accesso, salita, arrivo dal Mac, cancellazioni, senza campo, chiusura a
+metà, altro account) e il 9 (i casi della revisione qui sopra). Il caso 5 adesso controlla che sul Cloud l'app conosca una cartella sola.
 La prova falliva una volta su dieci anche prima del Cloud: Chromium salva `localStorage` con
 un attimo di ritardo, e una ricarica subito dopo una scrittura a volte leggeva la memoria di
 prima. Adesso la prova aspetta un poco prima di ricaricare. Revisione di `code-reviewer` e di
