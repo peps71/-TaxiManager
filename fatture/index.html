@@ -802,7 +802,7 @@ window.fattureDalCloud = function (arrivate) {
 // fatture nuove si segnano e partono dopo. Firestore non accetta
 // identificativi come «__x__»: una fattura cosi' (solo da un backup
 // storto) resta sul telefono e non si riprova.
-let cloudInVolo = false, cloudAncora = false;
+let cloudInVolo = false, cloudAncora = false, cloudGiro = 0;
 async function inviaAlCloud() {
   const uid = cloudVivo.uid;
   if (!uid || typeof window.mandaAlCloud !== 'function') return;
@@ -812,6 +812,7 @@ async function inviaAlCloud() {
   const ids = Object.keys(c.attesa);
   if (!ids.length) return;
   cloudInVolo = true; cloudAncora = false;
+  const giro = ++cloudGiro;
   const locali = new Map(fatture().map(f => [f.id, f]));
   const riservato = (id) => /^__.*__$/.test(id);
   const mandate = ids.map(id => ({ id, n: c.attesa[id], dati: locali.get(id) || null }));
@@ -840,6 +841,9 @@ async function inviaAlCloud() {
     d.viste = Array.from(viste);
     scrivi(CHIAVE_CLOUD, d);
   }
+  // Un invio vecchio, lasciato appeso da un'uscita (azzeraInvio), che
+  // risponde tardi non libera la porta a quello partito dopo.
+  if (giro !== cloudGiro) return;
   cloudInVolo = false;
   ridisegnaQuandoSiPuo();
   if (cloudAncora && !cloudVivo.errore) inviaAlCloud();
@@ -847,7 +851,7 @@ async function inviaAlCloud() {
 window.inviaAlCloud = inviaAlCloud;
 // Uscendo senza campo, l'invio appeso puo' non rispondere mai: chi entra
 // dopo riparte da capo, senza aspettarlo.
-window.azzeraInvio = () => { cloudInVolo = false; cloudAncora = false; };
+window.azzeraInvio = () => { cloudInVolo = false; cloudAncora = false; cloudGiro++; };
 // Riprovare quando torna il campo o si torna nell'app.
 window.addEventListener('online', () => inviaAlCloud());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') inviaAlCloud(); });
