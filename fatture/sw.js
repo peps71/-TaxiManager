@@ -4,7 +4,7 @@
    Comanda solo sulla cartella fatture/: TaxiManager, nella cartella sopra,
    ha il suo. */
 
-const VERSIONE = 'fatture-v4';
+const VERSIONE = 'fatture-v5';
 
 const FILE_APP = [
   './',

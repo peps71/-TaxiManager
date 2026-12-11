@@ -68,6 +68,15 @@
     grid-template-columns: minmax(0, 1fr);
   }
   main > * { min-width: 0; }
+  /* L'avviso della versione nuova: sotto la barra gialla, sopra tutto. */
+  .aggiornamento {
+    max-width: 720px; margin: 12px auto 0; box-sizing: border-box;
+    width: calc(100% - 28px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    background: var(--giallo-fondo); color: var(--giallo-testo); border-radius: 12px; padding: 10px 12px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 15px; font-weight: 600;
+  }
+  .aggiornamento[hidden] { display: none; }
+  .aggiornamento span { flex: 1 1 12rem; }
   /* Portata in vista da scrollIntoView, non finisce sotto la barra gialla. */
   .scheda { scroll-margin-top: calc(70px + env(safe-area-inset-top)); }
   .scheda { background: var(--carta); border: 1px solid var(--bordo); border-radius: 18px; padding: 18px; min-width: 0; }
@@ -139,6 +148,10 @@
   <h1>Fatture Taxi</h1>
   <span class="versione" id="versione"></span>
 </header>
+<div id="aggiornamento" class="aggiornamento" role="status" hidden>
+  <span>C'è una versione nuova di Fatture.</span>
+  <button type="button" class="primario" data-azione="aggiorna">Aggiorna</button>
+</div>
 <main id="app"></main>
 <div id="messaggio-toast" role="status"></div>
 <input type="file" id="scegli-backup" accept="application/json,.json" class="sr" tabindex="-1" aria-hidden="true">
@@ -166,7 +179,7 @@
 //  NON SONO INCASSI. La corsa si registra in TaxiManager come sempre; qui ci
 //  sono solo i dati per la fattura.
 // ============================================================
-const VERSIONE = 4;
+const VERSIONE = 5;
 const CHIAVE_ARCHIVIO = 'fatture_archivio';
 const CHIAVE_PROFILO = 'fatture_profilo';
 const CHIAVE_BOZZA = 'fatture_bozza';
@@ -1092,6 +1105,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'copia') copia();
   else if (a === 'profilo') salvaProfilo();
   else if (a === 'backup') faiBackup();
+  else if (a === 'aggiorna') aggiornaOra();
   else if (a === 'entra-cloud') { if (window.entraConGoogle) window.entraConGoogle(); }
   else if (a === 'esci-cloud') { if (window.esciDalCloud) window.esciDalCloud(); }
   else if (a === 'ripristina') { const el = document.getElementById('scegli-backup'); el.value = ''; el.click(); }
@@ -1113,11 +1127,33 @@ document.addEventListener('change', (e) => {
 document.getElementById('versione').textContent = 'v' + VERSIONE;
 disegna();
 
+// LA VERSIONE NUOVA
+// L'app si apre dalla copia salvata e intanto scarica quella nuova, che
+// prende il comando subito (skipWaiting nel service worker) ma si vede solo
+// ricaricando. Sull'iPhone si chiude e si riapre; sul Mac la scheda resta
+// aperta per giorni e la versione nuova non arrivava mai. Adesso, quando
+// la copia nuova prende il comando, compare l'avviso con «Aggiorna»: niente
+// ricarica da sola, perche' una correzione a meta' si perderebbe.
+function aggiornaOra() {
+  if (stato.bozzaModifica && !confirm('Le correzioni alla fattura aperta non sono salvate e si perdono. Aggiorno lo stesso?')) return;
+  location.reload();
+}
+
 // La copia per aprirsi senza campo. Se manca (un TaxiManager vecchio, prima
 // della sua v188, le cancellava tutte aggiornandosi), si chiede di rifarla.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // Alla prima installazione il comando lo prende la prima copia: non e'
+  // una versione nuova, e non si avvisa.
+  const giaServita = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (giaServita) document.getElementById('aggiornamento').hidden = false;
+  });
   navigator.serviceWorker.register('sw.js', { scope: './' }).then((reg) => {
     reg.update().catch(() => {});
+    // Si controlla anche tornando sulla scheda o sull'app, e ogni ora se
+    // resta aperta davanti: senza, il Mac non chiedeva mai.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    setInterval(() => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); }, 60 * 60 * 1000);
     if (!('caches' in window)) return;
     caches.keys().then((chiavi) => {
       if (chiavi.some(k => k.startsWith('fatture-'))) return;
