@@ -107,6 +107,8 @@ const corrisp = await p.evaluate(() => {
   // tabella scorre di lato - deve portare la barra.
   const righe = [...tabella.querySelectorAll('tbody tr')].map(tr => ({
     classe: tr.className || '',
+    // dalla v188 ci sono anche i giorni senza incassi, grigi di proposito
+    vuota: tr.hasAttribute('data-giorno-vuoto'),
     giorno: tr.children[0].innerText.trim().split('\n')[0],
     fondoGiorno: getComputedStyle(tr.children[0]).backgroundColor,
     barra: getComputedStyle(tr.children[0]).boxShadow,
@@ -125,7 +127,7 @@ c('niente riquadro in cima ai corrispettivi', !/cors[ae] da verificare in marzo/
 // dove: in un prospetto che si compila una colonna alla volta e' il «dove»
 // che serve. Qui si controlla che le altre colonne restino bianche.
 const segnata = corrisp.righe.find(r => r.giorno.startsWith('10/'));
-const normale = corrisp.righe.find(r => !r.giorno.startsWith('10/'));
+const normale = corrisp.righe.find(r => !r.vuota && !r.giorno.startsWith('10/'));
 const colorata = (x) => !!x && x !== 'rgba(0, 0, 0, 0)' && x !== 'transparent' && x !== 'rgb(255, 255, 255)';
 c('la riga segnata porta la sua classe', !!segnata && /riga-verifica/.test(segnata.classe));
 c('la casella del giorno e\' colorata anche se la colonna e\' ferma', !!segnata && colorata(segnata.fondoGiorno));

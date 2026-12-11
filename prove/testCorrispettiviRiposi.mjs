@@ -42,6 +42,14 @@ function semina() {
     r.push({ id: `c${i}a`, data: d, tipo: 'ENTRATA', categoria: 'Corsa #1', metodo: 'Contanti', importo: 100 });
     if (i % 2) r.push({ id: `c${i}b`, data: d, tipo: 'ENTRATA', categoria: 'Corsa #2', metodo: 'WeTaxi', importo: 20 });
   });
+  // il 5 novembre: un turno di lavoro e un riposo, nessun incasso
+  t.push({ id: 'doppio', data: '2025-11-05', turno: 'Festivo', inizio: '', fine: '', ore: 0, lavorato: false });
+  r.splice(r.findIndex(x => x.data === '2025-11-05'), 1);
+  // il 2 novembre: segnato riposo, ma con un incasso (riga normale)
+  t.push({ id: 'riposo2', data: '2025-11-02', turno: 'Festivo', inizio: '', fine: '', ore: 0, lavorato: false });
+  t.splice(t.findIndex(x => x.data === '2025-11-02' && x.lavorato), 1);
+  // il 9 novembre: un incasso in piu' con la data scritta senza lo zero
+  r.push({ id: 'storta', data: '2025-11-9', tipo: 'ENTRATA', categoria: 'Corsa #9', metodo: 'Contanti', importo: 33 });
   localStorage.setItem('taxi_records', JSON.stringify(r));
   localStorage.setItem('taxi_shifts', JSON.stringify(t));
   localStorage.setItem('taxi_apri_corrisp', '1');
@@ -78,7 +86,16 @@ for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
   let t = await tabella();
   ok(!!t, 'novembre: la tabella c\'e\'');
   if (t) {
-    ok(t.righe.length === 30, 'ci sono tutti i 30 giorni di novembre', String(t.righe.length));
+    ok(t.righe.length === 31, 'ci sono tutti i 30 giorni di novembre, piu\' la riga della data storta', String(t.righe.length));
+    const g5 = t.righe.find(r => r.celle[0].startsWith('05/11'));
+    ok(g5?.vuota && /^Nessun incasso$/.test(g5.celle[1]), 'il 5 (lavoro + riposo, niente corse): «Nessun incasso», non il riposo', JSON.stringify(g5));
+    const g2 = t.righe.find(r => r.celle[0].startsWith('02/11'));
+    ok(g2 && !g2.vuota && /100,00/.test(g2.celle.join(' ')), 'il 2 (riposo ma con incasso): riga normale', JSON.stringify(g2));
+    const storta = t.righe.filter(r => r.celle[0].startsWith('09/11'));
+    ok(storta.length === 2 && storta.some(r => /33,00/.test(r.celle.join(' '))), 'l\'incasso con la data «2025-11-9» ha la sua riga', JSON.stringify(storta));
+    const somma = t.righe.filter(r => !r.vuota).reduce((a, r) => a + parseFloat(r.celle[r.celle.length - 1].replace(/[^\d,]/g, '').replace(',', '.')), 0);
+    const totale = parseFloat(t.piede[t.piede.length - 1].replace(/[^\d,]/g, '').replace(',', '.'));
+    ok(Math.abs(somma - totale) < 0.001, 'le righe sommano il totale in fondo', `${somma} / ${totale}`);
     const giorno = (g) => t.righe.find(r => r.celle[0].startsWith(String(g).padStart(2, '0') + '/11'));
     ok(giorno(6)?.vuota && /Recupero festivo · nessun incasso/.test(giorno(6).celle[1]), 'il 6: «Recupero festivo · nessun incasso»', JSON.stringify(giorno(6)));
     ok(giorno(22)?.vuota && /Festivo/.test(giorno(22).celle[1]) && giorno(23)?.vuota, 'il 22 e il 23: Festivo');
@@ -87,33 +104,46 @@ for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
     ok(giorno(28)?.vuota && /^Nessun incasso$/.test(giorno(28).celle[1]), 'il 28 (niente di segnato): «Nessun incasso»');
     ok(!giorno(1).vuota && /100,00/.test(giorno(1).celle.join(' ')), 'il 1° resta una riga normale con l\'incasso');
     const ordine = t.righe.map(r => parseInt(r.celle[0], 10));
-    ok(ordine.every((g, i) => g === i + 1), 'nell\'ordine del registro, dal 1° al 30', JSON.stringify(ordine));
-    ok(/In grigio i giorni senza incassi \(6\)/.test(t.nota), 'sotto: «In grigio i giorni senza incassi (6)»', t.nota);
+    ok(ordine.every((g, i) => i === 0 || g >= ordine[i - 1]) && [...new Set(ordine)].length === 30,
+       'nell\'ordine del registro, dal 1° al 30', JSON.stringify(ordine));
+    ok(/In grigio i giorni senza incassi \(7\)/.test(t.nota), 'sotto: «In grigio i giorni senza incassi (7)»', t.nota);
     ok(!t.sborda, 'niente sborda di lato');
   }
   const conti = await p.evaluate(() => { const c = corrispettiviMese('2025-11'); return { tot: c.totali.tot, n: c.totali.n, righe: c.righe.length }; });
-  ok(conti.tot === 24 * 100 + 11 * 20 && conti.righe === 24, 'i totali non cambiano: contano solo i giorni con incassi', JSON.stringify(conti));
+  ok(conti.tot === 23 * 100 + 11 * 20 + 33 && conti.righe === 24, 'i totali non cambiano: contano solo i giorni con incassi', JSON.stringify(conti));
+
+  // la colonna ferma di un giorno vuoto ha il colore della sua riga, al chiaro e al buio
+  for (const tema of ['chiaro', 'scuro']) {
+    const col = await p.evaluate((tema) => {
+      document.documentElement.setAttribute('data-tema', tema);
+      const tr = document.querySelector('tr[data-giorno-vuoto]');
+      return { riga: getComputedStyle(tr).backgroundColor, giorno: getComputedStyle(tr.children[0]).backgroundColor };
+    }, tema);
+    ok(col.riga === col.giorno, `al ${tema}: la colonna del giorno ha il colore della riga`, JSON.stringify(col));
+  }
+  await p.evaluate(() => document.documentElement.removeAttribute('data-tema'));
 
   // con un tasto: sempre tutti i giorni
   await apri('2025-11', 'WeTaxi');
   await p.waitForTimeout(300);
   t = await tabella();
-  ok(t && t.righe.length === 30, 'col tasto WeTaxi ci sono ancora tutti i giorni', t && String(t.righe.length));
+  ok(t && t.righe.length === 31, 'col tasto WeTaxi ci sono ancora tutti i giorni', t && String(t.righe.length));
   if (t) {
     const g1 = t.righe.find(r => r.celle[0].startsWith('01/11'));
     ok(g1 && !g1.vuota && /0,00/.test(g1.celle[1]), 'un giorno lavorato senza WeTaxi: 0,00', JSON.stringify(g1));
-    ok(t.righe.filter(r => r.vuota).length === 6, 'e i 6 giorni vuoti in grigio');
+    ok(t.righe.filter(r => r.vuota).length === 7, 'e i 7 giorni vuoti in grigio');
   }
   await apri('2025-11', 'FatturaTT');
   await p.waitForTimeout(300);
   t = await tabella();
-  ok(t && t.righe.length === 30, 'anche col tasto «Fattura Taxi Torino»', t && String(t.righe.length));
+  ok(t && t.righe.length === 31, 'anche col tasto «Fattura Taxi Torino»', t && String(t.righe.length));
 
   // il mese in corso: fino a oggi, non oltre
   await apri('2025-12', 'ALL');
   await p.waitForTimeout(300);
   t = await tabella();
-  ok(t && t.righe.length === 11 && t.righe[10].vuota, 'dicembre: dal 1° all\'11 (oggi, ancora vuoto), non i giorni che verranno',
+  ok(t && t.righe.length === 11 && t.righe[10].vuota && /Oggi, ancora nessun incasso/.test(t.righe[10].celle[1]),
+     'dicembre: dal 1° all\'11, oggi «Oggi, ancora nessun incasso», non i giorni che verranno',
      t && JSON.stringify(t.righe.map(r => r.celle[0].slice(0, 5))));
   // il primo mese: dal giorno in cui comincia l'attivita'
   await apri('2025-10', 'ALL');
@@ -131,11 +161,11 @@ for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
   });
   const righe = csv.replace(/^﻿/, '').split('\r\n').map(r => r.split(';').map(v => v.replace(/^"|"$/g, '')));
   ok(righe[0][righe[0].length - 1] === 'Note', 'nel .csv la colonna «Note» sta in fondo', JSON.stringify(righe[0]));
-  ok(righe.length === 32, 'una riga per giorno (30), l\'intestazione e il totale', String(righe.length));
+  ok(righe.length === 33, 'una riga per giorno (30, piu\' la data storta), l\'intestazione e il totale', String(righe.length));
   const r6 = righe.find(r => r[0] === '06/11/2025');
   ok(r6 && r6[1] === '0,00' && r6[r6.length - 1] === 'Recupero festivo', 'il 6: zero e «Recupero festivo»', JSON.stringify(r6));
   const tot = righe[righe.length - 1];
-  ok(tot[0] === 'TOTALE' && tot.includes('2620,00') && tot[tot.length - 1] === '', 'il totale resta quello: 2.620,00', JSON.stringify(tot));
+  ok(tot[0] === 'TOTALE' && tot.includes('2553,00') && tot[tot.length - 1] === '', 'il totale resta quello: 2.553,00', JSON.stringify(tot));
   ok(errori.length === 0, 'nessun errore JS', errori.join(' | '));
   await ctx.close();
 }

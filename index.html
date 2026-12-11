@@ -456,6 +456,9 @@
         .col-ferma-chiara { background-color: #fff; }
         .col-ferma-grigia { background-color: #f3f4f6; }
         .col-ferma-scura  { background-color: #111827; }
+        /* La colonna ferma di un giorno senza incassi (v188): lo stesso fondo
+           della sua riga (bg-gray-50, cioe' --sfondo), al chiaro e al buio. */
+        .col-ferma-vuota  { background-color: var(--sfondo); }
 
         /* I CORRISPETTIVI CHE ASPETTANO UN CONTROLLO
            Si accendono due caselle e due soltanto: il GIORNO e il METODO con
@@ -8153,12 +8156,24 @@
                 if (per[iso]) { giorni.push(per[iso]); continue; }
                 if (!righe.length || iso < primo || iso > fine) continue;
                 const turni = turniDelMese.filter(t => t.data === iso);
-                const riposo = turni.find(isRiposo);
+                // Il nome del riposo solo se quel giorno non si e' lavorato:
+                // con un turno di lavoro accanto a un riposo, il giorno e' di
+                // lavoro, e senza corse e' «Nessun incasso».
+                const riposo = turni.length && turni.every(isRiposo) ? turni[0] : null;
+                // Oggi, a meta' giornata, «Nessun incasso» sembrerebbe un conto
+                // chiuso: la riga dice che il giorno e' ancora aperto.
+                const motivo = riposo ? String(riposo.turno || 'Riposo') : (iso === oggi ? 'Oggi, ancora nessun incasso' : 'Nessun incasso');
                 const vuota = { iso, giorno: g, tot: 0, n: 0, daVerificare: 0, verifica: {}, fatturaTT: 0, nTT: 0, appTT: 0, verificaAppTT: 0,
-                                vuoto: true, motivo: riposo ? String(riposo.turno || 'Riposo') : 'Nessun incasso', riposo: !!riposo };
+                                vuoto: true, motivo, riposo: !!riposo };
                 METODI_CORRISPETTIVI.forEach(k => { vuota[k] = 0; vuota.verifica[k] = 0; });
                 giorni.push(vuota);
             }
+            // Un incasso con la data scritta in un altro modo («2025-11-9»,
+            // con l'ora attaccata) e' gia' nel totale: la sua riga non deve
+            // sparire, se no il totale non torna con le righe. Prima c'era.
+            const messe = new Set(giorni);
+            righe.forEach(r => { if (!messe.has(r)) giorni.push(r); });
+            giorni.sort((x, y) => x.giorno - y.giorno);
             return {
                 righe, totali, usati, giorniMese, giorni,
                 nVuoti: giorni.filter(x => x.vuoto).length,
@@ -9335,11 +9350,11 @@
                             <tbody class="divide-y divide-gray-100">
                                 ${c.giorni.map(r => r.vuoto ? `
                                     <tr class="bg-gray-50" data-giorno-vuoto>
-                                        <td class="px-3 py-2 whitespace-nowrap col-ferma col-ferma-grigia">
+                                        <td class="px-3 py-2 whitespace-nowrap col-ferma col-ferma-vuota">
                                             <span class="block font-black text-gray-400">${String(r.giorno).padStart(2, '0')}/${String(mese).padStart(2, '0')}</span>
                                             <span class="block text-xs font-bold text-gray-400">${giornoBreve(r.iso)}</span>
                                         </td>
-                                        <td colspan="${colonne.length + (colTT ? 1 : 0) + (colTotale ? 1 : 0)}" class="px-3 py-2 text-sm font-bold text-gray-500 whitespace-nowrap">
+                                        <td colspan="${colonne.length + (colTT ? 1 : 0) + (colTotale ? 1 : 0)}" class="px-3 py-2 text-sm font-bold text-gray-500">
                                             ${esc(r.motivo)}${r.riposo ? ' <span class="font-medium text-gray-400">· nessun incasso</span>' : ''}
                                         </td>
                                     </tr>` : `
