@@ -388,6 +388,10 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
     await p.goto(BASE + 'fatture/'); await p.waitForTimeout(800);
     ok(await p.title() === 'Fatture Taxi', 'con TaxiManager gia\' installato, fatture/ apre le fatture', await p.title());
     await p.waitForFunction(() => caches.keys().then(k => k.some(x => x.startsWith('fatture-'))), null, { timeout: 15000 }).catch(() => {});
+    await p.waitForFunction(() => navigator.serviceWorker.controller && /\/fatture\/sw\.js$/.test(navigator.serviceWorker.controller.scriptURL), null, { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(300);
+    ok(await p.evaluate(() => /\/fatture\/sw\.js$/.test((navigator.serviceWorker.controller || {}).scriptURL || '')) && await p.locator('#aggiornamento').isHidden(),
+       'prima apertura con TaxiManager gia\' al comando: le fatture prendono il comando, e nessun avviso falso di versione nuova');
     const regs = await p.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.map(x => new URL(x.scope).pathname).sort()));
     ok(JSON.stringify(regs) === '["/","/fatture/"]', 'due service worker, ognuno sulla sua cartella', regs);
     // L'iPhone, toccando «Aggiungi alla schermata Home», apre l'icona:
@@ -405,6 +409,11 @@ await caso('6. I DUE SERVICE WORKER SULLO STESSO SITO (HTTP)', async () => {
     await p.evaluate(() => navigator.serviceWorker.getRegistration('./').then(r => r.update()));
     await p.waitForSelector('#aggiornamento:not([hidden])', { timeout: 15000 }).catch(() => {});
     ok(await p.locator('#aggiornamento').isVisible() && /versione nuova/.test(await p.textContent('#aggiornamento')), 'esce una versione nuova con la pagina aperta: compare l\'avviso «C\'è una versione nuova»');
+    await p.evaluate(() => { stato.bozzaModifica = { id: 'x' }; window.__restata = 1; });
+    p.removeAllListeners('dialog'); p.on('dialog', d => d.dismiss());
+    await p.click('[data-azione="aggiorna"]'); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => window.__restata === 1), 'con correzioni non salvate «Aggiorna» chiede, e con «no» non ricarica');
+    p.removeAllListeners('dialog'); p.on('dialog', d => d.accept());
     await Promise.all([p.waitForNavigation({ timeout: 15000 }).catch(() => {}), p.click('[data-azione="aggiorna"]')]); await p.waitForTimeout(500);
     ok(await p.locator('#aggiornamento').isHidden() && await p.evaluate(() => caches.keys().then(k => k.includes('fatture-v999') && !k.some(x => /^fatture-v(?!999)/.test(x)))), '«Aggiorna» ricarica: avviso sparito, la copia vecchia se ne e\' andata');
     // Esce un TaxiManager nuovo: si installa e prende il comando

@@ -1142,11 +1142,16 @@ function aggiornaOra() {
 // La copia per aprirsi senza campo. Se manca (un TaxiManager vecchio, prima
 // della sua v188, le cancellava tutte aggiornandosi), si chiede di rifarla.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  // Alla prima installazione il comando lo prende la prima copia: non e'
-  // una versione nuova, e non si avvisa.
-  const giaServita = !!navigator.serviceWorker.controller;
+  // Conta solo la NOSTRA copia: quella di TaxiManager copre tutto il sito,
+  // fatture/ compresa, e alla prima apertura delle fatture su un telefono
+  // che ha gia' TaxiManager la pagina risulta servita da lui. Se si
+  // guardasse solo «c'e' qualcuno», la prima installazione delle fatture (o
+  // un aggiornamento di TaxiManager) farebbe uscire un avviso falso.
+  const nostroSW = new URL('sw.js', location.href).pathname;
+  const eNostro = (sw) => !!sw && new URL(sw.scriptURL).pathname === nostroSW;
+  const giaServita = eNostro(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (giaServita) document.getElementById('aggiornamento').hidden = false;
+    if (giaServita && eNostro(navigator.serviceWorker.controller)) document.getElementById('aggiornamento').hidden = false;
   });
   navigator.serviceWorker.register('sw.js', { scope: './' }).then((reg) => {
     reg.update().catch(() => {});

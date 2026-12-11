@@ -50,8 +50,10 @@ function eLaPagina(url) {
 }
 
 // Qui si passa subito alla versione nuova: l'app non si ricarica da sola,
-// quindi un modulo mezzo scritto non si perde, e la pagina nuova arriva
-// alla prossima apertura. La bozza del modulo, comunque, sta sul disco.
+// quindi un modulo mezzo scritto non si perde. La pagina nuova arriva alla
+// prossima apertura, o prima con «Aggiorna» nell'avviso che la pagina
+// mostra quando questa copia prende il comando (Fatture v5). La bozza del
+// modulo, comunque, sta sul disco.
 self.addEventListener('install', (evento) => {
   evento.waitUntil(riempiCacheConPagina().then(() => self.skipWaiting()));
 });

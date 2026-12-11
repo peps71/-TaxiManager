@@ -197,12 +197,18 @@ aperta per giorni, e la versione nuova non arriva mai.
   compare, perché quella non è una versione nuova.
 - **Quando controlla:** il service worker cerca una versione nuova all'apertura, quando si
   torna sulla scheda o sull'app, e ogni ora se la pagina resta aperta davanti.
+- **Conta solo la copia delle fatture.** Quella di TaxiManager copre tutto il sito, quindi
+  anche la cartella delle fatture. Senza questo controllo, alla prima apertura di Fatture su
+  un telefono che ha già TaxiManager (o quando TaxiManager si aggiorna) usciva un avviso
+  falso. Lo aveva trovato la revisione.
 - **Una volta sola, a mano:** chi ha aperta una versione di prima (v4 o più vecchia) deve
   ricaricare a mano, perché lì l'avviso non c'è ancora.
 - `VERSIONE` 5, `fatture-v5`.
 
-Prove: `prove/testFattureApp.mjs` (145 controlli). Il caso 6, sul server HTTP vero, controlla
-tre cose: nessun avviso con la pagina servita dalla sua copia; una copia nuova delle fatture
+Prove: `prove/testFattureApp.mjs` (147 controlli). Il caso 6, sul server HTTP vero, controlla:
+nessun avviso falso alla prima apertura con TaxiManager già installato (la prova fallisce
+senza la correzione); nessun avviso con la pagina servita dalla sua copia; con correzioni
+non salvate «Aggiorna» chiede e con «no» non ricarica; una copia nuova delle fatture
 pubblicata con la pagina aperta fa comparire l'avviso; «Aggiorna» ricarica, l'avviso sparisce
 e la copia vecchia se ne va.
 
