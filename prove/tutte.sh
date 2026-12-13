@@ -70,6 +70,8 @@ titolo "corse fuori misura";      giro testCorsaStrana.mjs
 titolo "riassegna a una voce";    giro testAssegna.mjs
 titolo "scadenze dal budget";     giro testScadenzeBudget.mjs
 titolo "confronto anno su anno";  giro testConfronto.mjs
+titolo "riepilogo di fine anno"; giro testAnnata.mjs
+titolo "il foglio da stampare";  giro testStampa.mjs
 titolo "scadenze";                giro testScadenze.mjs
 titolo "spese spalmate";          giro testSpalmate.mjs
 titolo "incasso coperto";         giro testCoperto.mjs
