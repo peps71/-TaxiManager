@@ -7854,9 +7854,18 @@
         }
 
         function cambiaPeriodoDash(v) {
+            ricordaPeriodoDash(v);
+            renderContent();
+        }
+
+        // Il periodo scelto si ricorda anche alla riapertura. Sta a parte dal
+        // disegno perche' chi cambia anche la data - i record dell'anno, che
+        // aprono quella giornata o quel mese - vuole un disegno solo: con due
+        // chiamate si ridisegnerebbe prima il riepilogo dell'anno, che e' il
+        // piu' caro della schermata, e poi quello buono.
+        function ricordaPeriodoDash(v) {
             window.periodoDashScelto = v;
             try { localStorage.setItem('taxi_periodo_dash', v); } catch (e) { /* pazienza */ }
-            renderContent();
         }
 
         function interruttorePeriodo() {
@@ -7960,6 +7969,27 @@
             const [a, m] = meseSelezionato().split('-').map(Number);
             const d = new Date(a, m - 1 + delta, 1);
             setDashMese(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+        }
+
+        // DAI RECORD DELL'ANNO ALLA GIORNATA (O AL MESE)
+        // I riquadri dei record dicono «tocca per aprire quella giornata»:
+        // cambiare solo la data lasciava la schermata sull'anno - si anneriva
+        // una barra del grafico e nient'altro - e il giorno scelto saltava
+        // fuori dopo, toccando «Giorno», senza che si capisse da dove venisse.
+        // Qui si cambia il periodo E la data, come fa vaiAlGiorno() quando
+        // porta dal Rendimento al riepilogo di una giornata.
+        // Il periodo si ricorda prima, cosi' il disegno e' uno solo: lo fa
+        // setDashGiorno()/setDashMese() in fondo.
+        function apriGiornoDelRiepilogo(iso) {
+            if (!iso) return;
+            ricordaPeriodoDash('giorno');
+            setDashGiorno(iso);
+        }
+
+        function apriMeseDelRiepilogo(ym) {
+            if (!ym) return;
+            ricordaPeriodoDash('mese');
+            setDashMese(ym);
         }
 
         // Aggrega i movimenti di un periodo (prefisso data: '2026-05' oppure '2026-05-14')
@@ -8320,8 +8350,15 @@
             const chiavi = new Set(
                 Object.keys(per).concat(Object.keys(giorni), Object.keys(turni))
             );
+            // E nemmeno un anno nel futuro. Una data battuta male - «2062-01-05»
+            // invece di «2026-01-05», una cifra scambiata - passava il filtro
+            // qui sopra e si prendeva una riga in «Gli anni a confronto», per
+            // di piu' marcata come annata chiusa, con dentro quella corsa sola.
+            // L'anno prossimo si lascia passare: a dicembre una scadenza o una
+            // spesa gia' datata gennaio non e' un errore di battitura.
+            const tettoAnno = Number(annoDiOggi) + 1;
             return Array.from(chiavi)
-                .filter(a => /^(19|20)\d{2}$/.test(a))
+                .filter(a => /^(19|20)\d{2}$/.test(a) && Number(a) <= tettoAnno)
                 .sort()
                 .map(anno => {
                     const d = per[anno] || PERIODO_VUOTO;
@@ -9904,26 +9941,21 @@
             const mediaGiorno = riga ? riga.mediaGiorno : 0;
             const mediaMese = mesiLavorati.length ? d.incassi / mesiLavorati.length : 0;
 
-            // La corsa piu' grossa e il primo e l'ultimo giorno lavorato con un
-            // giro solo: ordinare vorrebbe dire copiare la lista di movimenti()
-            // (quella non si tocca) per poi guardarne un elemento.
-            let corsaPiuGrossa = null, primoGiorno = null, ultimoGiorno = null;
+            // La corsa piu' grossa dell'anno, con un giro solo sui movimenti:
+            // ordinare vorrebbe dire copiare la lista di movimenti() (quella
+            // non si tocca) per poi guardarne un elemento. Si tiene solo
+            // quello che i record dell'anno mostrano - la cifra e il giorno -
+            // perche' un campo che non si vede da nessuna parte e' un conto
+            // fatto per niente a ogni disegno.
+            let corsaPiuGrossa = null;
             movimenti(String(anno)).forEach(r => {
                 if (r.tipo !== 'ENTRATA') return;
                 const imp = importoDi(r.importo);
+                // Una corsa a zero non e' un record: in un'annata di soli zeri
+                // non si scrive «La corsa piu' grossa: 0,00 €».
                 if (imp > 0 && (!corsaPiuGrossa || imp > corsaPiuGrossa.importo)) {
-                    corsaPiuGrossa = {
-                        data: String(r.data || ''), importo: imp,
-                        metodo: r.metodo || '', ora: String(r.ora || '')
-                    };
+                    corsaPiuGrossa = { data: String(r.data || ''), importo: imp };
                 }
-                // Una data rovinata non puo' essere il primo giorno dell'anno:
-                // «2026-xx» sta prima di qualsiasi data vera in ordine
-                // alfabetico e si prenderebbe il posto del 1° gennaio.
-                const dt = String(r.data || '');
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) return;
-                if (!primoGiorno || dt < primoGiorno) primoGiorno = dt;
-                if (!ultimoGiorno || dt > ultimoGiorno) ultimoGiorno = dt;
             });
 
             // L'anno in corso si dichiara incompleto: un riepilogo di fine anno
@@ -9938,7 +9970,7 @@
                 rend: statsRendimento(),
                 fasce: statsFasceOrarie(String(anno)),
                 giorniLavorati, riposi, mediaGiorno, mediaMese,
-                corsaPiuGrossa, primoGiorno, ultimoGiorno,
+                corsaPiuGrossa,
                 completo,
                 finoA: completo ? null : oggiISO()
             };
@@ -10201,7 +10233,7 @@
                         `, d, `${lavorati.length} giorni lavorati`)}
 
                     <div class="p-5 space-y-5">
-                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaGiorno)} a giornata · ${riposi.length} giorni di riposo</p>
+                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaGiorno)} a giornata · ${riposi.length} giorn${riposi.length === 1 ? 'o' : 'i'} di riposo</p>
 
                         <!-- Grafico incassi per giorno: tocca una barra per aprire quel giorno -->
                         <div>
@@ -10344,16 +10376,17 @@
             };
 
             const riquadroGiornata = (g, migliore) => `
-                <button onclick="setDashGiorno('${escJs(g.data)}')" class="text-left riquadro-tinto ${migliore ? 'tinta-verde' : 'tinta-rossa'} rounded-xl p-3">
+                <button onclick="apriGiornoDelRiepilogo('${escJs(g.data)}')" class="text-left riquadro-tinto ${migliore ? 'tinta-verde' : 'tinta-rossa'} rounded-xl p-3">
                     <p class="text-xs font-black uppercase tracking-wider ${migliore ? 'text-green-700' : 'text-red-700'}">Giornata ${migliore ? 'migliore' : 'peggiore'}</p>
                     <p class="text-sm font-black text-gray-900 capitalize">${giornoScritto(g.data)} · ${formatCurrency(g.tot)}</p>
                     <p class="text-xs font-bold text-gray-500">${g.nCorse} cors${g.nCorse === 1 ? 'a' : 'e'}${g.turno ? ' · ' + esc(g.turno) : ''}${g.ore > 0 ? ' · ' + formatCurrency(g.tot / g.ore) + '/ora' : ''}</p>
                 </button>`;
 
-            // I due riquadri dei mesi sono quelli di prima, parola per parola:
-            // hanno solo cambiato posto nella scheda.
+            // I due riquadri dei mesi dicono le stesse cose di prima, parola
+            // per parola: hanno cambiato posto nella scheda, e adesso aprono
+            // davvero il mese invece di sceglierlo e basta.
             const riquadroMese = (m, migliore) => `
-                <button onclick="setDashMese('${escJs(m.ym)}')" class="text-left riquadro-tinto ${migliore ? 'tinta-verde' : 'tinta-rossa'} rounded-xl p-3">
+                <button onclick="apriMeseDelRiepilogo('${escJs(m.ym)}')" class="text-left riquadro-tinto ${migliore ? 'tinta-verde' : 'tinta-rossa'} rounded-xl p-3">
                     <p class="text-xs font-black uppercase tracking-wider ${migliore ? 'text-green-700' : 'text-red-700'}">Mese ${migliore ? 'migliore' : 'peggiore'}</p>
                     <p class="text-sm font-black text-gray-900">${nomeMese(m.mese)} · ${formatCurrency(m.incassi)}</p>
                     <p class="text-xs font-bold text-gray-500">${m.nCorse} cors${m.nCorse === 1 ? 'a' : 'e'}</p>
@@ -10383,6 +10416,18 @@
                 frasi.push(`Il turno migliore è ${esc(tMigliore.nome)}, ${formatCurrency(tMigliore.perOra)} all'ora.`);
             }
 
+            // LA CORSA PIU' GROSSA DELL'ANNO
+            // E' un record come gli altri, e la cifra sintesiAnno() ce l'ha
+            // gia': la trova nello stesso giro in cui legge i movimenti
+            // dell'anno. Ma a differenza dei quattro riquadri non apre niente -
+            // il registro si filtra per giornata, non per singola corsa -
+            // quindi e' una riga di testo: la griglia resta di quattro e il
+            // blocco non cresce di mezzo schermo per una cifra sola.
+            const grossa = s.corsaPiuGrossa;
+            const quandoGrossa = (grossa && /^\d{4}-\d{2}-\d{2}$/.test(String(grossa.data)))
+                ? `, ${giornoScritto(grossa.data)}`
+                : '';
+
             return `
                 <div class="print-break">
                     <p class="etichetta block">I record dell'anno</p>
@@ -10393,9 +10438,17 @@
                         ${rend.giornoPeggiore ? riquadroGiornata(rend.giornoPeggiore, false) : manca('Serve più di una giornata lavorata per il confronto.')}
                         ${s.mesePeggiore ? riquadroMese(s.mesePeggiore, false) : manca('Serve più di un mese lavorato per il confronto.')}
                     </div>
-                    <p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
+                    ${grossa ? `
+                        <p class="text-sm font-bold text-gray-500 mt-3">La corsa più grossa: <span class="font-black text-gray-900">${formatCurrency(grossa.importo)}</span>${quandoGrossa}.</p>
+                    ` : ''}
+                    <!-- Con zero giornate lavorate la riga diceva «Confronto
+                         sugli incassi lordi delle 0 giornate con almeno una
+                         corsa»: succede in un'annata in cui tutte le entrate
+                         valgono 0,00 €, dove i riquadri ci sono ma non c'e'
+                         nessun confronto da spiegare. -->
+                    ${rend.giornateLavorate > 0 ? `<p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
                         ? 'Per adesso c\'è una sola giornata con almeno una corsa.'
-                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.</p>
+                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.</p>` : ''}
                     <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
                         ${frasi.length ? `<p class="text-xs font-bold text-gray-500">${frasi.join(' ')}</p>` : ''}
                         <button onclick="switchTab('rendimento')" class="no-print shrink-0 bg-gray-900 hover:bg-gray-800 text-yellow-400 text-xs font-black px-4 py-2.5 rounded-xl">Apri il Rendimento</button>
@@ -10432,6 +10485,16 @@
                     // torna e' per fascia, e si dice qual e'.
                     : ` Per dire quale fascia rende meno servono almeno ${f.sogliaPeggiore} corse in almeno due fasce.`);
 
+            // DOVE ARRIVANO LE CORSE GROSSE
+            // Un'altra domanda da «dove incasso di piu'»: una fascia con poche
+            // corse ma lunghe ha il €/corsa piu' alto senza essere il forte
+            // dell'anno - e' la stazione la mattina presto contro il viavai del
+            // tardo pomeriggio. Quando invece e' la stessa fascia lo si dice
+            // li', se no sembrerebbero due cifre in disaccordo.
+            const ricca = !f.piuRicca ? '' : ((f.migliore && f.piuRicca.id === f.migliore.id)
+                ? `È anche la fascia con le corse più grosse: ${formatCurrency(f.piuRicca.mediaCorsa)} a corsa.`
+                : `La fascia con le corse più grosse è ${nome(f.piuRicca)} (${orario(f.piuRicca)}): ${formatCurrency(f.piuRicca.mediaCorsa)} a corsa.`);
+
             const barre = f.fasce.map(x => `
                 <div>
                     <div class="flex items-baseline justify-between gap-3">
@@ -10457,9 +10520,10 @@
                     ${f.nCorse === 0 ? `
                         <p class="text-sm text-gray-400 mt-3">Nessuna corsa registrata in questo anno.</p>
                     ` : f.conOra === 0 ? `
-                        <p class="text-sm text-gray-400 mt-3">Le corse di quest'anno non hanno l'ora salvata: questa parte si riempie con le corse registrate dall'app.</p>
+                        <p class="text-sm text-gray-400 mt-3">Le corse di questo anno non hanno l'ora salvata: questa parte si riempie con le corse registrate dall'app.</p>
                     ` : `
                         <p class="text-sm font-bold text-gray-500 mb-3 mt-2">${sintesi}</p>
+                        ${ricca ? `<p class="text-xs font-bold text-gray-500 mb-3">${ricca}</p>` : ''}
                         ${f.senzaOra > 0 ? `<p class="text-[11px] font-medium text-gray-400 mb-3">${f.senzaOra} cors${f.senzaOra === 1 ? 'a' : 'e'} senza ora non ${f.senzaOra === 1 ? 'è contata' : 'sono contate'} qui.</p>` : ''}
                         <div class="space-y-3">${barre}</div>
                     `}
@@ -10595,8 +10659,23 @@
                 renderContent();
             };
             window.addEventListener('afterprint', rimetti);
-            window.print();
+            // La rete di sicurezza si arma PRIMA di stampare. Se window.print()
+            // solleva un'eccezione - da verificare sull'iPhone in modalita'
+            // standalone, dove la stampa passa dal foglio di condivisione di
+            // iOS - armarla dopo vorrebbe dire non armarla affatto: niente
+            // timer, «afterprint» che non arriva mai, ascolto appeso e la
+            // cifra grande in chiaro sullo schermo fino al disegno successivo,
+            // col telefono sul supporto. Cioe' proprio quello che l'occhio
+            // serve a evitare. Sembra una riga inutile: non lo e'.
             setTimeout(rimetti, 2000);
+            try {
+                window.print();
+            } catch (e) {
+                // La stampa non e' partita: non c'e' niente da aspettare, si
+                // rimette subito. rimetti() regge la seconda chiamata del
+                // timer senza fare danni.
+                rimetti();
+            }
         }
 
         // Riepilogo annuale: stessa struttura di quello mensile, ma con i mesi al posto dei giorni
@@ -10610,17 +10689,19 @@
             const d = s.d;
             const serie = s.serie;
 
-            const mesiLavorati = serie.filter(x => x.nCorse > 0);
             const maxIncasso = Math.max(1, ...serie.map(x => x.incassi));
 
-            // Giornate effettivamente lavorate nell'anno: giorni diversi con
-            // almeno una corsa. Il conto sta in serieAnni(), dentro la
-            // sintesi: qui si leggeva window.dailyRecords a mano, cioe' la
-            // regola scritta una seconda volta nel punto in cui si vede.
+            // Giornate lavorate, giorni di riposo e le due medie vengono tutte
+            // da sintesiAnno(), che le ha gia': giorni diversi con almeno una
+            // corsa, turni di riposo, l'incasso diviso le giornate e diviso i
+            // mesi lavorati. Qui si rifacevano a mano (prima leggendo
+            // addirittura window.dailyRecords), cioe' la stessa regola scritta
+            // una seconda volta proprio nel punto in cui si vede: il giorno in
+            // cui le due non fossero d'accordo non se ne accorgerebbe nessuno.
             const giorniLavorati = s.giorniLavorati;
-            const riposi = (d.riposi || []).length;
-            const mediaGiorno = giorniLavorati ? d.incassi / giorniLavorati : 0;
-            const mediaMese = mesiLavorati.length ? d.incassi / mesiLavorati.length : 0;
+            const riposi = s.riposi;
+            const mediaGiorno = s.mediaGiorno;
+            const mediaMese = s.mediaMese;
 
             // Il verdetto e il confronto riga per riga guardano lo stesso
             // tratto di calendario: stanno insieme, in cima, prima del grafico.
@@ -10639,7 +10720,7 @@
                     ${testataPeriodo('', '', d, `${giorniLavorati} giorn${giorniLavorati === 1 ? 'o lavorato' : 'i lavorati'}`)}
 
                     <div class="p-5 space-y-5">
-                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaMese)} al mese · ${riposi} giorni di riposo</p>
+                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaMese)} al mese · ${riposi} giorn${riposi === 1 ? 'o' : 'i'} di riposo</p>
 
                         <!-- Com'e' andata, in una frase, e subito sotto le righe
                              che la spiegano: prima il confronto stava sotto il
