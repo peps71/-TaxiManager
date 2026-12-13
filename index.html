@@ -4017,9 +4017,13 @@
             const colore = scuro ? 'text-white/45 hover:text-white' : 'text-gray-400 hover:text-gray-900';
             const aperto = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
             const chiuso = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a18 18 0 0 1-2.4 3.4M6.6 6.6A18 18 0 0 0 2 11s3.5 7 10 7a9 9 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+            // Sulla carta l'occhio non va: e' un comando, e un tasto stampato
+            // e' solo un disegno che non si puo' premere. Vale per tutti i
+            // fogli - il riepilogo dell'anno e quello del commercialista -
+            // quindi sta qui dentro, non nei punti che lo chiamano.
             return `<button onclick="alternaIncassoVisibile()" aria-pressed="${v ? 'true' : 'false'}"
                         title="${v ? 'Nascondi l\'incasso' : 'Mostra l\'incasso'}" aria-label="${v ? 'Nascondi l\'incasso del giorno' : 'Mostra l\'incasso del giorno'}"
-                        class="tasto-icona shrink-0 flex items-center justify-center rounded-xl ${colore} transition-colors">${v ? aperto : chiuso}</button>`;
+                        class="no-print tasto-icona shrink-0 flex items-center justify-center rounded-xl ${colore} transition-colors">${v ? aperto : chiuso}</button>`;
         }
 
         // L'importo con il simbolo piu' piccolo e piu' chiaro del numero:
@@ -10632,7 +10636,7 @@
                          schermata ne ha gia' una, e il titolo dice l'anno. Due
                          comandi identici a mezzo schermo di distanza facevano
                          solo chiedere quale dei due contasse. -->
-                    ${testataPeriodo('', '', d, `${giorniLavorati} giorni lavorati`)}
+                    ${testataPeriodo('', '', d, `${giorniLavorati} giorn${giorniLavorati === 1 ? 'o lavorato' : 'i lavorati'}`)}
 
                     <div class="p-5 space-y-5">
                         <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaMese)} al mese · ${riposi} giorni di riposo</p>
