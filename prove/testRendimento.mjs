@@ -49,6 +49,16 @@ function archivio(conStorte) {
   return { rec, tur };
 }
 // statsRendimento sull'archivio senza date storte, misurato sulla v175.
+// Il confronto piu' sotto guarda SOLO queste chiavi, non l'oggetto intero:
+// sono i conti storici, quelli che non devono muoversi di un centesimo. I
+// campi derivati aggiunti dopo (migliorTurno, migliorGiorno: chi ha vinto,
+// gia' dentro listaTurni e perSettimana) non aggiungono cifre nuove, e una
+// prova che confronta la stringa intera suonerebbe a vuoto a ogni campo in
+// piu' - costringendo a reincollarci dentro un ATTESO nuovo, che e' proprio
+// il modo di perdere l'invariante che qui si vuole difendere.
+const CHIAVI_STORICHE = ['listaTurni', 'perSettimana', 'giornoRecord', 'giornoPeggiore', 'giornateLavorate', 'giorniLavorati'];
+// Le stesse chiavi, nello stesso ordine, cosi' le due stringhe sono confrontabili.
+const soloStoriche = (o) => JSON.stringify(Object.fromEntries(CHIAVI_STORICHE.map(k => [k, o[k]])));
 const ATTESO = '{"listaTurni":[{"nome":"Le otto","gg":20,"tot":775,"ore":240,"perGg":38.75,"perOra":3.2291666666666665,"corseGg":1,"perCorsa":38.75},{"nome":"La notte","gg":16,"tot":620,"ore":192,"perGg":38.75,"perOra":3.2291666666666665,"corseGg":1,"perCorsa":38.75}],"perSettimana":[{"nome":"lunedì","gg":4,"tot":164,"perGg":41,"corseGg":1},{"nome":"martedì","gg":7,"tot":262,"perGg":37.42857142857143,"corseGg":1},{"nome":"mercoledì","gg":5,"tot":189,"perGg":37.8,"corseGg":1},{"nome":"giovedì","gg":4,"tot":168,"perGg":42,"corseGg":1},{"nome":"venerdì","gg":7,"tot":281,"perGg":40.142857142857146,"corseGg":1},{"nome":"sabato","gg":5,"tot":180,"perGg":36,"corseGg":1},{"nome":"domenica","gg":4,"tot":151,"perGg":37.75,"corseGg":1}],"giornoRecord":{"data":"2026-09-24","tot":53,"nCorse":1,"turno":"Le otto","ore":12},"giornoPeggiore":{"data":"2026-01-03","tot":24,"nCorse":1,"turno":"Le otto","ore":12},"giornateLavorate":36,"giorniLavorati":36}';
 
 async function apri({ w = 390, tema = 'chiaro', dati = null } = {}) {
@@ -114,7 +124,7 @@ await caso('8. con le date buone i numeri sono quelli di prima', async () => {
   const { p, ctx } = await apri({ w: 390, dati: archivio(false) });
   await p.evaluate(() => switchTab('rendimento')); await p.waitForTimeout(300);
   const s = await p.evaluate(() => JSON.stringify(statsRendimento()));
-  c('statsRendimento identico, cifra per cifra, a quello della v175', s === ATTESO, s);
+  c('statsRendimento identico, cifra per cifra, a quello della v175', soloStoriche(JSON.parse(s)) === ATTESO, s);
   const t = await testo(p);
   c('e a video «Le otto»: «3,23 €/ora · 38,75 € a giornata · 20 giorni», record 53,00 €', t.includes('3,23 €/ora · 38,75 € a giornata · 20 giorni') && t.includes('53,00 €'), t.slice(0, 400));
   c('nessun errore JS', !p.errori.length, p.errori);

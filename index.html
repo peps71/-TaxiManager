@@ -3453,8 +3453,15 @@
         window.shifts = leggiLocale('taxi_shifts', defaultShifts);
         // IMPOSTATO 'dashboard' COME TAB PREDEFINITO
         // Schede valide: serve a non ripristinare una scheda che non esiste piu'
-        const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'rendimento', 'categorie', 'report', 'versamenti', 'note', 'cloud', 'altro'];
+        const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'categorie', 'report', 'versamenti', 'note', 'cloud', 'altro'];
         let schedaSalvata = localStorage.getItem('taxi_tab');
+        // Chi aveva il Rendimento aperto ricade su Andamento (riga sotto), dove i
+        // suoi due conti sono finiti: ma il periodo salvato in 'taxi_periodo_dash'
+        // e' quasi sempre «giorno», cioe' non dove e' andata a finire la sua roba.
+        // Lo segno qui per portarlo sull'anno una volta sola (vedi periodoDashScelto):
+        // e' una cortesia all'apertura, non una regola nuova, e non si scrive da
+        // nessuna parte - la scelta salvata dall'utente resta quella che era.
+        const venivaDalRendimento = schedaSalvata === 'rendimento';
         // Le vecchie schede separate ora sono viste della scheda unificata
         if (schedaSalvata === 'corse' || schedaSalvata === 'turni') schedaSalvata = 'giornata';
         window.activeTab = SCHEDE.includes(schedaSalvata) ? schedaSalvata : 'dashboard';
@@ -3580,7 +3587,10 @@
         // Anno di esercizio mostrato in tutta l'app (null = ultimo anno con dati)
         window.annoScelto = null;
         // Movimento in modifica nei registri (null = nessuno)
-        window.periodoDashScelto = localStorage.getItem('taxi_periodo_dash') || 'giorno';
+        // Periodo della Dashboard. Chi arriva dal Rendimento parte sull'anno:
+        // solo in memoria, non si risalva mai su 'taxi_periodo_dash', cosi' al
+        // prossimo avvio torna il periodo che l'utente aveva scelto davvero.
+        window.periodoDashScelto = venivaDalRendimento ? 'anno' : (localStorage.getItem('taxi_periodo_dash') || 'giorno');
         window.metodoCorrisp = localStorage.getItem('taxi_metodo_corrisp') || 'ALL';
         window.editRecordId = null;
         // Filtri del Registro Uscite: giorno (null = si imposta su oggi, '' = disattivato)
@@ -9793,10 +9803,28 @@
             // in quel caso non ha senso mostrare il confronto.
             const giornoPeggiore = giornate.length > 1 ? giornate[giornate.length - 1] : null;
 
+            // Il turno e il giorno della settimana che rendono di piu'. Erano
+            // scelti due volte, con le stesse identiche righe, nella sintesi
+            // dell'anno e nella scheda Rendimento: ora che i due blocchi
+            // stanno nella stessa schermata la scelta si fa qui, una volta
+            // sola, e nessuno puo' indicare un vincitore diverso dall'altro.
+            // listaTurni e' gia' ordinata per perOra decrescente.
+            // Lo slice() su perSettimana SERVE: quell'array e' in ordine
+            // lunedi'->domenica perche' ci si disegnano le barre, e
+            // riordinarlo sul posto le sballerebbe.
+            // Qui dentro c'e' solo «chi ha vinto», non se valga la pena
+            // dirlo: le soglie (perOra > 0, perGg > 0) restano nella vista,
+            // dove stanno gia' oggi. Se restituissi null con la cifra a zero,
+            // un'annata con tutte le entrate a 0,00 € - un caso che esiste
+            // davvero - farebbe cadere il blocco che le legge.
+            const migliorTurno = listaTurni.find(t => t.ore > 0) || null;
+            const migliorGiorno = perSettimana.slice().sort((a, b) => b.perGg - a.perGg)[0] || null;
+
             return {
                 listaTurni, perSettimana, giornoRecord, giornoPeggiore,
                 giornateLavorate: giornate.length,
-                giorniLavorati: Object.keys(perData).length
+                giorniLavorati: Object.keys(perData).length,
+                migliorTurno, migliorGiorno
             };
         }
 
