@@ -7676,12 +7676,24 @@
             return isNaN(d.getTime()) ? null : { a, m, g, d };
         }
 
+        // Il ripiego: la data storta scritta com'e', ma passata da esc().
+        // dataEstesa() e dataDueRighe() finiscono dentro template che
+        // diventano HTML senza che nessuno le ripulisca - e andava bene,
+        // perche' da una data buona escono solo lettere e cifre. Ora che
+        // restituiscono anche quello che c'era in archivio serve esc(): in
+        // archivio puo' esserci un «"><img src=x onerror=...>» arrivato dal
+        // Cloud, e a video dev'essere una scritta, non un pezzo di pagina.
+        // Lo controlla prove/testIniezioneDate.mjs.
+        function dataComeInArchivio(iso) {
+            return esc(String(iso));
+        }
+
         // Le date sono salvate come 'AAAA-MM-GG': confronto le stringhe per evitare
         // gli scherzi dei fusi orari di new Date().
         function dataEstesa(iso) {
             if (!iso) return '';
             const v = dataScomposta(iso);
-            if (!v) return String(iso);
+            if (!v) return dataComeInArchivio(iso);
             return `${GIORNI_SETT[v.d.getDay()]} ${v.g} ${nomeMese(v.m).toLowerCase()} ${v.a}`;
         }
 
@@ -7693,7 +7705,7 @@
             const v = dataScomposta(iso);
             // Una data storta non si spezza in «giorno» e «mese»: non si sa
             // dove tagliarla, quindi sta tutta sulla riga di sopra.
-            if (!v) return { su: String(iso), giu: '' };
+            if (!v) return { su: dataComeInArchivio(iso), giu: '' };
             return { su: `${GIORNI_SETT[v.d.getDay()]} ${v.g}`, giu: `${nomeMese(v.m).toLowerCase()} ${v.a}` };
         }
 
