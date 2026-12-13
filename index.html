@@ -829,6 +829,35 @@
         }
         @media (min-width: 390px) { .nome-voce { font-size: 0.875rem; } }
 
+        /* LE BARRE DEI GIORNI DELLA SETTIMANA («Andamento → anno»)
+           Nome, barra, cifra e giorni su una riga sola: la barra e' l'unica
+           cosa che puo' stringersi, e sotto i 1280 punti si stringeva a zero.
+           Un blocco intitolato «per giorno della settimana» senza nemmeno una
+           barra - e nemmeno sulla carta, perche' un A4 e' largo 794 punti,
+           cioe' meno di 1280: proprio nel foglio di fine anno.
+           Fino a 1279 le due cifre di destra vanno sotto la barra, che cosi'
+           si prende tutta la riga; da 1280 in su torna la riga unica di prima.
+           Una griglia e non un flex: le colonne devono essere le stesse in
+           tutte e sette le righe, se no le cifre non sono incolonnate. */
+        .riga-resa {
+            display: grid;
+            grid-template-columns: 6rem minmax(0, 1fr);
+            align-items: center;
+            column-gap: 0.75rem;
+            row-gap: 0.25rem;
+        }
+        /* Le due cifre viaggiano insieme: o stanno tutt'e due in riga, o
+           vanno a capo tutt'e due. */
+        .riga-resa .resa-cifre { grid-column: 1 / -1; }
+        @media (min-width: 1280px) {
+            .riga-resa { grid-template-columns: 6rem minmax(0, 1fr) auto; }
+            .riga-resa .resa-cifre { grid-column: auto; }
+            /* Le larghezze che avevano prima (w-28 e w-20): da qui in su la
+               riga e' quella di sempre, cifra per cifra. */
+            .riga-resa .resa-media { width: 7rem; }
+            .riga-resa .resa-conto { width: 5rem; }
+        }
+
         /* ============================================================
            NOVE CLASSI CHE TAILWIND NON AVEVA GENERATO
            Il foglio di stile incorporato si rigenera leggendo le classi usate
@@ -10713,8 +10742,17 @@
         }
 
         // PER GIORNO DELLA SETTIMANA
-        // Le sette barre come stavano nel Rendimento. La barra nera e' il
-        // giorno migliore, lo stesso che la riga dei record annuncia a parole.
+        // Le sette barre come stavano nel Rendimento, con due correzioni che
+        // qui pesano piu' di prima, perche' questa e' la pagina che si guarda
+        // sul telefono e si stampa:
+        //  - la riga diventa una griglia (.riga-resa): sotto i 1280 punti le
+        //    due cifre di destra vanno sotto la barra, se no la barra - l'unica
+        //    cosa che si puo' stringere - restava larga zero, sullo schermo e
+        //    sulla carta;
+        //  - il giorno migliore non e' piu' una barra nera. Al buio il nero
+        //    diventa il colore del pannello e la barra spariva: le barre sono
+        //    tutte gialle, come nelle fasce orarie, e il primato si dice a
+        //    parole sotto la barra - come li' si dice «la migliore».
         function bloccoSettimanaAnno(rend) {
             const maxDow = Math.max(1, ...rend.perSettimana.map(t => t.perGg));
             // In guardia: con tutte le entrate a 0,00 € - un'annata che
@@ -10728,13 +10766,18 @@
                     <p class="text-[11px] font-medium text-gray-400 mt-0.5">Media degli incassi sulle sole giornate lavorate.</p>
                     <div class="space-y-3 mt-3">
                         ${rend.perSettimana.map(g => `
-                            <div class="flex items-center gap-3">
-                                <span class="w-24 text-xs font-black uppercase tracking-wider text-gray-500 capitalize">${g.nome}</span>
-                                <div class="flex-1 h-6 bg-gray-100 rounded-lg overflow-hidden">
-                                    <div class="h-full ${migliore && g.nome === migliore.nome ? 'bg-gray-900' : 'bg-yellow-400'} rounded-lg" style="width:${(g.perGg / maxDow) * 100}%"></div>
+                            <div class="riga-resa">
+                                <span class="text-xs font-black uppercase tracking-wider text-gray-500 capitalize">${g.nome}</span>
+                                <div>
+                                    <div class="h-6 bg-gray-100 rounded-lg overflow-hidden">
+                                        <div class="h-full bg-yellow-400 rounded-lg" style="width:${(g.perGg / maxDow) * 100}%"></div>
+                                    </div>
+                                    ${migliore && g.nome === migliore.nome ? `<p class="text-[11px] font-bold text-green-700 mt-1">${g.nome === 'domenica' ? 'la migliore' : 'il migliore'}</p>` : ''}
                                 </div>
-                                <span class="w-28 text-right text-sm font-black text-gray-900">${formatCurrency(g.perGg)}</span>
-                                <span class="w-20 text-right text-xs font-bold text-gray-400">${g.gg} gg · ${g.corseGg.toFixed(1)} corse</span>
+                                <div class="resa-cifre flex items-center justify-end gap-3">
+                                    <span class="resa-media text-right text-sm font-black text-gray-900 whitespace-nowrap">${formatCurrency(g.perGg)}</span>
+                                    <span class="resa-conto text-right text-xs font-bold text-gray-400">${g.gg} gg · ${g.corseGg.toFixed(1)} corse</span>
+                                </div>
                             </div>
                         `).join('')}
                     </div>
