@@ -112,7 +112,7 @@ ok(nessunOggetto, 'in memoria nessun campo di testo e\' rimasto un numero o un o
 
 console.log('\n3. NESSUNA SCHERMATA SI ROMPE');
 const errPrima = errori.length;
-const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'rendimento', 'categorie',
+const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'categorie',
                 'report', 'versamenti', 'note', 'cloud', 'altro'];
 const vuote = [];
 for (const t of SCHEDE) {

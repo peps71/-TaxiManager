@@ -126,7 +126,7 @@ prova('e il disco segue', s.salvatiSuDisco === 3, String(s.salvatiSuDisco));
 
 // --- 7. tutte le schermate reggono dopo le modifiche ---
 const vuote = [];
-for (const tab of ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','rendimento','report','cloud']) {
+for (const tab of ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','report','cloud']) {
   await p.evaluate(x => switchTab(x), tab);
   await p.waitForTimeout(200);
   const n = await p.evaluate(() => (document.getElementById('main-container').innerText||'').trim().length);

@@ -172,8 +172,7 @@ const guarda = async (dove) => {
     if (img) window.__entrati = (window.__entrati || []).concat(dove + ' (' + img + ' img)');
   }, dove);
 };
-const SCHEDE = ['dashboard', 'giornata', 'uscite', 'categorie', 'scadenze', 'auto', 'rendimento',
-                'report', 'versamenti', 'note', 'cloud', 'altro'];
+const SCHEDE = ['dashboard', 'giornata', 'uscite', 'categorie', 'scadenze', 'auto', 'report', 'versamenti', 'note', 'cloud', 'altro'];
 for (const tab of SCHEDE) {
   await q.evaluate(t => { switchTab(t); }, tab);
   await guarda('scheda ' + tab);

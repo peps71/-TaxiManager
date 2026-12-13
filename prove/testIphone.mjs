@@ -98,7 +98,7 @@ await caso('1. nessun campo sotto i 16 px, in tutte le schede', async () => {
     const { p, ctx } = await apri({ w });
     const piccoli = new Map(); let contati = 0;
     const raccogli = async (dove) => { for (const x of await campiVisibili(p)) { contati++; if (x.corpo < 16) piccoli.set(dove + ': ' + x.chi, x.corpo); } };
-    for (const t of ['giornata', 'dashboard', 'altro', 'uscite', 'categorie', 'scadenze', 'auto', 'rendimento', 'report', 'cloud']) {
+    for (const t of ['giornata', 'dashboard', 'altro', 'uscite', 'categorie', 'scadenze', 'auto', 'report', 'cloud']) {
       await p.evaluate(x => switchTab(x), t); await p.waitForTimeout(200); await raccogli(t);
     }
     // Giornate col turno vivo: la corsa veloce, la spesa veloce, la modifica in riga
@@ -119,7 +119,7 @@ await caso('1. nessun campo sotto i 16 px, in tutte le schede', async () => {
     c(w + ' px: la cifra della corsa veloce resta grande (' + grande + ' px)', grande >= 30, grande);
     if (w === 320) {
       // Il selettore dell'anno: la scritta deve entrare nel riquadro, frecce comprese.
-      for (const t of ['dashboard', 'altro', 'rendimento', 'report', 'categorie']) {
+      for (const t of ['dashboard', 'altro', 'report', 'categorie']) {
         await p.evaluate(x => switchTab(x), t); await p.waitForTimeout(200);
         const m = await p.evaluate(() => {
           const s = [...document.querySelectorAll('select[id^="scelta-anno"]')].find(e => e.getClientRects().length);

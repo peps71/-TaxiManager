@@ -25,7 +25,7 @@ const ok = (c, testo, dettaglio) => {
 };
 
 const SCHERMATE = ['dashboard','giornata','uscite','categorie','scadenze','auto',
-                   'rendimento','report','versamenti','note','cloud','altro'];
+                   'report','versamenti','note','cloud','altro'];
 
 // Quello che serve dentro la pagina: semi, contrasto, lettura dei colori.
 const DENTRO = `

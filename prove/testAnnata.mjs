@@ -24,10 +24,15 @@
 //     movimento NON e' l'ora della corsa. Senza quella riga il grafico dice
 //     una cosa falsa, quindi e' un requisito e non una rifinitura: si
 //     controlla in ogni caso in cui il blocco si disegna.
-//  7. La giornata migliore e' la STESSA data in Andamento e in Rendimento.
-//     Le due schermate la pescano dallo stesso statsRendimento(): se un
-//     giorno divergessero, nessuna delle due sarebbe credibile. Si leggono
-//     tutte e due a video, non dai conti.
+//  7. Quello che si VEDE e' quello che si CALCOLA. La scheda Rendimento non
+//     c'e' piu' e i suoi due conti stanno qui dentro, quindi non ci sono piu'
+//     due schermate da confrontare fra loro; ma l'invariante utile resta, e
+//     anzi e' quella vera: la data e la cifra di «Giornata migliore», la
+//     frase «Il X e' il giorno che rende di piu'» e la riga del turno
+//     vincente nella tabella devono dire esattamente quello che
+//     statsRendimento() ha calcolato (giornoRecord, migliorGiorno,
+//     migliorTurno). Si legge tutto a video, non dai conti. Niente misure
+//     sulla larghezza delle barre: quella e' disegno, e cambia.
 //  8. Con una giornata sola (o un mese solo) «peggiore» sarebbe «migliore»:
 //     al suo posto va scritto perche' il confronto non c'e'. Il mese solo era
 //     il difetto corretto nella v190.
@@ -407,35 +412,117 @@ await caso('6. tutte le corse senza ora: niente barre, e si spiega perche\'', as
 });
 
 // ==================================================================
-await caso('7. la giornata migliore e\' la stessa data in Andamento e in Rendimento', async () => {
+await caso('7. quello che si vede e\' quello che si calcola (statsRendimento)', async () => {
   const { p, ctx } = await apri({ w: 1280, semina: TRE_ANNI });
-  // Si leggono i due riquadri a video, non i conti: e' la cifra che si vede
-  // che non deve divergere.
-  const righeDi = (p, quali) => p.evaluate((q) => {
-    const re = new RegExp(q);
-    return [...document.querySelectorAll('#main-container button')]
-      .filter(e => re.test(e.innerText.trim()))
-      // Le righe vuote dell'innerText (i margini fra i paragrafi) si tolgono:
-      // qui interessa cosa c'e' scritto, non come e' spaziato.
-      .map(e => e.innerText.trim().replace(/[  ]/g, ' ').split('\n').map(x => x.trim()).filter(Boolean));
-  }, quali);
-  const and = await righeDi(p, '^GIORNATA (MIGLIORE|PEGGIORE)');
-  await p.evaluate(() => switchTab('rendimento'));
-  await p.waitForTimeout(350);
-  const ren = await righeDi(p, '^GIORNATA (RECORD|PEGGIORE)');
-  c('in Andamento ci sono i due riquadri delle giornate', and.length === 2, and);
-  c('e in Rendimento anche', ren.length === 2, ren);
-  if (and.length === 2 && ren.length === 2) {
-    const anno = String(ANNO);
-    // Andamento: «Sabato 14 Marzo · 234,00 €». Rendimento: la cifra su una
-    // riga e la data per esteso con l'anno sulla riga dopo.
-    const coppie = [[and[0], ren[0], 'migliore'], [and[1], ren[1], 'peggiore']];
-    for (const [a, r, quale] of coppie) {
-      const [dataA, euroA] = a[1].split(' · ');
-      const euroR = r[1];
-      const dataR = r[2].replace(' ' + anno, '');
-      c(`la giornata ${quale}: stessa data nelle due schermate («${dataA}» / «${dataR}»)`, dataA === dataR, [a, r]);
-      c(`la giornata ${quale}: stesso importo nelle due schermate (${euroA})`, euroA === euroR, [euroA, euroR]);
+  // Quello che la pagina ha calcolato: si legge una volta sola, da
+  // statsRendimento(), e si confronta con quello che c'e' scritto a video.
+  // Le stringhe attese si compongono con le stesse funzioni dell'app
+  // (dataEstesa, formatCurrency), se no la prova finirebbe per misurare
+  // come si scrive un euro in italiano invece che la coerenza dei conti.
+  const calc = await p.evaluate(() => {
+    const r = statsRendimento();
+    const g = r.giornoRecord, gm = r.migliorGiorno, tm = r.migliorTurno;
+    const senzAnno = (iso) => dataEstesa(iso).replace(' ' + String(iso).slice(0, 4), '');
+    // Gli spazi fissi che Intl mette fra la cifra e l'euro diventano spazi
+    // normali, come fa testo(): se no «174,21 €» non sarebbe «174,21 €».
+    const fc = (v) => formatCurrency(v).replace(/[\u00a0\u202f]/g, ' ');
+    return {
+      record: g && { data: senzAnno(g.data), euro: fc(g.tot), nCorse: g.nCorse, turno: g.turno },
+      giorno: gm && { nome: gm.nome, perGg: fc(gm.perGg), gg: gm.gg, corseGg: gm.corseGg.toFixed(1) },
+      turno: tm && {
+        nome: tm.nome, gg: String(tm.gg), corseGg: tm.corseGg.toFixed(1),
+        perCorsa: fc(tm.perCorsa), perGg: fc(tm.perGg), perOra: fc(tm.perOra)
+      }
+    };
+  });
+  c('statsRendimento ha un giorno record, un giorno migliore e un turno migliore',
+    !!(calc.record && calc.giorno && calc.turno), calc);
+
+  // a) IL RIQUADRO «GIORNATA MIGLIORE»: data e cifra come giornoRecord.
+  // Il riquadro e' in maiuscoletto per CSS (capitalize / uppercase): il
+  // confronto si fa senza badare alle maiuscole, che sono vestito e non dato.
+  const riquadro = await p.evaluate(() => {
+    const e = [...document.querySelectorAll('#main-container button')]
+      .find(x => /^GIORNATA MIGLIORE/.test(x.innerText.trim()));
+    return e ? e.innerText.trim().replace(/[\u00a0\u202f]/g, ' ').split('\n').map(x => x.trim()).filter(Boolean) : null;
+  });
+  c('c\'e\' il riquadro «Giornata migliore»', !!riquadro, riquadro);
+  if (riquadro && calc.record) {
+    const [dataV, euroV] = (riquadro[1] || '').split(' · ');
+    c(`la data del riquadro e' quella di giornoRecord («${dataV}»)`,
+      String(dataV).toLowerCase() === calc.record.data.toLowerCase(), [dataV, calc.record.data]);
+    c(`e la cifra del riquadro e' quella di giornoRecord (${calc.record.euro})`,
+      euroV === calc.record.euro, [euroV, calc.record.euro]);
+  }
+
+  const t = await testo(p);
+  // b) LA FRASE DEI RECORD: il giorno che rende di piu' e' migliorGiorno.
+  if (calc.giorno) {
+    const art = calc.giorno.nome === 'domenica' ? 'La' : 'Il';
+    const frase = `${art} ${calc.giorno.nome} è il giorno che rende di più: ${calc.giorno.perGg} a giornata.`;
+    c(`a video c'e' «${frase}»`, t.includes(frase),
+      (t.match(/.{0,20}il giorno che rende di pi.{0,60}/) || [])[0]);
+  }
+  if (calc.turno) {
+    const frase = `Il turno migliore è ${calc.turno.nome}, ${calc.turno.perOra} all'ora.`;
+    c(`a video c'e' «${frase}»`, t.includes(frase),
+      (t.match(/.{0,10}Il turno migliore.{0,60}/) || [])[0]);
+  }
+
+  // c) LA TABELLA «PER TIPO DI TURNO»: la riga del vincitore dice le cifre
+  // di migliorTurno, ed e' la PRIMA della tabella (listaTurni e' ordinata
+  // per incasso orario). Se la vista scegliesse il vincitore per conto suo,
+  // la frase dei record e la tabella direbbero due turni diversi.
+  // Il blocco si cerca dall'etichetta che porta in testa, non da una classe
+  // di Tailwind: l'etichetta e' maiuscola per CSS, quindi il confronto e'
+  // senza maiuscole.
+  const TROVA_BLOCCO = `(titolo) => {
+    const et = [...document.querySelectorAll('#main-container p')]
+      .find(x => x.innerText.trim().toLowerCase() === titolo);
+    return et ? et.parentElement : null;
+  }`;
+  const tabella = await p.evaluate((trova) => {
+    const blocco = eval(trova)('per tipo di turno');
+    const tb = blocco && blocco.querySelector('table tbody');
+    if (!tb) return null;
+    return [...tb.querySelectorAll('tr')].map(tr =>
+      [...tr.querySelectorAll('td')].map(td => td.innerText.trim().replace(/[\u00a0\u202f]/g, ' ')));
+  }, TROVA_BLOCCO);
+  c('la tabella «Per tipo di turno» e\' a video', !!(tabella && tabella.length), tabella);
+  if (tabella && tabella.length && calc.turno) {
+    const riga = tabella.find(r => r[0] === calc.turno.nome);
+    c(`la riga di migliorTurno («${calc.turno.nome}») c'e' nella tabella`, !!riga, tabella.map(r => r[0]));
+    c('ed e\' la prima: la tabella e la frase non possono dire due vincitori diversi',
+      tabella[0] && tabella[0][0] === calc.turno.nome, [tabella[0] && tabella[0][0], calc.turno.nome]);
+    if (riga) {
+      const atteso = [calc.turno.nome, calc.turno.gg, calc.turno.corseGg, calc.turno.perCorsa, calc.turno.perGg, calc.turno.perOra];
+      c(`le sei celle della riga sono quelle di migliorTurno (${atteso.join(' · ')})`,
+        JSON.stringify(riga.slice(0, 6)) === JSON.stringify(atteso), [riga.slice(0, 6), atteso]);
+    }
+  }
+
+  // d) LE SETTE BARRE: la riga del giorno migliore dice le cifre di
+  // migliorGiorno. Niente misure sulla larghezza della barra: quella e'
+  // disegno, e cambia. Qui si guardano le cifre.
+  // Le righe sono i figli dell'ultimo contenitore del blocco, e di ogni riga
+  // si raccoglie l'insieme delle scritte: cosi' se il disegno sposta le due
+  // colonne di destra sotto la barra la prova continua a valere.
+  const settimana = await p.evaluate((trova) => {
+    const blocco = eval(trova)('per giorno della settimana');
+    const cont = blocco && blocco.lastElementChild;
+    if (!cont) return null;
+    return [...cont.children].map(r =>
+      [...r.querySelectorAll('span')].map(s => s.innerText.trim().replace(/[\u00a0\u202f]/g, ' ')));
+  }, TROVA_BLOCCO);
+  c('le sette barre del giorno della settimana sono a video',
+    !!(settimana && settimana.length === 7), settimana && settimana.length);
+  if (settimana && settimana.length === 7 && calc.giorno) {
+    const riga = settimana.find(r => r.some(x => x.toLowerCase() === calc.giorno.nome));
+    c(`la riga di migliorGiorno («${calc.giorno.nome}») c'e' fra le barre`, !!riga, settimana.map(r => r[0]));
+    if (riga) {
+      c(`e dice la sua cifra (${calc.giorno.perGg})`, riga.includes(calc.giorno.perGg), [riga, calc.giorno.perGg]);
+      c(`e i suoi giorni e corse (${calc.giorno.gg} gg · ${calc.giorno.corseGg} corse)`,
+        riga.includes(`${calc.giorno.gg} gg · ${calc.giorno.corseGg} corse`), [riga, calc.giorno]);
     }
   }
   c('nessun errore JS', !p.errori.length, p.errori);
@@ -567,8 +654,8 @@ await caso('10. dati storti in archivio: nessuna colonna strana fra gli anni', a
   c('nessun errore JS', !p.errori.length, p.errori);
   // E la stessa cosa aprendo le altre schede: le date storte non devono far
   // cadere nessuna schermata che legge la sintesi dell'anno.
-  for (const s of ['rendimento', 'dashboard']) { await p.evaluate((x) => switchTab(x), s); await p.waitForTimeout(250); }
-  c('nessun errore JS dopo un giro per Rendimento e Andamento', !p.errori.length, p.errori);
+  for (const s of ['giornata', 'report', 'dashboard']) { await p.evaluate((x) => switchTab(x), s); await p.waitForTimeout(250); }
+  c('nessun errore JS dopo un giro per le altre schede e il ritorno in Andamento', !p.errori.length, p.errori);
   await ctx.close();
 });
 

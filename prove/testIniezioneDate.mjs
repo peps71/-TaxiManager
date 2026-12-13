@@ -21,12 +21,12 @@
 // nell'anno intero (Giornate con «tutti i mesi», Spese con «ALL»), ed e' li'
 // che la data finisce scritta a video nell'elenco delle spese.
 //
-// La scheda Rendimento con le DATE storte si ferma con «Cannot read
-// properties of undefined (reading 'gg')»: e' un difetto noto, che c'era
-// gia' prima della fase 1 e si sistema a parte (una data che non e' una data
-// non trova il suo giorno nel calendario del rendimento). Per questo gli
-// errori JS di quella scheda non fanno fallire la prova; ma che li' non parta
-// codice si controlla lo stesso, come altrove.
+// Qui c'era una deroga: gli errori JS della scheda Rendimento con le date
+// storte («Cannot read properties of undefined (reading 'gg')») non
+// contavano, perche' erano un difetto noto e precedente. La scheda non
+// esiste piu' - i suoi due conti stanno dentro «Andamento → anno», dove la
+// riga storta si salta - e la deroga se ne e' andata con lei: adesso questa
+// prova conta TUTTI gli errori JS, di tutte le schede, senza eccezioni.
 // Orologio e fuso fermi: 11 marzo 2026, mezzogiorno a Torino, turno vivo.
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -124,7 +124,7 @@ async function guarda(nome, azione) {
   if (r.img) entrati.push(`${nome} (${r.img} img)`);
   for (const g of r.h) if (!gestori.has(g)) gestori.set(g, nome);
 }
-const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'rendimento', 'categorie',
+const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'categorie',
                 'report', 'versamenti', 'note', 'cloud', 'altro'];
 for (const t of SCHEDE) await guarda('scheda ' + t, { f: t => switchTab(t), a: t });
 for (const per of ['giorno', 'mese', 'anno']) {
@@ -183,9 +183,7 @@ ok(gestori.size > 100, 'ne sono stati raccolti abbastanza da dire qualcosa', Str
 ok(evasi.length === 0, 'nessun gestore fa partire x(): ogni apice esce scappato', evasi.slice(0, 6).join(' || '));
 ok(entrati.length === 0, 'nessun veleno e\' entrato nella pagina come HTML', entrati.slice(0, 6).join(', '));
 ok(partitiPagina.length === 0, 'e nella pagina vera non e\' partito niente', JSON.stringify(partitiPagina));
-const rendimento = errori.filter(e => /rendimento/.test(e.dove));
-const altri = errori.filter(e => !/rendimento/.test(e.dove));
-if (rendimento.length) console.log(`  (noto, fuori dal conto: ${rendimento.length} errori nella scheda Rendimento - ${rendimento[0].testo})`);
-ok(altri.length === 0, 'nessun errore JS fuori dalla scheda Rendimento', altri.slice(0, 4).map(e => e.dove + ': ' + e.testo).join(' | '));
+// Nessuna deroga: ogni errore JS, in qualunque vista, fa fallire la prova.
+ok(errori.length === 0, 'nessun errore JS, in nessuna vista', errori.slice(0, 4).map(e => e.dove + ': ' + e.testo).join(' | '));
 console.log(guai ? `\n${guai} cose da sistemare` : '\nTutto in ordine');
 process.exit(guai ? 1 : 0);

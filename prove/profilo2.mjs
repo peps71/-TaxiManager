@@ -44,7 +44,7 @@ const r = await p.evaluate(() => {
   window.veicoli = [{ id:'v1', modello:'Skoda', targa:'AB123CD', inUso:true, dataAcquisto:'2024-01-01', kmAcquisto:0, prezzoAcquisto:28000, valoreStimato:14000 }];
   window.annoScelto = '2026'; window.versioneDati = (window.versioneDati||0)+1;
   const out = {};
-  for (const t of ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','rendimento','report','cloud']) {
+  for (const t of ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','report','cloud']) {
     window.activeTab = t; renderContent();
     const a = performance.now(); for (let i=0;i<3;i++) renderContent(); out[t] = (performance.now()-a)/3;
   }

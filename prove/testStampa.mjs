@@ -21,14 +21,20 @@
 //     rimetti() si puo' chiamare due volte.
 // 14. Con l'occhio gia' aperto a mano (dal tasto vero) deve restare aperto:
 //     chi l'ha aperto non si aspetta di vederlo richiudersi da solo.
-// 15. SUL FOGLIO NON CI SONO I COMANDI. «Stampa / PDF», «Apri il
-//     Rendimento», «tocca per aprire», «Tocca un anno» e il tasto
-//     dell'occhio sono comandi: stampati sono solo disegni che non si
-//     possono premere, e rubano spazio. Al loro posto c'e' l'intestazione
+// 15. SUL FOGLIO NON CI SONO I COMANDI. «Stampa / PDF», «tocca per aprire»,
+//     «Tocca un anno» e il tasto dell'occhio sono comandi: stampati sono
+//     solo disegni che non si
+//     possono premere, e rubano spazio. («Apri il Rendimento» stava in
+//     questo elenco: il tasto non c'e' piu', perche' la scheda Rendimento non
+//     c'e' piu' - i suoi due conti stanno nel riepilogo, dentro un pieghevole.)
+//     Al loro posto c'e' l'intestazione
 //     con nome, licenza e partita IVA, che a schermo non serve (l'anno e' in
 //     testata) e sulla carta e' l'unica cosa che dice di chi e' quel foglio.
 // 16. Il foglio esce di piu' di una pagina, e nessuno dei blocchi nuovi
-//     resta tagliato a meta' da un salto di pagina.
+//     resta tagliato a meta' da un salto di pagina. Dalla versione
+//     dell'accorpamento i blocchi sono sette: ci sono anche «Per tipo di
+//     turno» e «Per giorno della settimana», che prima erano una scheda a
+//     parte e sul foglio non finivano affatto.
 //
 // ATTENZIONE, costa dieci minuti a chi non lo sa: un PDF preso subito dopo
 // renderContent() esce col testo invisibile, perche' l'animazione fade-in
@@ -273,7 +279,6 @@ await caso('15. sul foglio non ci sono i comandi, c\'e\' l\'intestazione', async
   // Prima di tutto: a schermo i comandi ci sono. Se non ci fossero nemmeno
   // li', la prova dopo passerebbe per il motivo sbagliato.
   c('a schermo c\'e\' «Stampa / PDF»', /Stampa \/ PDF/.test(schermo));
-  c('a schermo c\'e\' «Apri il Rendimento»', /Apri il Rendimento/.test(schermo));
   c('a schermo c\'e\' «tocca per aprire»', /tocca per aprire/.test(schermo));
   c('a schermo c\'e\' «Tocca un anno»', /Tocca un anno/.test(schermo));
   c('a schermo c\'e\' il tasto dell\'occhio', (await p.evaluate(() => document.querySelectorAll('#main-container button[onclick="alternaIncassoVisibile()"]').length)) === 1);
@@ -286,7 +291,7 @@ await caso('15. sul foglio non ci sono i comandi, c\'e\' l\'intestazione', async
   const foglio = await p.evaluate(() => document.querySelector('main').innerText.replace(/[  ]/g, ' '));
   const occhi = await p.evaluate(() => [...document.querySelectorAll('button[onclick="alternaIncassoVisibile()"]')]
     .map(e => ({ display: getComputedStyle(e).display, h: e.getBoundingClientRect().height })));
-  for (const [testo, quale] of [['Stampa / PDF', /Stampa \/ PDF/], ['Apri il Rendimento', /Apri il Rendimento/],
+  for (const [testo, quale] of [['Stampa / PDF', /Stampa \/ PDF/],
                                 ['tocca per aprire', /tocca per aprire/], ['Tocca un anno', /Tocca un anno/]])
     c(`sul foglio non c'e' «${testo}»`, !quale.test(foglio), (foglio.match(new RegExp('.{0,40}' + quale.source + '.{0,20}')) || [])[0]);
   c('sul foglio non c\'e\' il tasto dell\'occhio', occhi.every(x => x.display === 'none' && x.h === 0), occhi);
@@ -317,7 +322,12 @@ await caso('16. il foglio: piu\' di una pagina, e nessun blocco tagliato a meta\
       verdetto: per('.riquadro-tinto', /^(IL \d{4} FINORA|IL \d{4}, ANNO CHIUSO)/),
       record: per('.print-break', /^I RECORD DELL'ANNO/),
       fasce: per('.print-break', /^A CHE ORA INCASSI DI PI/),
-      anni: per('.print-card', /^Gli anni a confronto/)
+      anni: per('.print-card', /^Gli anni a confronto/),
+      // I due conti della resa: erano la scheda Rendimento, che sul foglio
+      // non finiva affatto. Adesso stanno qui, e devono starci come gli
+      // altri: ognuno dentro una pagina, e senza farsi spezzare.
+      turni: per('.print-break', /^PER TIPO DI TURNO/),
+      settimana: per('.print-break', /^PER GIORNO DELLA SETTIMANA/)
     };
     const fuori = [];
     Object.keys(bl).forEach(k => { if (!bl[k]) fuori.push(k); });
@@ -333,7 +343,7 @@ await caso('16. il foglio: piu\' di una pagina, e nessun blocco tagliato a meta\
     });
     return { fuori, misure, alta: Math.round(m.getBoundingClientRect().height) };
   });
-  c(`i cinque pezzi del foglio ci sono tutti`, r.fuori.length === 0, r.fuori);
+  c(`i sette pezzi del foglio ci sono tutti`, r.fuori.length === 0, r.fuori);
   for (const [k, v] of Object.entries(r.misure)) {
     c(`«${k}»: chiede di non essere spezzato (${v.salto}) ed e' alto ${v.h} punti, meno di una pagina A4 (1123)`,
       v.chiede && v.salto === 'avoid' && v.h < 1123, v);
@@ -348,12 +358,13 @@ await caso('16. il foglio: piu\' di una pagina, e nessun blocco tagliato a meta\
   else {
     c('nel PDF c\'e' + '\' il testo, non una pagina bianca (il fade-in e\' finito)',
       t.replace(/\s/g, '').length > 400, t.length);
-    c('nel PDF ci sono tutti e cinque i pezzi',
+    c('nel PDF ci sono tutti e sette i pezzi',
       t.includes(`Riepilogo dell'anno ${ANNO}`) && /INTESTATARIO/i.test(t) && /I RECORD DELL'ANNO/i.test(t)
-      && /A CHE ORA INCASSI DI PI/i.test(t) && t.includes('Gli anni a confronto'),
+      && /A CHE ORA INCASSI DI PI/i.test(t) && t.includes('Gli anni a confronto')
+      && /PER TIPO DI TURNO/i.test(t) && /PER GIORNO DELLA SETTIMANA/i.test(t),
       t.slice(0, 200));
-    c('e non ci sono i comandi', !/Stampa \/ PDF|Apri il Rendimento|tocca per aprire|Tocca un anno/.test(t),
-      (t.match(/.{0,30}(Stampa \/ PDF|Apri il Rendimento|tocca per aprire|Tocca un anno).{0,20}/) || [])[0]);
+    c('e non ci sono i comandi', !/Stampa \/ PDF|tocca per aprire|Tocca un anno/.test(t),
+      (t.match(/.{0,30}(Stampa \/ PDF|tocca per aprire|Tocca un anno).{0,20}/) || [])[0]);
   }
   c('nessun errore JS', !p.errori.length, p.errori);
   console.log('      (i fogli sono in ' + FUORI + ')');

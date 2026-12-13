@@ -24,7 +24,7 @@ await p.evaluate(() => localStorage.clear());
 await p.goto(APP);
 await p.waitForFunction(() => typeof window.switchTab === 'function');
 
-const SCHEDE = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','rendimento','report','cloud'];
+const SCHEDE = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','report','cloud'];
 const VIETATE = /\bNaN\b|\bInfinity\b|\bundefined\b|\bnull\b|\[object Object\]|\bNegative\b/;
 
 async function scenario(nome, prepara) {
