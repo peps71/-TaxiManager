@@ -14,6 +14,11 @@
 //     una spia che LEGGE IL DOM nel momento esatto in cui print() viene
 //     chiamata: e' l'unico istante che conta, perche' e' quello che finisce
 //     sulla carta. E con la pagina ancora scoperta si fa anche il PDF vero.
+//     Due strade, tutte e due misurate: il timer dei 2 secondi (la spia
+//     zittisce «afterprint», e dopo due secondi si ricopre lo stesso) e
+//     «afterprint» mandato a mano con la stampa appena fatta, che ricopre
+//     subito; poi il timer arriva anche li' e non deve fare danni, perche'
+//     rimetti() si puo' chiamare due volte.
 // 14. Con l'occhio gia' aperto a mano (dal tasto vero) deve restare aperto:
 //     chi l'ha aperto non si aspetta di vederlo richiudersi da solo.
 // 15. SUL FOGLIO NON CI SONO I COMANDI. «Stampa / PDF», «Apri il
@@ -199,6 +204,37 @@ await caso('13. occhio chiuso: si stampa in chiaro e poi torna coperto', async (
   const disco = await p.evaluate(() => localStorage.getItem('taxi_incasso_visibile'));
   c('e la scelta sul disco non e\' stata toccata: alla riapertura resta coperto',
     disco === null, disco);
+
+  // E ADESSO LA STRADA NORMALE, quella del browser che a stampa finita manda
+  // «afterprint». Con la spia al posto di print() non arriva mai da solo:
+  // qui si manda a mano, subito dopo la stampa. Senza questo giro si
+  // proverebbe solo la strada del timer, e il caso dei due secondi e' quello
+  // di scorta. Si stampa una seconda volta apposta, cosi' il primo giro
+  // resta quello che misura il timer e il PDF.
+  const dueVolte = await p.evaluate(() => {
+    const vero = window.print;
+    let letto = null;
+    window.print = () => { letto = document.querySelector('#main-container .cifra').textContent.trim(); };
+    stampaRiepilogo();
+    window.dispatchEvent(new Event('afterprint'));
+    window.print = vero;
+    return (letto || '').replace(/[  ]/g, ' ');
+  });
+  c(`anche la seconda volta la cifra e' in chiaro nell'istante della stampa («${dueVolte}»)`,
+    senzaSpazi(dueVolte) === senzaSpazi(r0.totale) && !dueVolte.includes('∗'),
+    { letto: dueVolte, atteso: r0.totale });
+  await p.waitForTimeout(250);
+  const subito = await cifraGrande(p);
+  c(`con «afterprint» si ricopre subito, senza aspettare i due secondi («${subito}»)`,
+    subito === MASCHERA, subito);
+  // Il timer parte lo stesso e trova il lavoro gia' fatto: rimetti() si
+  // chiama due volte senza danni - niente errori, niente che si riapra.
+  await p.waitForTimeout(2400);
+  const ancora = await cifraGrande(p);
+  c(`e dopo il timer resta coperta: rimetti() due volte non fa danni («${ancora}»)`,
+    ancora === MASCHERA, ancora);
+  c('e la scelta sul disco non e\' stata toccata nemmeno adesso',
+    (await p.evaluate(() => localStorage.getItem('taxi_incasso_visibile'))) === null);
   c('nessun errore JS', !p.errori.length, p.errori);
   await ctx.close();
 });

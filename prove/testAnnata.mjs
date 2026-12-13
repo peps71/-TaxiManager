@@ -397,8 +397,10 @@ await caso('6. tutte le corse senza ora: niente barre, e si spiega perche\'', as
   c('nessuna corsa con l\'ora, e ce ne sono parecchie senza', r.conOra === 0 && r.senzaOra > 10, r);
   c('niente barre nel blocco delle fasce', r.barre === 0, r.barre);
   const t = await testo(p);
-  c('a video: «Le corse di quest\'anno non hanno l\'ora salvata»',
-    t.includes("Le corse di quest'anno non hanno l'ora salvata"), t.slice(t.indexOf('A CHE ORA'), t.indexOf('A CHE ORA') + 260));
+  // «di questo anno» e non «di quest'anno»: la frase si legge anche guardando
+  // il 2024 dal 2026, e li' «quest'anno» sarebbe falsa.
+  c('a video: «Le corse di questo anno non hanno l\'ora salvata»',
+    t.includes("Le corse di questo anno non hanno l'ora salvata"), t.slice(t.indexOf('A CHE ORA'), t.indexOf('A CHE ORA') + 260));
   c('la riga che dice da dove viene l\'ora c\'e\' lo stesso', t.includes(RIGA_ORA));
   c('nessun errore JS', !p.errori.length, p.errori);
   await ctx.close();
@@ -529,8 +531,10 @@ await caso('9. «Gli anni a confronto»', async () => {
   const { p: p3, ctx: c3 } = await apri({ w: 390, semina: '' });
   const r3 = await p3.evaluate(() => ({ anni: !!window.__blocchiNuovi().anni, conf: JSON.stringify(confrontoAnni().anni), bastano: confrontoAnni().bastano, max: confrontoAnni().max }));
   c('con l\'archivio vuoto la scheda degli anni non c\'e\'', r3.anni === false, r3);
+  // Il massimo e' quello degli incassi, l'unico con delle barre da misurare:
+  // quello del €/h non si calcola piu', perche' non lo leggeva nessuno.
   c('e confrontoAnni() non inventa ne\' righe ne\' massimi a zero',
-    r3.conf === '[]' && r3.bastano === false && r3.max.incassi === 1 && r3.max.perOra === 1, r3);
+    r3.conf === '[]' && r3.bastano === false && r3.max.incassi === 1, r3);
   await c3.close();
 });
 

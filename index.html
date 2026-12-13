@@ -1266,7 +1266,15 @@
                la cifra sta sempre scritta accanto, e la barretta nera del
                POS, che sta in fondo alla scheda, non c'entra: per questo il
                figlio diretto e non un discendente qualsiasi. */
-            .print-card > .bg-gray-900 {
+            .print-card > .bg-gray-900,
+            /* Il «Netto stimato» del foglio del Commercialista e' lo stesso
+               caso - bianco su nero, e sulla carta il numero spariva - ma sta
+               dentro una griglia di quattro riquadri, quindi non e' figlio
+               diretto della scheda e la regola qui sopra non lo prendeva.
+               Invece di allargarla a ogni fondo scuro della pagina (la
+               barretta nera del POS non deve stamparsi) si segna il riquadro:
+               chi vuole il fondo stampato lo chiede. */
+            .fondo-stampato {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
@@ -2709,7 +2717,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 189;
+        const VERSIONE_APP = 190;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -8410,29 +8418,30 @@
                 // 2024 al 2026, e mettere a confronto un 2025 che non esiste
                 // darebbe un «+100%» inventato. Il primo anno non ha niente
                 // dietro di se': null, e la freccia mostra «—».
+                // Una percentuale sola, quella degli incassi: e' la sola che
+                // l'elenco scriva. Qui ce n'erano altre quattro (uscite, corse,
+                // ore, €/h) che non leggeva nessuno; se serviranno si
+                // rimettono, con accanto il posto che le mostra. La riga per
+                // riga su tutte le voci esiste gia' in confrontoAnnoPrima().
                 const p = i > 0 ? base[i - 1] : null;
                 return Object.assign({}, x, {
                     annoPrima: p ? p.anno : null,
-                    incassiPerc: p ? var_(x.incassi, p.incassi) : null,
-                    uscitePerc: p ? var_(x.uscite, p.uscite) : null,
-                    corsePerc: p ? var_(x.nCorse, p.nCorse) : null,
-                    orePerc: p ? var_(x.ore, p.ore) : null,
-                    perOraPerc: p ? var_(x.mediaOra, p.mediaOra) : null
+                    incassiPerc: p ? var_(x.incassi, p.incassi) : null
                 });
             });
             // Il massimo per le barre con un reduce: Math.max(...array) su un
             // elenco vuoto - nessun anno in archivio - restituisce -Infinity, e
             // l'altezza delle barre diventerebbe «-0%». E non puo' essere zero
             // perche' le barre ci dividono: senza dati vale 1 e sono tutte a terra.
+            // Le barre sono quelle degli incassi: il massimo del €/h stava qui
+            // senza nessuna barra da misurare.
             const max = anni.reduce((m, x) => ({
-                incassi: Math.max(m.incassi, x.incassi),
-                perOra: Math.max(m.perOra, x.mediaOra)
-            }), { incassi: 0, perOra: 0 });
+                incassi: Math.max(m.incassi, x.incassi)
+            }), { incassi: 0 });
             return {
                 anni,
                 max: {
-                    incassi: max.incassi > 0 ? max.incassi : 1,
-                    perOra: max.perOra > 0 ? max.perOra : 1
+                    incassi: max.incassi > 0 ? max.incassi : 1
                 },
                 annoInCorso: oggiISO().slice(0, 4),
                 // Con un anno solo non c'e' nessun confronto da mostrare: chi
@@ -10489,11 +10498,22 @@
             // Un'altra domanda da «dove incasso di piu'»: una fascia con poche
             // corse ma lunghe ha il €/corsa piu' alto senza essere il forte
             // dell'anno - e' la stazione la mattina presto contro il viavai del
-            // tardo pomeriggio. Quando invece e' la stessa fascia lo si dice
-            // li', se no sembrerebbero due cifre in disaccordo.
-            const ricca = !f.piuRicca ? '' : ((f.migliore && f.piuRicca.id === f.migliore.id)
-                ? `È anche la fascia con le corse più grosse: ${formatCurrency(f.piuRicca.mediaCorsa)} a corsa.`
-                : `La fascia con le corse più grosse è ${nome(f.piuRicca)} (${orario(f.piuRicca)}): ${formatCurrency(f.piuRicca.mediaCorsa)} a corsa.`);
+            // tardo pomeriggio. Quando invece e' la stessa fascia del forte lo
+            // si dice, se no sembrerebbero due cifre in disaccordo; ma la
+            // fascia si nomina in tutti e due i casi, perche' fra questa riga e
+            // il forte c'e' la frase della piu' fiacca, e un «e' anche quella»
+            // si leggerebbe riferito a lei.
+            let ricca = '';
+            if (f.piuRicca) {
+                const chi = `${nome(f.piuRicca)} (${orario(f.piuRicca)})`;
+                const quanto = `${formatCurrency(f.piuRicca.mediaCorsa)} a corsa`;
+                ricca = (f.migliore && f.piuRicca.id === f.migliore.id)
+                    ? `${chi} è anche la fascia con le corse più grosse: ${quanto}.`
+                    : `La fascia con le corse più grosse è ${chi}: ${quanto}.`;
+                // «la sera» diventa «La sera»: l'articolo arriva minuscolo da
+                // nome(), che lo scrive per le frasi dove sta in mezzo.
+                ricca = ricca.charAt(0).toUpperCase() + ricca.slice(1);
+            }
 
             const barre = f.fasce.map(x => `
                 <div>
@@ -14294,7 +14314,7 @@
                                         INPS ${formatCurrency(rep.fiscale.contributiInps)}<br>IRPEF ${formatCurrency(rep.fiscale.irpef)} · add. ${formatCurrency(rep.fiscale.addizionali)}
                                     </p>
                                 </div>
-                                <div class="p-4 bg-gray-900 text-white rounded-xl">
+                                <div class="p-4 bg-gray-900 text-white rounded-xl fondo-stampato">
                                     <p class="text-[11px] text-yellow-400 font-bold uppercase tracking-wider">Netto stimato</p>
                                     <p class="cifra text-[1.6rem] text-white mt-1 leading-none">${cifraEuro(rep.nettoStimato)}</p>
                                     <p class="text-xs text-gray-300 mt-1.5 font-medium">Al netto di tutte le spese e delle tasse stimate</p>

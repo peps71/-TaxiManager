@@ -63,6 +63,14 @@ const r = await p.evaluate(() => {
   mis('getReportStats', () => getReportStats('ALL'));
   mis('statsVeicolo', () => statsVeicolo(window.veicoli[0]));
   mis('serieAnnuale', () => serieAnnuale('2026'));
+  // I tre conti del riepilogo di fine anno: serieAnni fa un giro
+  // sull'archivio intero (non su un anno), statsFasceOrarie uno sui movimenti
+  // dell'anno, e sintesiAnno li chiama tutti e due piu' aggrega,
+  // serieAnnuale e statsRendimento. Senza misurarli, la schermata
+  // dashboard/anno dice «lenta» e non si sa per colpa di chi.
+  mis('serieAnni', () => serieAnni());
+  mis('statsFasceOrarie', () => statsFasceOrarie('2026'));
+  mis('sintesiAnno', () => sintesiAnno());
   mis('indicePagamenti', () => indicePagamenti());
   return { out, solo, mov: rec.length, voci: voci.length,
            heap: performance.memory ? (performance.memory.usedJSHeapSize/1048576).toFixed(1) : '?' };
