@@ -7559,7 +7559,6 @@
             { id: 'categorie',  label: 'Spese',                desc: 'Costo giornaliero, budget e uscite'       , icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>' },
             { id: 'scadenze',   label: 'Scadenze',              desc: 'Bollo, revisione, INPS: cosa scade e quando',   icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/><path d="M12 14v3"/><circle cx="12" cy="19.5" r="0.5" fill="currentColor"/></svg>' },
             { id: 'auto',       label: 'Parco auto',               desc: 'Vetture, chilometri e valore residuo'     ,      icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm15 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"/><path d="M3 17v-4.2a2 2 0 0 1 .4-1.2L5.7 8.4A2 2 0 0 1 7.3 7.6h9.4a2 2 0 0 1 1.6.8l2.3 3.2a2 2 0 0 1 .4 1.2V17"/><path d="M4 12h16"/></svg>' },
-            { id: 'rendimento', label: 'Rendimento',            desc: 'Euro all\'ora, al chilometro, per corsa',       icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>' },
             { id: 'report',     label: 'Commercialista',        desc: 'Riepilogo da stampare e stima delle tasse',       icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>' },
             { id: 'versamenti', label: 'Versamenti',            desc: 'Contanti portati in banca, e quanti ne restano', icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>' },
             { id: 'note',       label: 'Note',                 desc: 'Quello che è successo, con la data'    , icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>' },
@@ -7659,13 +7658,31 @@
         const GIORNI_SETT = ['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
         const GIORNI_SETT_BREVI = ['dom','lun','mar','mer','gio','ven','sab'];
 
+        // UNA DATA STORTA SI SCRIVE COM'E'
+        // In archivio puo' finirci una data rovinata («2026-xx», da un backup
+        // rattoppato a mano o da un import): split()/Number() ne cavano NaN,
+        // getDay() restituisce NaN e GIORNI_SETT[NaN] e' undefined. Nel
+        // navigatore del giorno si leggeva «Undefined undefined 2026», e
+        // adesso che Andamento e' anche il foglio che si stampa una scritta
+        // cosi' finirebbe sulla carta. Qui la data buona si riconosce una
+        // volta sola; chi compone un testo con una data storta la scrive come
+        // sta in archivio, senza inventarne una finta al suo posto.
+        // Una data fuori calendario ma scritta bene ('2026-02-30') resta
+        // com'e' sempre stata: new Date() la fa scorrere al 2 marzo.
+        function dataScomposta(iso) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return null;
+            const [a, m, g] = String(iso).split('-').map(Number);
+            const d = new Date(a, m - 1, g);
+            return isNaN(d.getTime()) ? null : { a, m, g, d };
+        }
+
         // Le date sono salvate come 'AAAA-MM-GG': confronto le stringhe per evitare
         // gli scherzi dei fusi orari di new Date().
         function dataEstesa(iso) {
             if (!iso) return '';
-            const [a, m, g] = iso.split('-').map(Number);
-            const d = new Date(a, m - 1, g);
-            return `${GIORNI_SETT[d.getDay()]} ${g} ${nomeMese(m).toLowerCase()} ${a}`;
+            const v = dataScomposta(iso);
+            if (!v) return String(iso);
+            return `${GIORNI_SETT[v.d.getDay()]} ${v.g} ${nomeMese(v.m).toLowerCase()} ${v.a}`;
         }
 
         // La data spezzata in due righe: «mercoledi' 16» sopra, «settembre 2026»
@@ -7673,15 +7690,21 @@
         // non ci stava: veniva fuori «Mercoledi' 16 Sett...».
         function dataDueRighe(iso) {
             if (!iso) return { su: '', giu: '' };
-            const [a, m, g] = iso.split('-').map(Number);
-            const d = new Date(a, m - 1, g);
-            return { su: `${GIORNI_SETT[d.getDay()]} ${g}`, giu: `${nomeMese(m).toLowerCase()} ${a}` };
+            const v = dataScomposta(iso);
+            // Una data storta non si spezza in «giorno» e «mese»: non si sa
+            // dove tagliarla, quindi sta tutta sulla riga di sopra.
+            if (!v) return { su: String(iso), giu: '' };
+            return { su: `${GIORNI_SETT[v.d.getDay()]} ${v.g}`, giu: `${nomeMese(v.m).toLowerCase()} ${v.a}` };
         }
 
         function giornoBreve(iso) {
             if (!iso) return '';
-            const [a, m, g] = iso.split('-').map(Number);
-            return GIORNI_SETT_BREVI[new Date(a, m - 1, g).getDay()];
+            const v = dataScomposta(iso);
+            // Di una data storta non esiste l'abbreviazione di tre lettere:
+            // meglio niente che «undefined», tanto la data per esteso e'
+            // sempre scritta accanto.
+            if (!v) return '';
+            return GIORNI_SETT_BREVI[v.d.getDay()];
         }
 
         // Numero di settimana ISO 8601 (la settimana contiene il primo giovedi' dell'anno):
@@ -7960,12 +7983,6 @@
             return window.dashMese;
         }
 
-        // Dal Rendimento al riepilogo di quella giornata, in Dashboard
-        function vaiAlGiorno(iso) {
-            setDashGiorno(iso);
-            switchTab('dashboard');
-        }
-
         function setDashGiorno(v) {
             if (!v) return;
             window.dashGiorno = v;
@@ -7994,8 +8011,9 @@
         // cambiare solo la data lasciava la schermata sull'anno - si anneriva
         // una barra del grafico e nient'altro - e il giorno scelto saltava
         // fuori dopo, toccando «Giorno», senza che si capisse da dove venisse.
-        // Qui si cambia il periodo E la data, come fa vaiAlGiorno() quando
-        // porta dal Rendimento al riepilogo di una giornata.
+        // Qui si cambia il periodo E la data, cosi' chi tocca un riquadro si
+        // ritrova davanti il riepilogo di quella giornata, non l'anno con una
+        // barra annerita.
         // Il periodo si ricorda prima, cosi' il disegno e' uno solo: lo fa
         // setDashGiorno()/setDashMese() in fondo.
         function apriGiornoDelRiepilogo(iso) {
@@ -10437,12 +10455,14 @@
                     <p class="text-sm font-bold text-gray-400">${testo}</p>
                 </div>`;
 
-            // La riga che risparmia il giro nel Rendimento: il giorno della
-            // settimana e il turno che rendono di piu'. Scelti come li sceglie
-            // la scheda Rendimento, con le stesse due righe di codice: se no
-            // le due schermate potrebbero indicare due vincitori diversi.
-            const gMigliore = rend.perSettimana.slice().sort((x, y) => y.perGg - x.perGg)[0];
-            const tMigliore = rend.listaTurni.filter(x => x.ore > 0)[0];
+            // In una riga: il giorno della settimana e il turno che rendono di
+            // piu'. Chi ha vinto lo decide statsRendimento(), una volta sola,
+            // cosi' questa riga e le due tabelle piu' sotto - che dicono la
+            // stessa cosa per esteso - non possono indicare due vincitori
+            // diversi. Le soglie invece restano qui: i campi dicono chi ha
+            // vinto, non se valga la pena annunciarlo.
+            const gMigliore = rend.migliorGiorno;
+            const tMigliore = rend.migliorTurno;
             const frasi = [];
             if (gMigliore && gMigliore.perGg > 0) {
                 // «La domenica»: l'unico giorno femminile della settimana.
@@ -10486,10 +10506,10 @@
                     ${rend.giornateLavorate > 0 ? `<p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
                         ? 'Per adesso c\'è una sola giornata con almeno una corsa.'
                         : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.</p>` : ''}
-                    <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
-                        ${frasi.length ? `<p class="text-xs font-bold text-gray-500">${frasi.join(' ')}</p>` : ''}
-                        <button onclick="switchTab('rendimento')" class="no-print shrink-0 bg-gray-900 hover:bg-gray-800 text-yellow-400 text-xs font-black px-4 py-2.5 rounded-xl">Apri il Rendimento</button>
-                    </div>
+                    <!-- Qui c'era il tasto «Apri il Rendimento»: quella scheda
+                         non esiste piu' e i suoi due conti stanno in questa
+                         stessa schermata, poche righe piu' in basso. -->
+                    ${frasi.length ? `<p class="text-xs font-bold text-gray-500 mt-3">${frasi.join(' ')}</p>` : ''}
                 </div>`;
         }
 
@@ -10575,6 +10595,137 @@
                         ${f.senzaOra > 0 ? `<p class="text-[11px] font-medium text-gray-400 mb-3">${f.senzaOra} cors${f.senzaOra === 1 ? 'a' : 'e'} senza ora non ${f.senzaOra === 1 ? 'è contata' : 'sono contate'} qui.</p>` : ''}
                         <div class="space-y-3">${barre}</div>
                     `}
+                </div>`;
+        }
+
+        // ============================================================
+        //  CHE TURNO E CHE GIORNO RENDONO DI PIU'
+        //  Erano la scheda «Rendimento», una voce a se' nel cassetto di
+        //  Gestione. Rispondono pero' alla stessa domanda delle fasce orarie
+        //  qui sopra, e per leggerle tutte e tre bisognava cambiare
+        //  schermata: adesso stanno di fila - fascia oraria, giorno della
+        //  settimana, tipo di turno - e la scheda non c'e' piu'.
+        //  Dentro un pieghevole, perche' il riepilogo dell'anno era gia' alto
+        //  quasi quattro schermate di telefono e con la tabella dei turni di
+        //  un'annata piena ne fa sei. Ma APERTO di norma: un details chiuso
+        //  non stampa quello che ha dentro, e il foglio di fine anno dev'essere
+        //  completo. Chi non lo vuole lo chiude una volta e la scelta resta
+        //  (taxi_apri_resa), come per i corrispettivi giorno per giorno.
+        // ============================================================
+        function bloccoResaAnno(rend) {
+            return `
+                <details class="print-break" ${apertoPieghevole('resa', true) ? 'open' : ''} ontoggle="ricordaPieghevole('resa', this.open)">
+                    <summary class="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none">
+                        <div>
+                            <p class="etichetta block">Che turno e che giorno rendono di più</p>
+                            <p class="text-[11px] font-medium text-gray-400 mt-0.5">La resa per tipo di turno e per giorno della settimana.</p>
+                        </div>
+                        <span class="text-xs font-black text-gray-400 no-print">apri / chiudi</span>
+                    </summary>
+                    ${rend.giorniLavorati === 0 ? `
+                        <!-- Lo stato vuoto della scheda che non c'e' piu',
+                             parola per parola: senza turni non c'e' niente da
+                             contare, e uno stato vuoto deve dire da dove si
+                             comincia. Il tasto non si stampa: su un foglio un
+                             comando non ci va. -->
+                        <div class="text-center py-6">
+                            <p class="text-gray-400 font-bold">Nessuna giornata lavorata nel ${annoAttivo()}.</p>
+                            <p class="text-sm text-gray-500 mt-1">I conti partono dal primo turno registrato.</p>
+                            <button onclick="apriCalendario()" class="no-print mt-4 bg-gray-900 hover:bg-gray-800 text-yellow-400 text-sm font-black px-5 py-3 rounded-xl">Apri il Calendario</button>
+                        </div>
+                    ` : `
+                        <div class="space-y-5 mt-3">
+                            ${bloccoTurniAnno(rend)}
+                            ${bloccoSettimanaAnno(rend)}
+                        </div>
+                    `}
+                </details>`;
+        }
+
+        // PER TIPO DI TURNO
+        // La tabella com'era, cifra per cifra, ma rivestita: li' era una scheda
+        // bianca di primo livello, qui sta gia' dentro la scheda bianca del
+        // riepilogo, e una scheda dentro una scheda non si capisce dove
+        // comincia. Titolo in etichetta come le sorelle del riepilogo.
+        // L'overflow-x-auto resta: sette colonne a 320 punti non ci stanno e si
+        // scorre di lato, come nei corrispettivi.
+        function bloccoTurniAnno(rend) {
+            // Mai zero al denominatore: le barre ci dividono.
+            const maxOra = Math.max(1, ...rend.listaTurni.map(t => t.perOra));
+
+            return `
+                <div class="print-break">
+                    <p class="etichetta block">Per tipo di turno</p>
+                    <p class="text-[11px] font-medium text-gray-400 mt-0.5">Ordinati per incasso orario. Le ore sono quelle del turno, non quelle effettivamente in strada.</p>
+                    <div class="overflow-x-auto mt-2">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-gray-100 text-gray-600 text-xs uppercase tracking-wider">
+                                <tr>
+                                    <th class="p-3 font-bold">Turno</th>
+                                    <th class="p-3 font-bold text-right">Giorni</th>
+                                    <th class="p-3 font-bold text-right">Corse/gg</th>
+                                    <th class="p-3 font-bold text-right">€ a corsa</th>
+                                    <th class="p-3 font-bold text-right">€ a giornata</th>
+                                    <th class="p-3 font-bold text-right">€ all'ora</th>
+                                    <th class="p-3 font-bold w-1/4"></th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                ${rend.listaTurni.map(t => `
+                                    <tr class="hover:bg-yellow-50">
+                                        <td class="p-3 font-bold text-gray-800">${esc(t.nome)}</td>
+                                        <td class="p-3 text-right text-gray-600">${t.gg}</td>
+                                        <td class="p-3 text-right text-gray-600">${t.corseGg.toFixed(1)}</td>
+                                        <td class="p-3 text-right text-gray-600">${formatCurrency(t.perCorsa)}</td>
+                                        <td class="p-3 text-right font-bold text-gray-900">${formatCurrency(t.perGg)}</td>
+                                        <td class="p-3 text-right font-black text-gray-900">${t.ore ? formatCurrency(t.perOra) : '—'}</td>
+                                        <td class="p-3">
+                                            <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                                                <div class="h-full bg-yellow-400 rounded-full" style="width:${t.ore ? (t.perOra / maxOra) * 100 : 0}%"></div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- L'avvertimento sta con la tabella, non in fondo alla
+                         schermata: e' della stessa famiglia di «l'ora e' quella
+                         in cui hai registrato la corsa», cioe' dice come si
+                         leggono queste cifre qui, non le altre. -->
+                    <p class="text-[11px] font-medium text-gray-400 mt-2 leading-relaxed">
+                        Le medie hanno peso diverso: un turno fatto 20 volte dice meno di uno fatto 77 volte.
+                        Guarda sempre la colonna Giorni prima di trarre conclusioni.
+                    </p>
+                </div>`;
+        }
+
+        // PER GIORNO DELLA SETTIMANA
+        // Le sette barre come stavano nel Rendimento. La barra nera e' il
+        // giorno migliore, lo stesso che la riga dei record annuncia a parole.
+        function bloccoSettimanaAnno(rend) {
+            const maxDow = Math.max(1, ...rend.perSettimana.map(t => t.perGg));
+            // In guardia: con tutte le entrate a 0,00 € - un'annata che
+            // esiste davvero - migliorGiorno puo' non esserci, e leggergli
+            // .nome farebbe cadere la schermata intera.
+            const migliore = rend.migliorGiorno;
+
+            return `
+                <div class="print-break">
+                    <p class="etichetta block">Per giorno della settimana</p>
+                    <p class="text-[11px] font-medium text-gray-400 mt-0.5">Media degli incassi sulle sole giornate lavorate.</p>
+                    <div class="space-y-3 mt-3">
+                        ${rend.perSettimana.map(g => `
+                            <div class="flex items-center gap-3">
+                                <span class="w-24 text-xs font-black uppercase tracking-wider text-gray-500 capitalize">${g.nome}</span>
+                                <div class="flex-1 h-6 bg-gray-100 rounded-lg overflow-hidden">
+                                    <div class="h-full ${migliore && g.nome === migliore.nome ? 'bg-gray-900' : 'bg-yellow-400'} rounded-lg" style="width:${(g.perGg / maxDow) * 100}%"></div>
+                                </div>
+                                <span class="w-28 text-right text-sm font-black text-gray-900">${formatCurrency(g.perGg)}</span>
+                                <span class="w-20 text-right text-xs font-bold text-gray-400">${g.gg} gg · ${g.corseGg.toFixed(1)} corse</span>
+                            </div>
+                        `).join('')}
+                    </div>
                 </div>`;
         }
 
@@ -10798,6 +10949,12 @@
                         ${bloccoRecordAnno(s)}
 
                         ${bloccoFasceAnno(s.fasce)}
+
+                        <!-- Subito dopo le fasce orarie: «quando rendo di piu'»
+                             si legge tutto di fila - fascia oraria, giorno
+                             della settimana, tipo di turno - prima di passare
+                             a come hanno pagato e a dove sono andati i soldi. -->
+                        ${bloccoResaAnno(s.rend)}
 
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
                             <div class="space-y-3">
@@ -12705,7 +12862,6 @@
             categorie:  'bg-amber-100 text-amber-700',
             scadenze:   'bg-red-100 text-red-700',
             auto:       'bg-indigo-100 text-indigo-700',
-            rendimento: 'bg-green-100 text-green-700',
             report:     'bg-stone-100 text-stone-600',
             versamenti: 'bg-green-100 text-green-700',
             note:       'bg-purple-100 text-purple-700',
@@ -12721,7 +12877,7 @@
                     <header class="flex items-center justify-between gap-x-3 mb-2">
                         <div class="min-w-0 flex-1">
                             <h2 class="titolo-schermata font-black text-gray-900 tracking-tight">Gestione</h2>
-                            <p class="text-gray-500 text-[13px] font-medium mt-0.5 leading-relaxed">Spese, scadenze, auto, rendimento, commercialista e backup.</p>
+                            <p class="text-gray-500 text-[13px] font-medium mt-0.5 leading-relaxed">Spese, scadenze, auto, commercialista e backup.</p>
                         </div>
                         ${pillolaAnno('altro')}
                     </header>
@@ -13157,140 +13313,6 @@
                             </table>
                         </div>
                     </div>
-                </div>
-            `;
-        }
-
-        function renderSchedaRendimento() {
-            const rd = statsRendimento();
-            const maxOra = Math.max(1, ...rd.listaTurni.map(t => t.perOra));
-            const maxDow = Math.max(1, ...rd.perSettimana.map(t => t.perGg));
-            const migliorTurno = rd.listaTurni.filter(t => t.ore > 0)[0];
-            const migliorGiorno = rd.perSettimana.slice().sort((a, b) => b.perGg - a.perGg)[0];
-
-            return `
-                <div class="fade-in space-y-6 max-w-7xl mx-auto">
-                    ${intestazioneGestione('rendimento')}
-
-                    <header class="mb-2 flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                        <h2 class="titolo-schermata font-black text-gray-900 tracking-tight">Rendimento</h2>
-                        <p class="text-gray-500 text-[13px] font-medium mt-0.5">Resa per turno e per giorno della settimana nel ${annoAttivo()}.</p>
-                        </div>
-                        ${pillolaAnno('rend')}
-                    </header>
-
-                    ${rd.giorniLavorati === 0 ? `
-                        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 text-center">
-                            <p class="text-gray-400 font-bold">Nessuna giornata lavorata nel ${annoAttivo()}.</p>
-                            <!-- Uno stato vuoto deve dire da dove si comincia:
-                                 senza turni qui non c'e' niente da contare. -->
-                            <p class="text-sm text-gray-500 mt-1">I conti partono dal primo turno registrato.</p>
-                            <button onclick="apriCalendario()" class="mt-4 bg-gray-900 hover:bg-gray-800 text-yellow-400 text-sm font-black px-5 py-3 rounded-xl">Apri il Calendario</button>
-                        </div>
-                    ` : `
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        ${migliorTurno ? `
-                            <div class="bg-gray-900 text-white p-5 rounded-2xl shadow-md border-l-4 border-yellow-400">
-                                <p class="text-xs text-yellow-400 font-black uppercase tracking-wider mb-1">Turno più redditizio</p>
-                                <p class="text-xl font-black leading-tight">${esc(migliorTurno.nome)}</p>
-                                <p class="text-sm font-bold text-gray-300">${formatCurrency(migliorTurno.perOra)}/ora · ${formatCurrency(migliorTurno.perGg)} a giornata · ${migliorTurno.gg} giorni</p>
-                            </div>
-                        ` : ''}
-                        <div class="bg-white p-5 rounded-2xl shadow-sm border-l-4 border-yellow-400">
-                            <p class="text-xs text-gray-400 font-black uppercase tracking-wider mb-1">Giorno migliore</p>
-                            <p class="text-xl font-black text-gray-900 capitalize leading-tight">${migliorGiorno.nome}</p>
-                            <p class="text-sm font-bold text-gray-500">${formatCurrency(migliorGiorno.perGg)} a giornata · ${migliorGiorno.gg} giorni lavorati</p>
-                        </div>
-                    </div>
-
-                    ${rd.giornoRecord ? `
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <button onclick="vaiAlGiorno('${escJs(rd.giornoRecord.data)}')" class="text-left riquadro-tinto tinta-verde rounded-2xl p-5">
-                                <p class="text-xs text-green-700 font-black uppercase tracking-wider mb-1">Giornata record dell'anno</p>
-                                <p class="text-2xl font-black text-gray-900 leading-tight">${formatCurrency(rd.giornoRecord.tot)}</p>
-                                <p class="text-sm font-bold text-gray-700 capitalize">${dataEstesa(rd.giornoRecord.data)}</p>
-                                <p class="text-xs font-bold text-gray-500">${rd.giornoRecord.nCorse} corse${rd.giornoRecord.turno ? ' · ' + esc(rd.giornoRecord.turno) : ''}${rd.giornoRecord.ore ? ' · ' + formatCurrency(rd.giornoRecord.tot / rd.giornoRecord.ore) + '/ora' : ''}</p>
-                            </button>
-                            ${rd.giornoPeggiore ? `
-                                <button onclick="vaiAlGiorno('${escJs(rd.giornoPeggiore.data)}')" class="text-left riquadro-tinto tinta-rossa rounded-2xl p-5">
-                                    <p class="text-xs text-red-700 font-black uppercase tracking-wider mb-1">Giornata peggiore</p>
-                                    <p class="text-2xl font-black text-gray-900 leading-tight">${formatCurrency(rd.giornoPeggiore.tot)}</p>
-                                    <p class="text-sm font-bold text-gray-700 capitalize">${dataEstesa(rd.giornoPeggiore.data)}</p>
-                                    <p class="text-xs font-bold text-gray-500">${rd.giornoPeggiore.nCorse} corse${rd.giornoPeggiore.turno ? ' · ' + esc(rd.giornoPeggiore.turno) : ''}${rd.giornoPeggiore.ore ? ' · ' + formatCurrency(rd.giornoPeggiore.tot / rd.giornoPeggiore.ore) + '/ora' : ''}</p>
-                                </button>
-                            ` : `
-                                <div class="bg-gray-50 border border-gray-200 rounded-2xl p-5 flex items-center">
-                                    <p class="text-sm font-bold text-gray-400">Serve più di una giornata lavorata per il confronto.</p>
-                                </div>
-                            `}
-                        </div>
-                        <p class="text-xs font-bold text-gray-400 -mt-2 no-print">Confronto sugli incassi lordi delle ${rd.giornateLavorate} giornate con almeno una corsa. Tocca una scheda per aprire quel giorno.</p>
-                    ` : ''}
-
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break">
-                        <div class="px-5 py-4 border-b border-gray-100">
-                            <h3 class="text-lg font-black text-gray-900">Per tipo di turno</h3>
-                            <p class="text-xs text-gray-500">Ordinati per incasso orario. Le ore sono quelle del turno, non quelle effettivamente in strada.</p>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-left text-sm">
-                                <thead class="bg-gray-100 text-gray-600 text-xs uppercase tracking-wider">
-                                    <tr>
-                                        <th class="p-3 font-bold">Turno</th>
-                                        <th class="p-3 font-bold text-right">Giorni</th>
-                                        <th class="p-3 font-bold text-right">Corse/gg</th>
-                                        <th class="p-3 font-bold text-right">€ a corsa</th>
-                                        <th class="p-3 font-bold text-right">€ a giornata</th>
-                                        <th class="p-3 font-bold text-right">€ all'ora</th>
-                                        <th class="p-3 font-bold w-1/4"></th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-gray-100">
-                                    ${rd.listaTurni.map(t => `
-                                        <tr class="hover:bg-yellow-50">
-                                            <td class="p-3 font-bold text-gray-800">${esc(t.nome)}</td>
-                                            <td class="p-3 text-right text-gray-600">${t.gg}</td>
-                                            <td class="p-3 text-right text-gray-600">${t.corseGg.toFixed(1)}</td>
-                                            <td class="p-3 text-right text-gray-600">${formatCurrency(t.perCorsa)}</td>
-                                            <td class="p-3 text-right font-bold text-gray-900">${formatCurrency(t.perGg)}</td>
-                                            <td class="p-3 text-right font-black text-gray-900">${t.ore ? formatCurrency(t.perOra) : '—'}</td>
-                                            <td class="p-3">
-                                                <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                                    <div class="h-full bg-yellow-400 rounded-full" style="width:${t.ore ? (t.perOra / maxOra) * 100 : 0}%"></div>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    `).join('')}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break">
-                        <div class="px-5 py-4 border-b border-gray-100">
-                            <h3 class="text-lg font-black text-gray-900">Per giorno della settimana</h3>
-                            <p class="text-xs text-gray-500">Media degli incassi sulle sole giornate lavorate.</p>
-                        </div>
-                        <div class="p-5 space-y-3">
-                            ${rd.perSettimana.map(g => `
-                                <div class="flex items-center gap-3">
-                                    <span class="w-24 text-xs font-black uppercase tracking-wider text-gray-500 capitalize">${g.nome}</span>
-                                    <div class="flex-1 h-6 bg-gray-100 rounded-lg overflow-hidden">
-                                        <div class="h-full ${g.nome === migliorGiorno.nome ? 'bg-gray-900' : 'bg-yellow-400'} rounded-lg" style="width:${(g.perGg / maxDow) * 100}%"></div>
-                                    </div>
-                                    <span class="w-28 text-right text-sm font-black text-gray-900">${formatCurrency(g.perGg)}</span>
-                                    <span class="w-20 text-right text-xs font-bold text-gray-400">${g.gg} gg · ${g.corseGg.toFixed(1)} corse</span>
-                                </div>
-                            `).join('')}
-                        </div>
-                    </div>
-
-                    <p class="text-xs text-gray-400 leading-relaxed">
-                        Le medie hanno peso diverso: un turno fatto 20 volte dice meno di uno fatto 77 volte.
-                        Guarda sempre la colonna Giorni prima di trarre conclusioni.
-                    </p>
-                    `}
                 </div>
             `;
         }
@@ -14762,7 +14784,6 @@
             dashboard: renderSchedaAndamento,
             giornata: renderSchedaOggi,
             uscite: renderSchedaUscite,
-            rendimento: renderSchedaRendimento,
             categorie: renderSchedaSpeseETasse,
             auto: renderSchedaAuto,
             scadenze: renderSchedaScadenze,
@@ -15019,8 +15040,9 @@
             switchTab('giornata');
         }
 
-        // Dallo stato vuoto di Rendimento: il calendario sul mese che stava
-        // gia' guardando, che e' dove si registra il primo turno.
+        // Dallo stato vuoto della resa dell'anno, in Andamento: il calendario
+        // sul mese che stava gia' guardando, che e' dove si registra il primo
+        // turno.
         function apriCalendario() {
             ricordaVista('calendario');
             window.giornoCalendarioAperto = null;
