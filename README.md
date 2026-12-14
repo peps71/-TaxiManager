@@ -175,7 +175,8 @@ vuoto «Nessuna giornata lavorata» con il suo tasto per il Calendario — che a
 Chi aveva quella scheda aperta non trova una pagina rotta: l'app controlla già che la scheda
 salvata esista e porta su «Andamento». E ci porta **sull'anno**, non sul periodo salvato,
 perché è lì che è finita la sua roba: una cortesia che vive solo in memoria e non tocca la
-scelta salvata.
+scelta salvata. Vale a ogni avvio finché non si apre un'altra scheda — nessuno riscrive la
+scheda salvata, e scriverla solo per smettere di essere gentili non valeva una riga su disco.
 
 Il turno e il giorno migliori erano scelti **due volte, con le stesse due righe**, in due
 viste diverse. Dopo l'accorpamento sarebbero finiti a mezzo schermo di distanza nella stessa
@@ -222,13 +223,18 @@ contenuto e il foglio di fine anno dev'essere intero; chi lo chiude se lo ritrov
    nella vecchia scheda — ma lì era roba da guardare dal Mac, qui è la pagina di tutti i
    giorni. Adesso fino a 1279 punti nome e barra stanno sopra e le cifre sotto; da 1280 in su
    è identica a prima. La pista passa da 0 a 138 punti a 320 e a 208 a 390.
-3. **La barra del giorno migliore spariva al buio**: era `bg-gray-900`, che in modo scuro
+3. **«sett. NaN» nel Registro Uscite.** Stessa famiglia del punto 1, trovata dalla revisione:
+   `numeroSettimana()` non aveva la guardia che tutte le altre avevano ricevuto, e con una data
+   rovinata la colonna Data scriveva «2026-xx · sett. NaN». Adesso i pezzi della riga si mettono
+   insieme solo se esistono: resta la data e basta, senza il « · » appeso al nulla. `testLimiti`
+   guardava già i NaN a video ma non seminava mai una data storta: adesso lo fa.
+4. **La barra del giorno migliore spariva al buio**: era `bg-gray-900`, che in modo scuro
    diventa il colore del pannello. Adesso le sette barre sono gialle e il primato si dice a
    parole, come già facevano le fasce orarie.
 
 ### Le prove
 
-Prova nuova `prove/testResaAnno.mjs` (41 misure), più diciotto file ripuliti, `testRendimento`
+Prova nuova `prove/testResaAnno.mjs` (87 controlli), più diciotto file ripuliti, `testRendimento`
 e il caso 7 di `testAnnata` ripuntati sulla schermata nuova, `testStampa` corretta.
 
 **Il punto delicato di tutto il cambio**: `switchTab('rendimento')` adesso **non dà errore** —
