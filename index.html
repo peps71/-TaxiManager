@@ -2746,7 +2746,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 193;
+        const VERSIONE_APP = 194;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -9810,6 +9810,19 @@
             return stati.length > 0 && stati.every(x => x === true);
         }
 
+        // Il mese «AAAA-MM» e' chiuso? Un mese che deve ancora finire no; uno
+        // passato si', quando e' finita anche la sua ultima giornata - la
+        // stessa regola delle giornate, cosi' la notte del 31 che finisce
+        // alle 6 del 1° tiene aperto il mese fino a quell'ora.
+        function meseFinito(ym, oggi, ora) {
+            const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+            if (!m) return true;
+            if (ym >= oggi.slice(0, 7)) return false;
+            const ultimo = `${ym}-${String(new Date(Number(m[1]), Number(m[2]), 0).getDate()).padStart(2, '0')}`;
+            const turni = (window.shifts || []).filter(t => t && t.data === ultimo && !isRiposo(t));
+            return giornataFinita(ultimo, turni, oggi, ora);
+        }
+
         function statsRendimento() {
             return memo('rendimento:' + annoAttivo(), () => statsRendimentoCalcola());
         }
@@ -10118,14 +10131,25 @@
             // lavorato (nCorse > 0), quello con l'incasso piu' alto e quello
             // col piu' basso. Un mese a zero non e' un mese andato male.
             const mesiLavorati = serie.filter(x => x.nCorse > 0);
-            const meseMigliore = mesiLavorati.length
-                ? mesiLavorati.reduce((a, b) => (b.incassi > a.incassi ? b : a))
+            // SOLO I MESI FINITI
+            // Su richiesta del titolare, lo stesso criterio delle giornate: il
+            // mese in corso non gareggia. A meta' dicembre, con quindici
+            // giorni di incassi, risultava «il mese peggiore dell'anno» - e
+            // finiva sul foglio stampato. Entra a mese chiuso, cioe' quando e'
+            // finita la sua ultima giornata (la notte del 31 entra alle 6 del
+            // 1°). La media del mese qui sotto resta com'era: e' un'altra cosa.
+            const oraMesi = new Date();
+            const oggiMesi = oggiISO();
+            const mesiFiniti = mesiLavorati.filter(x => meseFinito(x.ym, oggiMesi, oraMesi));
+            const mesiAperti = mesiLavorati.length - mesiFiniti.length;
+            const meseMigliore = mesiFiniti.length
+                ? mesiFiniti.reduce((a, b) => (b.incassi > a.incassi ? b : a))
                 : null;
             // Con un mese solo lavorato - gennaio di un anno appena cominciato -
             // migliore e peggiore sarebbero lo stesso mese: li' il confronto non
             // si mostra, come fa statsRendimento() con la giornata peggiore.
-            const mesePeggiore = mesiLavorati.length > 1
-                ? mesiLavorati.reduce((a, b) => (b.incassi < a.incassi ? b : a))
+            const mesePeggiore = mesiFiniti.length > 1
+                ? mesiFiniti.reduce((a, b) => (b.incassi < a.incassi ? b : a))
                 : null;
 
             // Giorni lavorati, riposi e media del giorno vengono da
@@ -10164,7 +10188,7 @@
 
             return {
                 anno: String(anno), d, serie,
-                meseMigliore, mesePeggiore,
+                meseMigliore, mesePeggiore, mesiAperti,
                 rend: statsRendimento(),
                 fasce: statsFasceOrarie(String(anno)),
                 giorniLavorati, riposi, mediaGiorno, mediaMese,
@@ -10561,7 +10585,7 @@
         // girava fra tre schermate.
         function bloccoRecordAnno(s) {
             const rend = s.rend;
-            if (!rend.giornoRecord && !s.meseMigliore) return '';   // anno senza incassi
+            if (!rend.giornoRecord && !s.meseMigliore && !rend.giornateAperte && !s.mesiAperti) return '';   // anno senza incassi
 
             // dataEstesa() scrive anche l'anno («sabato 14 marzo 2026»), ma
             // qui l'anno e' quello della scheda e ripeterlo in ogni riquadro
@@ -10634,9 +10658,9 @@
                     <p class="text-[11px] font-medium text-gray-400 no-print mt-0.5">tocca per aprire quella giornata o quel mese</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                         ${rend.giornoRecord ? riquadroGiornata(rend.giornoRecord, true) : manca(rend.giornateAperte ? 'Le giornate non ancora finite entrano nel confronto a turno chiuso.' : 'Nessuna giornata con incassi in questo anno.')}
-                        ${s.meseMigliore ? riquadroMese(s.meseMigliore, true) : manca('Nessun mese con incassi in questo anno.')}
+                        ${s.meseMigliore ? riquadroMese(s.meseMigliore, true) : manca(s.mesiAperti ? 'I mesi non ancora finiti entrano nel confronto a mese chiuso.' : 'Nessun mese con incassi in questo anno.')}
                         ${rend.giornoPeggiore ? riquadroGiornata(rend.giornoPeggiore, false) : manca('Serve più di una giornata lavorata per il confronto.')}
-                        ${s.mesePeggiore ? riquadroMese(s.mesePeggiore, false) : manca('Serve più di un mese lavorato per il confronto.')}
+                        ${s.mesePeggiore ? riquadroMese(s.mesePeggiore, false) : manca(s.mesiAperti ? 'Serve più di un mese chiuso per il confronto.' : 'Serve più di un mese lavorato per il confronto.')}
                     </div>
                     ${grossa ? `
                         <p class="text-sm font-bold text-gray-500 mt-3">La corsa più grossa: <span class="font-black text-gray-900">${formatCurrency(grossa.importo)}</span>${quandoGrossa}.</p>
@@ -10648,7 +10672,7 @@
                          nessun confronto da spiegare. -->
                     ${rend.giornateLavorate > 0 ? `<p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
                         ? 'Per adesso c\'è una sola giornata con almeno una corsa.'
-                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.${rend.giornateAperte ? '<span class="no-print"> Le giornate non ancora finite entrano a turno chiuso.</span>' : ''}</p>` : ''}
+                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.${rend.giornateAperte ? '<span class="no-print"> Le giornate non ancora finite entrano a turno chiuso.</span>' : ''}${s.mesiAperti ? '<span class="no-print"> I mesi non ancora finiti entrano a mese chiuso.</span>' : ''}</p>` : ''}
                     <!-- Qui c'era il tasto «Apri il Rendimento»: quella scheda
                          non esiste piu' e i suoi due conti stanno in questa
                          stessa schermata, poche righe piu' in basso. -->

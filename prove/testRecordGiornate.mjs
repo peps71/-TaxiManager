@@ -1,4 +1,6 @@
 // GIORNATA MIGLIORE E PEGGIORE, E GLI ANNI A CONFRONTO (versione 193)
+// Dalla versione 194 anche il MESE migliore e peggiore: il mese in corso
+// non gareggia, entra a mese chiuso (casi in fondo).
 // Due difetti trovati dalla revisione della v192, e una richiesta del
 // titolare:
 //
@@ -245,6 +247,67 @@ await caso('gli anni a confronto si fermano all\'anno in corso', async () => {
       await ctx.close();
     }
   }
+});
+
+// ==================================================================
+// 194: IL MESE IN CORSO NON GAREGGIA
+const mesi = (p) => p.evaluate(() => {
+  const s = sintesiAnno();
+  return { migliore: s.meseMigliore && s.meseMigliore.ym, peggiore: s.mesePeggiore && s.mesePeggiore.ym, aperti: s.mesiAperti, media: s.mediaMese };
+});
+function treMesi() {
+  const rec = [], tur = [];
+  corsa(rec, '2026-10-10', 500); turno(tur, '2026-10-10', 'Le otto', '08:00', '20:00', 12);
+  corsa(rec, '2026-11-10', 300); turno(tur, '2026-11-10', 'Le otto', '08:00', '20:00', 12);
+  // Dicembre a meta': poco, e sembrerebbe il peggiore
+  corsa(rec, '2026-12-10', 50); turno(tur, '2026-12-10', 'Le otto', '08:00', '20:00', 12);
+  return { rec, tur };
+}
+await caso('194: dicembre a meta\' non e\' il mese peggiore', async () => {
+  const { p, ctx } = await apri({ ora: alle(OGGI, '10:00'), dati: treMesi() });
+  const m = await mesi(p);
+  c('migliore ottobre, peggiore novembre', m.migliore === '2026-10' && m.peggiore === '2026-11', m);
+  c('un mese aperto', m.aperti === 1, m);
+  c('la media del mese resta su tutti e tre (850 / 3)', Math.abs(m.media - 850 / 3) < 1e-9, m);
+  await apriAnno(p);
+  const t = await testo(p);
+  c('a video la nota sui mesi', /I mesi non ancora finiti entrano a mese chiuso\./.test(t), t.match(/Confronto sugli[\s\S]{0,200}/));
+  const soloVideo = await p.evaluate(() => [...document.querySelectorAll('.no-print')].some(e => /mesi non ancora finiti/.test(e.textContent)));
+  c('e non va in stampa', soloVideo);
+  c('nessun errore', p.errori.length === 0, p.errori);
+  await ctx.close();
+});
+await caso('194: a gennaio dicembre e\' chiuso ed entra', async () => {
+  const { p, ctx } = await apri({ ora: alle('2027-01-02', '10:00'), dati: treMesi() });
+  await p.evaluate(() => cambiaAnno('2026')); await p.waitForTimeout(100);
+  const m = await mesi(p);
+  c('il 2/1 dicembre e\' il peggiore, nessuno aperto', m.peggiore === '2026-12' && m.aperti === 0, m);
+  await ctx.close();
+});
+await caso('194: la notte del 30 novembre tiene aperto novembre fino alle 6', async () => {
+  const rec = [], tur = [];
+  corsa(rec, '2026-10-10', 500); turno(tur, '2026-10-10', 'Le otto', '08:00', '20:00', 12);
+  corsa(rec, '2026-11-30', 20); turno(tur, '2026-11-30', 'La notte', '22:00', '06:00', 8);
+  const { p: p1, ctx: c1 } = await apri({ ora: alle('2026-12-01', '03:00'), dati: { rec, tur } });
+  const m1 = await mesi(p1);
+  c('alle 3 del 1/12 novembre e\' ancora aperto', m1.aperti === 1 && m1.migliore === '2026-10' && !m1.peggiore, m1);
+  await c1.close();
+  const { p: p2, ctx: c2 } = await apri({ ora: alle('2026-12-01', '07:00'), dati: { rec, tur } });
+  const m2 = await mesi(p2);
+  c('alle 7 novembre entra ed e\' il peggiore', m2.aperti === 0 && m2.peggiore === '2026-11', m2);
+  await c2.close();
+});
+await caso('194: solo il mese in corso', async () => {
+  const rec = [], tur = [];
+  corsa(rec, '2026-12-03', 90); turno(tur, '2026-12-03', 'Le otto', '08:00', '20:00', 12);
+  corsa(rec, '2026-12-05', 40); turno(tur, '2026-12-05', 'Le otto', '08:00', '20:00', 12);
+  const { p, ctx } = await apri({ ora: alle(OGGI, '10:00'), dati: { rec, tur } });
+  await apriAnno(p);
+  const t = await testo(p);
+  c('il riquadro del mese spiega perche\'', /I mesi non ancora finiti entrano nel confronto a mese chiuso\./.test(t), t.match(/I RECORD[\s\S]{0,400}/i));
+  c('le giornate (finite) ci sono lo stesso', /GIORNATA MIGLIORE/i.test(t));
+  c('nessun errore', p.errori.length === 0, p.errori);
+  await ctx.close();
 });
 
 await b.close();
