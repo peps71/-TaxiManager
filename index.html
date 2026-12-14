@@ -2746,7 +2746,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 192;
+        const VERSIONE_APP = 193;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -8486,7 +8486,14 @@
         }
 
         function confrontoAnniCalcola() {
-            const base = serieAnni();
+            // Solo gli anni fino a quello in corso. serieAnni() lascia passare
+            // l'anno prossimo (a dicembre una spesa o un turno gia' segnati a
+            // gennaio non sono un errore, e chi apre il 2027 deve trovarli),
+            // ma in questo elenco quella riga diventava «2027 · 0,00 € ·
+            // ▼ -100,0% sul 2026», in rosso e senza «in corso»: un crollo
+            // inventato, stampato pure sul foglio di fine anno.
+            const annoDiOggi = oggiISO().slice(0, 4);
+            const base = serieAnni().filter(x => x.anno <= annoDiOggi);
             const var_ = (adesso, prima) => (prima > 0) ? ((adesso - prima) / prima) * 100 : null;
             const anni = base.map((x, i) => {
                 // La variazione guarda l'anno PRECEDENTE DELL'ELENCO, non
@@ -9773,6 +9780,36 @@
         //  Incrocia gli incassi giornalieri con il turno svolto e con il
         //  giorno della settimana: sono dati gia' presenti, mai messi a confronto.
         // ============================================================
+        // Il turno e' finito? true, false, o null se non si puo' dire (un
+        // turno senza orari). Finito vuol dire: e' cominciato e non e' piu'
+        // in corso - e «in corso» lo decide oreFinora(), la stessa regola
+        // del €/h dal vivo, comprese le ore scritte a mano che lo chiudono
+        // prima dell'orario e la notte che finisce il giorno dopo.
+        function turnoFinito(t, ora) {
+            if (!t || !t.data || !t.inizio || !t.fine) return null;
+            const inizio = new Date(`${t.data}T${t.inizio}`);
+            if (isNaN(inizio.getTime())) return null;
+            if (ora < inizio) return false;
+            return oreFinora(t, ora) === null;
+        }
+
+        // La giornata d e' chiusa, e puo' gareggiare per migliore e peggiore?
+        // - un giorno passato si', a meno che un suo turno sia ancora in
+        //   corso (la notte cominciata ieri sera, alle 2 di stanotte);
+        // - oggi solo quando c'e' un turno registrato e sono finiti tutti:
+        //   senza turno non si sa quando smetti, e si aspetta domani;
+        // - una data rovinata in archivio («2026-xx») resta in gara come
+        //   prima: non e' un giorno in corso, e toglierla cambierebbe i
+        //   record di chi ce l'ha.
+        function giornataFinita(d, turni, oggi, ora) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return true;
+            if (d > oggi) return false;
+            const stati = (turni || []).map(t => turnoFinito(t, ora));
+            if (stati.some(x => x === false)) return false;
+            if (d < oggi) return true;
+            return stati.length > 0 && stati.every(x => x === true);
+        }
+
         function statsRendimento() {
             return memo('rendimento:' + annoAttivo(), () => statsRendimentoCalcola());
         }
@@ -9882,26 +9919,49 @@
 
             // Giornata record e giornata piu' fiacca dell'anno. Conto solo i giorni
             // con almeno un incasso: i riposi non sono giornate andate male.
+            // TUTTI I TURNI DEL GIORNO, NON L'ULTIMO
+            // Qui si teneva un turno per data, e con due turni nello stesso
+            // giorno vinceva l'ultimo: «Le otto» da 6 ore e «La notte» da 4
+            // con 100 € davano «La notte · 25,00 €/ora», quando le ore erano
+            // 10 e il €/h 10,00. Adesso le ore sono la somma, e i nomi tutti.
             const turniPerData = {};
-            turniAnno().filter(t => !isRiposo(t)).forEach(t => { turniPerData[t.data] = t; });
+            lavorati.forEach(t => { (turniPerData[t.data] = turniPerData[t.data] || []).push(t); });
+            // SOLO LE GIORNATE FINITE
+            // Su richiesta del titolare: la giornata migliore e la peggiore
+            // si scelgono fra quelle col turno chiuso. Alle 10 del mattino la
+            // giornata di oggi, con due corse, risultava «la peggiore
+            // dell'anno» - e finiva pure sul foglio stampato.
+            const ora = new Date();
+            const oggi = oggiISO();
             const giornate = Object.keys(perData)
                 .filter(d => perData[d].tot > 0)
                 .map(d => {
-                    const t = turniPerData[d];
+                    const ts = turniPerData[d] || [];
+                    const nomi = [];
+                    ts.forEach(t => {
+                        const n = t.turno || 'Personalizzato';
+                        if (!nomi.includes(n)) nomi.push(n);
+                    });
                     return {
                         data: d,
                         tot: perData[d].tot,
                         nCorse: perData[d].n,
-                        turno: t ? (t.turno || 'Personalizzato') : null,
-                        ore: t ? importoDi(t.ore) : 0
+                        turno: nomi.length ? nomi.join(' + ') : null,
+                        ore: ts.reduce((s, t) => s + Math.max(0, importoDi(t.ore)), 0)
                     };
-                })
+                });
+            // Quante sono, e quante restano fuori perche' ancora aperte: la
+            // nota sotto i riquadri lo dice, se no «delle 230 giornate»
+            // non tornerebbe con l'elenco dei giorni. Il «finita» non si
+            // scrive dentro la giornata: i campi restano quelli di sempre.
+            const finite = giornate.filter(g => giornataFinita(g.data, turniPerData[g.data], oggi, ora))
                 .sort((a, b) => b.tot - a.tot);
+            const aperte = giornate.length - finite.length;
 
-            const giornoRecord = giornate[0] || null;
+            const giornoRecord = finite[0] || null;
             // Se c'e' una sola giornata lavorata, record e peggiore coinciderebbero:
             // in quel caso non ha senso mostrare il confronto.
-            const giornoPeggiore = giornate.length > 1 ? giornate[giornate.length - 1] : null;
+            const giornoPeggiore = finite.length > 1 ? finite[finite.length - 1] : null;
 
             // Il turno e il giorno della settimana che rendono di piu'. Erano
             // scelti due volte, con le stesse identiche righe, nella sintesi
@@ -9922,7 +9982,8 @@
 
             return {
                 listaTurni, perSettimana, giornoRecord, giornoPeggiore,
-                giornateLavorate: giornate.length,
+                giornateLavorate: finite.length,
+                giornateAperte: aperte,
                 giorniLavorati: Object.keys(perData).length,
                 migliorTurno, migliorGiorno
             };
@@ -10572,7 +10633,7 @@
                     <p class="etichetta block">I record dell'anno</p>
                     <p class="text-[11px] font-medium text-gray-400 no-print mt-0.5">tocca per aprire quella giornata o quel mese</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-                        ${rend.giornoRecord ? riquadroGiornata(rend.giornoRecord, true) : manca('Nessuna giornata con incassi in questo anno.')}
+                        ${rend.giornoRecord ? riquadroGiornata(rend.giornoRecord, true) : manca(rend.giornateAperte ? 'La giornata di oggi entra nel confronto a turno finito.' : 'Nessuna giornata con incassi in questo anno.')}
                         ${s.meseMigliore ? riquadroMese(s.meseMigliore, true) : manca('Nessun mese con incassi in questo anno.')}
                         ${rend.giornoPeggiore ? riquadroGiornata(rend.giornoPeggiore, false) : manca('Serve più di una giornata lavorata per il confronto.')}
                         ${s.mesePeggiore ? riquadroMese(s.mesePeggiore, false) : manca('Serve più di un mese lavorato per il confronto.')}
@@ -10587,7 +10648,7 @@
                          nessun confronto da spiegare. -->
                     ${rend.giornateLavorate > 0 ? `<p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
                         ? 'Per adesso c\'è una sola giornata con almeno una corsa.'
-                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.</p>` : ''}
+                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.${rend.giornateAperte ? ' La giornata di oggi entra a turno finito.' : ''}</p>` : ''}
                     <!-- Qui c'era il tasto «Apri il Rendimento»: quella scheda
                          non esiste piu' e i suoi due conti stanno in questa
                          stessa schermata, poche righe piu' in basso. -->

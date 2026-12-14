@@ -11,7 +11,7 @@ un errore qui è un errore nella dichiarazione dei redditi.
 | Cosa | Dove / come |
 | --- | --- |
 | Framework | **Nessuno.** JavaScript puro, niente build, niente `package.json`, niente bundler |
-| L'app | `index.html` — un file solo (~15.500 righe, ~1 MB): 5 blocchi `<script>` classici + 1 `<script type="module">` per Firebase |
+| L'app | `index.html` — un file solo (~20.000 righe, ~1,3 MB): 5 blocchi `<script>` classici + 1 `<script type="module">` per Firebase |
 | Stile | Tailwind **già compilato e incorporato** in `index.html`. `tailwind.config.js` e `tailwind.in.css` servono solo a rifarlo (vedi README, «Rifare il foglio di stile») |
 | Database locale | `localStorage` (fonte primaria, l'app funziona tutta offline) + **IndexedDB** per le foto delle note |
 | Database Cloud | **Firebase 11.6.1** dal CDN `gstatic.com`: Auth con Google + Firestore. Progetto `taximanager-5ac5b`. Percorso `artifacts/taximanager-2026/users/{uid}/…` (`appId` fisso nel codice) |
