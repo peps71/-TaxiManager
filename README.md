@@ -148,6 +148,22 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Anche il mese migliore e peggiore solo a mese chiuso (versione 194)
+
+Su richiesta del titolare, la stessa regola della v193 per le giornate vale anche per i
+mesi: in «Andamento → anno» e nel foglio di fine anno il **mese in corso non gareggia** per il
+migliore e il peggiore. A metà dicembre, con quindici giorni di incassi, risultava «il mese
+peggiore dell'anno». Adesso entra a mese chiuso, cioè quando è finita la sua ultima
+giornata: la notte del 30 novembre tiene aperto novembre fino alle 6 del 1° dicembre.
+
+- Sotto i riquadri, solo a video, «I mesi non ancora finiti entrano a mese chiuso»; se non
+  c'è ancora nessun mese chiuso lo dice il riquadro.
+- La **media del mese** resta calcolata su tutti i mesi lavorati, come prima: è un'altra
+  cosa dalla gara. Incassi, spese e tasse non cambiano.
+
+`prove/testRecordGiornate.mjs` ha 12 controlli in più: dicembre a metà, dicembre visto il
+2 gennaio, la notte di fine mese alle 3 e alle 7, un anno con il solo mese in corso.
+
 ## Giornata migliore e peggiore solo a turno finito, e niente anno prossimo nel confronto (versione 193)
 
 Dalla verifica della v192 e da una richiesta del titolare. Riguarda «Andamento → anno» e il
