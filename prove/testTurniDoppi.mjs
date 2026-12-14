@@ -350,6 +350,18 @@ async function casoGiorno(titolo, tur, rec, attese, extra) {
   ]);
 }
 {
+  // Il caso che capita DAVVERO: le ore del secondo turno lasciate vuote, cioe'
+  // zero, accanto a un turno con le ore scritte. Non e' «parti uguali»: le ore
+  // su cui pesare ci sono, e un turno a zero ore pesa zero. E' l'unica scelta
+  // di significato della correzione che nessun'altra misura fissava.
+  const tur = [], rec = [];
+  turno(tur, OGGI, 'Le otto', 8); turno(tur, OGGI, 'La notte', 0); corse(rec, OGGI, 25, 4);
+  await casoGiorno('6bis. 8 ore e ZERO ore, 100 €: prende tutto chi le ore ce le ha', tur, rec, [
+    { nome: 'Le otto', gg: 1, tot: 100, ore: 8, perGg: 100, perOra: 12.5, corseGg: 4 },
+    { nome: 'La notte', gg: 1, tot: 0, ore: 0, perGg: 0, perOra: 0, corseGg: 0 }
+  ]);
+}
+{
   const tur = [], rec = [];
   turno(tur, OGGI, 'Le otto', 'abc');
   tur.push({ id: 'tsenzaore', data: OGGI, turno: 'La notte', inizio: '08:00', fine: '20:00', lavorato: true });

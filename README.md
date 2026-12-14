@@ -167,8 +167,9 @@ gonfio non ci può stare.
 L'incasso e le corse della giornata si dividono fra i turni di quel giorno **in proporzione
 alle ore dichiarate**: 6 ore e 4 ore su 100 € fanno 60 € e 40 €. Un turno di dodici ore e un
 rinforzo di tre non hanno portato la stessa cifra, e dividere a metà sarebbe inventare una
-precisione al contrario. Senza ore — mancanti, storte o a zero — si divide in parti uguali; le
-ore negative pesano zero.
+precisione al contrario. Se per quella **giornata** non ci sono ore su cui pesare — mancanti,
+storte o tutte a zero — si divide in parti uguali; ma un turno a zero ore accanto a uno con le
+ore scritte pesa zero, e l'altro prende tutto. Le ore negative pesano zero.
 
 I **giorni** non si toccano: due turni in una giornata restano due righe da una giornata
 ciascuna, perché è quello che è successo. E le corse diventano frazionarie (4,8 e 3,2): i
@@ -187,12 +188,12 @@ E la somma dei turni adesso fa **esattamente** l'incasso dell'anno.
 
 ### La prova
 
-`prove/testTurniDoppi.mjs`, 174 controlli. Le cifre dell'annata normale sono scritte a mano nel
+`prove/testTurniDoppi.mjs`, 189 controlli. Le cifre dell'annata normale sono scritte a mano nel
 file **e** ricalcolate per una strada indipendente dentro la prova, senza passare dal codice
 dell'app: due testimoni invece di uno.
 
 **Sa fallire**: rimettendo il difetto a mano su una copia fuori dal repository, **51 controlli
-su 174 si accendono** — la somma (1.559 € contro 1.096 €), tutti i casi a più turni, e la
+su 189 si accendono** — la somma (1.559 € contro 1.096 €), tutti i casi a più turni, e la
 misura fatta leggendo le celle della tabella a video. Restano verdi, come devono, il caso
 normale e i giorni senza incassi.
 
