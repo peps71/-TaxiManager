@@ -148,6 +148,107 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Una scheda in meno: il Rendimento dentro l'anno (versione 191)
+
+Richiesta del titolare: «vorrei vedere solo in una unica scheda le informazioni; la mia
+paura è che se vedo in più posti le stesse informazioni possono non parlarsi tra di loro e
+fare confusione. Quindi semplifichiamo.»
+
+La paura, per fortuna, era infondata: le informazioni ripetute nell'app non sono copie, sono
+la **stessa funzione** chiamata da più schermate — gli incassi per metodo li disegna un pezzo
+solo di codice usato in quattro posti, i totali li calcola `aggrega`, chiamata da tredici.
+Non possono divergere. La confusione però era vera: bisognava ricordarsi dove guardare.
+
+### Cosa si è accorpato
+
+«Rendimento» sparisce dal menu. I suoi due conti — **per tipo di turno** e **per giorno della
+settimana** — vivono adesso in fondo a «Andamento → anno», sotto le fasce orarie: così
+«quando rendo di più» si legge tutto di fila, fascia oraria → giorno della settimana → tipo
+di turno.
+
+Non si sono spostati i quattro riquadri che dicevano cose che il riepilogo dice già (turno
+migliore, giorno migliore, giornata record e peggiore): erano esattamente l'informazione
+doppia di cui si lamentava il titolare. Si è spostato invece, parola per parola, lo stato
+vuoto «Nessuna giornata lavorata» con il suo tasto per il Calendario — che adesso porta
+`no-print`, perché finisce in una pagina che si stampa e sulla carta un comando non ci va.
+
+Chi aveva quella scheda aperta non trova una pagina rotta: l'app controlla già che la scheda
+salvata esista e porta su «Andamento». E ci porta **sull'anno**, non sul periodo salvato,
+perché è lì che è finita la sua roba: una cortesia che vive solo in memoria e non tocca la
+scelta salvata.
+
+Il turno e il giorno migliori erano scelti **due volte, con le stesse due righe**, in due
+viste diverse. Dopo l'accorpamento sarebbero finiti a mezzo schermo di distanza nella stessa
+schermata: adesso li sceglie `statsRendimento()` una volta sola. I campi dicono *chi* ha
+vinto; la soglia («vale la pena dirlo?») resta nella vista, se no un'annata con tutte le
+entrate a 0,00 € farebbe cadere il blocco.
+
+### «Spese» non si è toccata, e il perché conta
+
+Il titolare aveva chiesto di alleggerire anche quella scheda. L'esame blocco per blocco ha
+detto il contrario: lì la duplicazione **non c'è**. Le tre schede Carburante / Manutenzione /
+Altre non sono una seconda ripartizione delle spese, dicono **quanto di ogni mucchio lascia
+traccia** — e quel dato non esiste in nessun'altra schermata: il Commercialista dà il
+deducibile solo sul totale. Il totale «Uscite dell'anno» è l'ancora della schermata, già
+tolto una volta in passato e rimesso apposta.
+
+Togliere lì avrebbe voluto dire perdere una lettura, non una ripetizione. Quindi non si è
+toccato niente, nemmeno il sottotitolo.
+
+### Il pieghevole
+
+La pagina dell'anno era alta 3.183 px — 3,8 schermate di telefono — e con i due blocchi
+arriva a oltre 5.000. Due conti messi dove non arriva nessuno sono peggio di due conti in una
+scheda a parte, quindi stanno in un `<details>` con lo stesso meccanismo già usato dai
+corrispettivi e dal budget. **Aperto di norma**, perché un pieghevole chiuso non stampa il suo
+contenuto e il foglio di fine anno dev'essere intero; chi lo chiude se lo ritrova chiuso.
+
+### Tre difetti preesistenti corretti per strada
+
+1. **«Undefined undefined 2026».** Con una data rovinata in archivio (arrivano da import e
+   backup scritti a mano) il navigatore del giorno in «Andamento» scriveva così. Corretto alla
+   radice: una data non valida si scrive com'è.
+   **E qui è successa la cosa che vale la pena raccontare.** La prima correzione restituiva la
+   data tale e quale — sembra innocuo, ma `dataEstesa` e `dataDueRighe` finiscono in quattro o
+   cinque pezzi di pagina **senza `esc()`**, e fino a quel momento una data rotta veniva
+   distrutta dalla matematica sbagliata prima di arrivarci. Restituendola intera, una data
+   costruita apposta e arrivata dal Cloud sarebbe rientrata nella pagina **come HTML**. Ha
+   suonato `prove/testIniezioneDate.mjs`, che esiste apposta per questo, nel momento esatto in
+   cui la riga è entrata nell'albero. Adesso passa da `esc()`: si legge identica, ma è testo e
+   resta testo.
+2. **Le barre dei giorni della settimana erano larghe zero sul telefono.** La riga era un flex
+   con tre larghezze fisse e la barra l'unica cosa che poteva stringersi: a 320, 375 e 390
+   punti la pista misurava **0 px**, cioè sette righe di numeri senza barre. Era così anche
+   nella vecchia scheda — ma lì era roba da guardare dal Mac, qui è la pagina di tutti i
+   giorni. Adesso fino a 1279 punti nome e barra stanno sopra e le cifre sotto; da 1280 in su
+   è identica a prima. La pista passa da 0 a 138 punti a 320 e a 208 a 390.
+3. **La barra del giorno migliore spariva al buio**: era `bg-gray-900`, che in modo scuro
+   diventa il colore del pannello. Adesso le sette barre sono gialle e il primato si dice a
+   parole, come già facevano le fasce orarie.
+
+### Le prove
+
+Prova nuova `prove/testResaAnno.mjs` (41 misure), più diciotto file ripuliti, `testRendimento`
+e il caso 7 di `testAnnata` ripuntati sulla schermata nuova, `testStampa` corretta.
+
+**Il punto delicato di tutto il cambio**: `switchTab('rendimento')` adesso **non dà errore** —
+l'app ricade su «Andamento». Vuol dire che una prova che apre la scheda sparita continua a
+passare, misurando la schermata sbagliata. Ce n'era una che lo faceva davvero
+(`coerenzaVideo` controllava la media oraria «in Rendimento» e l'avrebbe trovata in Andamento,
+verde e inutile). Per questo gli elenchi sono stati ripuliti uno per uno invece di inseguire
+il verde.
+
+Caduta anche una deroga: `testIniezioneDate` teneva «gli errori noti nella scheda Rendimento»
+fuori dal conto. Sparita la scheda, sparisce la deroga, e quella prova torna a contare tutto.
+
+`sh prove/tutte.sh`: 81 sezioni, uscita 0, nessun «***».
+
+### Da guardare sull'iPhone
+
+Playwright è Chromium: restano da vedere sul telefono il pieghevole (`<details>`, stesso
+meccanismo già in uso in due punti), lo scorrimento laterale della tabella dei turni a 320
+punti, e il foglio stampato con la sezione in più.
+
 ## Com'è andato l'anno, e il foglio da portarsi via (versione 190)
 
 Richiesta del titolare: «un riepilogo del giorno migliore, dell'orario migliore e peggiore,
