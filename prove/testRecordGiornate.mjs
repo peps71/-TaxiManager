@@ -119,7 +119,7 @@ await caso('oggi col turno in corso non entra; a turno finito si', async () => {
     c('tre giornate in gara, una aperta', r.n === 3 && r.aperte === 1, r);
     await apriAnno(p);
     const t = await testo(p);
-    c('la nota lo dice', /delle 3 giornate[\s\S]{0,120}La giornata di oggi entra a turno finito\./.test(t), t.match(/Confronto sugli[\s\S]{0,160}/));
+    c('la nota lo dice', /delle 3 giornate[\s\S]{0,120}Le giornate non ancora finite entrano a turno chiuso\./.test(t), t.match(/Confronto sugli[\s\S]{0,160}/));
     c('nessun errore', p.errori.length === 0, p.errori);
     await ctx.close();
   }
@@ -130,7 +130,7 @@ await caso('oggi col turno in corso non entra; a turno finito si', async () => {
     c('quattro giornate, nessuna aperta', r.n === 4 && r.aperte === 0, r);
     await apriAnno(p);
     const t = await testo(p);
-    c('niente nota della giornata aperta', !/entra a turno finito/.test(t));
+    c('niente nota della giornata aperta', !/entrano a turno chiuso/.test(t));
     await ctx.close();
   }
 });
@@ -184,9 +184,23 @@ await caso('solo la giornata di oggi, ancora aperta', async () => {
   c('nessuna migliore e nessuna peggiore', !r.migliore && !r.peggiore && r.aperte === 1, r);
   await apriAnno(p);
   const t = await testo(p);
-  c('il riquadro spiega perche\'', /La giornata di oggi entra nel confronto a turno finito\./.test(t), t.match(/I record[\s\S]{0,300}/));
+  c('il riquadro spiega perche\'', /Le giornate non ancora finite entrano nel confronto a turno chiuso\./.test(t), t.match(/I record[\s\S]{0,300}/));
   c('niente «Nessuna giornata con incassi»', !/Nessuna giornata con incassi/.test(t));
   c('nessun errore', p.errori.length === 0, p.errori);
+  await ctx.close();
+});
+
+await caso('un incasso con la data di dopodomani resta fuori, e la nota non parla di oggi', async () => {
+  const d = base();
+  corsa(d.rec, '2026-12-16', 2);   // battuto con la data sbagliata
+  const { p, ctx } = await apri({ ora: alle(OGGI, '10:00'), dati: d });
+  const r = await record(p);
+  c('il 16/12 non e\' la peggiore', r.peggiore && r.peggiore.data === '2026-12-12' && r.aperte === 1, r);
+  await apriAnno(p);
+  const t = await testo(p);
+  c('nessuna frase su «oggi»', !/giornata di oggi/i.test(t));
+  const aStampa = await p.evaluate(() => [...document.querySelectorAll('.no-print')].some(e => /non ancora finite/.test(e.textContent)));
+  c('la nota non va sul foglio stampato', aStampa);
   await ctx.close();
 });
 

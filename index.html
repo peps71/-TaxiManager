@@ -10633,7 +10633,7 @@
                     <p class="etichetta block">I record dell'anno</p>
                     <p class="text-[11px] font-medium text-gray-400 no-print mt-0.5">tocca per aprire quella giornata o quel mese</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-                        ${rend.giornoRecord ? riquadroGiornata(rend.giornoRecord, true) : manca(rend.giornateAperte ? 'La giornata di oggi entra nel confronto a turno finito.' : 'Nessuna giornata con incassi in questo anno.')}
+                        ${rend.giornoRecord ? riquadroGiornata(rend.giornoRecord, true) : manca(rend.giornateAperte ? 'Le giornate non ancora finite entrano nel confronto a turno chiuso.' : 'Nessuna giornata con incassi in questo anno.')}
                         ${s.meseMigliore ? riquadroMese(s.meseMigliore, true) : manca('Nessun mese con incassi in questo anno.')}
                         ${rend.giornoPeggiore ? riquadroGiornata(rend.giornoPeggiore, false) : manca('Serve più di una giornata lavorata per il confronto.')}
                         ${s.mesePeggiore ? riquadroMese(s.mesePeggiore, false) : manca('Serve più di un mese lavorato per il confronto.')}
@@ -10648,7 +10648,7 @@
                          nessun confronto da spiegare. -->
                     ${rend.giornateLavorate > 0 ? `<p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
                         ? 'Per adesso c\'è una sola giornata con almeno una corsa.'
-                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.${rend.giornateAperte ? ' La giornata di oggi entra a turno finito.' : ''}</p>` : ''}
+                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.${rend.giornateAperte ? '<span class="no-print"> Le giornate non ancora finite entrano a turno chiuso.</span>' : ''}</p>` : ''}
                     <!-- Qui c'era il tasto «Apri il Rendimento»: quella scheda
                          non esiste piu' e i suoi due conti stanno in questa
                          stessa schermata, poche righe piu' in basso. -->
