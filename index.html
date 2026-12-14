@@ -2746,7 +2746,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 191;
+        const VERSIONE_APP = 192;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -9792,14 +9792,48 @@
 
             const perTurno = {};
             const giorniConTurno = {};
-            turniAnno().filter(t => !isRiposo(t)).forEach(t => {
+            const lavorati = turniAnno().filter(t => !isRiposo(t));
+
+            // QUANDO IN UN GIORNO CI SONO DUE TURNI
+            // L'incasso e' registrato alla data, non al turno: se quel giorno
+            // sono stati lavorati «Le otto» la mattina e «La notte» la sera,
+            // quei soldi li hanno portati in due. Sommarli interi a tutti e due
+            // gonfiava la colonna «€ a giornata» e faceva valere la somma dei
+            // turni il doppio della giornata.
+            // La divisione e' in proporzione alle ore dichiarate, non a meta':
+            // un turno di dodici ore e un rinforzo di tre non hanno portato la
+            // stessa cifra, e dividere in parti uguali sarebbe inventare una
+            // precisione al contrario. Se per quel giorno le ore mancano o sono
+            // tutte a zero non c'e' niente su cui pesare: li' - e solo li' - si
+            // divide in parti uguali.
+            // `gg` resta fuori da questo conto: ogni turno registrato e' una
+            // giornata di quel turno, due turni in un giorno fanno due giornate.
+            // E' quello che e' successo davvero.
+            const pesiGiorno = {};
+            lavorati.forEach(t => {
+                if (!pesiGiorno[t.data]) pesiGiorno[t.data] = { turni: 0, ore: 0 };
+                pesiGiorno[t.data].turni++;
+                // Ore storte, mancanti o negative (un backup scritto a mano, un
+                // ritorno dal Cloud andato male) non possono pesare: valgono
+                // zero, mai una quota negativa e mai una divisione per zero.
+                pesiGiorno[t.data].ore += Math.max(0, importoDi(t.ore));
+            });
+
+            lavorati.forEach(t => {
                 giorniConTurno[t.data] = true;
                 const g = perData[t.data] || { tot: 0, n: 0 };
+                const p = pesiGiorno[t.data];
+                // Un turno solo nella giornata - il caso normale, quasi tutto
+                // l'archivio - si prende tutto: nessuna moltiplicazione, la
+                // cifra resta identica all'ultimo centesimo.
+                const quota = p.turni < 2
+                    ? 1
+                    : (p.ore > 0 ? Math.max(0, importoDi(t.ore)) / p.ore : 1 / p.turni);
                 const k = t.turno || 'Personalizzato';
                 if (!perTurno[k]) perTurno[k] = { nome: k, gg: 0, tot: 0, n: 0, ore: 0 };
                 perTurno[k].gg++;
-                perTurno[k].tot += g.tot;
-                perTurno[k].n += g.n;
+                perTurno[k].tot += g.tot * quota;
+                perTurno[k].n += g.n * quota;
                 perTurno[k].ore += importoDi(t.ore);
             });
 
