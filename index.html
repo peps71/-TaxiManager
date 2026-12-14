@@ -829,6 +829,35 @@
         }
         @media (min-width: 390px) { .nome-voce { font-size: 0.875rem; } }
 
+        /* LE BARRE DEI GIORNI DELLA SETTIMANA («Andamento → anno»)
+           Nome, barra, cifra e giorni su una riga sola: la barra e' l'unica
+           cosa che puo' stringersi, e sotto i 1280 punti si stringeva a zero.
+           Un blocco intitolato «per giorno della settimana» senza nemmeno una
+           barra - e nemmeno sulla carta, perche' un A4 e' largo 794 punti,
+           cioe' meno di 1280: proprio nel foglio di fine anno.
+           Fino a 1279 le due cifre di destra vanno sotto la barra, che cosi'
+           si prende tutta la riga; da 1280 in su torna la riga unica di prima.
+           Una griglia e non un flex: le colonne devono essere le stesse in
+           tutte e sette le righe, se no le cifre non sono incolonnate. */
+        .riga-resa {
+            display: grid;
+            grid-template-columns: 6rem minmax(0, 1fr);
+            align-items: center;
+            column-gap: 0.75rem;
+            row-gap: 0.25rem;
+        }
+        /* Le due cifre viaggiano insieme: o stanno tutt'e due in riga, o
+           vanno a capo tutt'e due. */
+        .riga-resa .resa-cifre { grid-column: 1 / -1; }
+        @media (min-width: 1280px) {
+            .riga-resa { grid-template-columns: 6rem minmax(0, 1fr) auto; }
+            .riga-resa .resa-cifre { grid-column: auto; }
+            /* Le larghezze che avevano prima (w-28 e w-20): da qui in su la
+               riga e' quella di sempre, cifra per cifra. */
+            .riga-resa .resa-media { width: 7rem; }
+            .riga-resa .resa-conto { width: 5rem; }
+        }
+
         /* ============================================================
            NOVE CLASSI CHE TAILWIND NON AVEVA GENERATO
            Il foglio di stile incorporato si rigenera leggendo le classi usate
@@ -1245,6 +1274,7 @@
         /* Stili specifici per la Stampa / Esportazione PDF */
         @media print {
             aside, #toast, #strisce, .no-print { display: none !important; }
+            .solo-stampa { display: block !important; }
             body { background: white !important; color: #000 !important; font-size: 12pt; }
             main { padding: 0 !important; margin: 0 !important; width: 100% !important; background: white !important; }
             .print-card { border: 1px solid #e5e7eb !important; box-shadow: none !important; border-radius: 8px !important; }
@@ -1257,7 +1287,43 @@
                 border-left: 3px solid var(--tinta, #9ca3af) !important;
             }
             .print-break { page-break-inside: avoid; }
+            /* La testata del riepilogo e' bianca su nero. Quando il browser
+               non stampa i fondi (sul telefono e' la regola) resterebbe
+               bianco su bianco: il numero grande, il margine e il €/corsa
+               sparirebbero dal foglio. Qui si chiede di stamparla com'e'.
+               Le barre colorate no: quelle possono anche non uscire, perche'
+               la cifra sta sempre scritta accanto, e la barretta nera del
+               POS, che sta in fondo alla scheda, non c'entra: per questo il
+               figlio diretto e non un discendente qualsiasi. */
+            .print-card > .bg-gray-900,
+            /* Il «Netto stimato» del foglio del Commercialista e' lo stesso
+               caso - bianco su nero, e sulla carta il numero spariva - ma sta
+               dentro una griglia di quattro riquadri, quindi non e' figlio
+               diretto della scheda e la regola qui sopra non lo prendeva.
+               Invece di allargarla a ogni fondo scuro della pagina (la
+               barretta nera del POS non deve stamparsi) si segna il riquadro:
+               chi vuole il fondo stampato lo chiede. */
+            .fondo-stampato {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            /* Il grafico mese per mese e' tutto barre e nient'altro: senza i
+               fondi stampati del foglio di fine anno resterebbero i dodici
+               nomi dei mesi e uno spazio bianco, proprio al centro del
+               riepilogo. Solo le barre di quel grafico, non ogni fondo
+               colorato della pagina. */
+            .grafico-stampa, .grafico-stampa * {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
         }
+
+        /* Il gemello di .no-print, al contrario: quello che si vede SOLO
+           sulla carta. Serve all'intestazione del riepilogo di fine anno -
+           nome, licenza, partita IVA, data di stampa - che a schermo sarebbe
+           la terza volta che si dice l'anno, e sul foglio invece e' l'unica
+           cosa che dice di chi e' quel foglio. */
+        .solo-stampa { display: none; }
     </style>
 </head>
 <body class="bg-gray-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col md:flex-row">
@@ -2680,7 +2746,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 189;
+        const VERSIONE_APP = 191;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -3416,8 +3482,15 @@
         window.shifts = leggiLocale('taxi_shifts', defaultShifts);
         // IMPOSTATO 'dashboard' COME TAB PREDEFINITO
         // Schede valide: serve a non ripristinare una scheda che non esiste piu'
-        const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'rendimento', 'categorie', 'report', 'versamenti', 'note', 'cloud', 'altro'];
+        const SCHEDE = ['dashboard', 'giornata', 'uscite', 'auto', 'scadenze', 'categorie', 'report', 'versamenti', 'note', 'cloud', 'altro'];
         let schedaSalvata = localStorage.getItem('taxi_tab');
+        // Chi aveva il Rendimento aperto ricade su Andamento (riga sotto), dove i
+        // suoi due conti sono finiti: ma il periodo salvato in 'taxi_periodo_dash'
+        // e' quasi sempre «giorno», cioe' non dove e' andata a finire la sua roba.
+        // Lo segno qui per portarlo sull'anno una volta sola (vedi periodoDashScelto):
+        // e' una cortesia all'apertura, non una regola nuova, e non si scrive da
+        // nessuna parte - la scelta salvata dall'utente resta quella che era.
+        const venivaDalRendimento = schedaSalvata === 'rendimento';
         // Le vecchie schede separate ora sono viste della scheda unificata
         if (schedaSalvata === 'corse' || schedaSalvata === 'turni') schedaSalvata = 'giornata';
         window.activeTab = SCHEDE.includes(schedaSalvata) ? schedaSalvata : 'dashboard';
@@ -3543,7 +3616,10 @@
         // Anno di esercizio mostrato in tutta l'app (null = ultimo anno con dati)
         window.annoScelto = null;
         // Movimento in modifica nei registri (null = nessuno)
-        window.periodoDashScelto = localStorage.getItem('taxi_periodo_dash') || 'giorno';
+        // Periodo della Dashboard. Chi arriva dal Rendimento parte sull'anno:
+        // solo in memoria, non si risalva mai su 'taxi_periodo_dash', cosi' al
+        // prossimo avvio torna il periodo che l'utente aveva scelto davvero.
+        window.periodoDashScelto = venivaDalRendimento ? 'anno' : (localStorage.getItem('taxi_periodo_dash') || 'giorno');
         window.metodoCorrisp = localStorage.getItem('taxi_metodo_corrisp') || 'ALL';
         window.editRecordId = null;
         // Filtri del Registro Uscite: giorno (null = si imposta su oggi, '' = disattivato)
@@ -3988,9 +4064,13 @@
             const colore = scuro ? 'text-white/45 hover:text-white' : 'text-gray-400 hover:text-gray-900';
             const aperto = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
             const chiuso = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a18 18 0 0 1-2.4 3.4M6.6 6.6A18 18 0 0 0 2 11s3.5 7 10 7a9 9 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+            // Sulla carta l'occhio non va: e' un comando, e un tasto stampato
+            // e' solo un disegno che non si puo' premere. Vale per tutti i
+            // fogli - il riepilogo dell'anno e quello del commercialista -
+            // quindi sta qui dentro, non nei punti che lo chiamano.
             return `<button onclick="alternaIncassoVisibile()" aria-pressed="${v ? 'true' : 'false'}"
                         title="${v ? 'Nascondi l\'incasso' : 'Mostra l\'incasso'}" aria-label="${v ? 'Nascondi l\'incasso del giorno' : 'Mostra l\'incasso del giorno'}"
-                        class="tasto-icona shrink-0 flex items-center justify-center rounded-xl ${colore} transition-colors">${v ? aperto : chiuso}</button>`;
+                        class="no-print tasto-icona shrink-0 flex items-center justify-center rounded-xl ${colore} transition-colors">${v ? aperto : chiuso}</button>`;
         }
 
         // L'importo con il simbolo piu' piccolo e piu' chiaro del numero:
@@ -7508,7 +7588,6 @@
             { id: 'categorie',  label: 'Spese',                desc: 'Costo giornaliero, budget e uscite'       , icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>' },
             { id: 'scadenze',   label: 'Scadenze',              desc: 'Bollo, revisione, INPS: cosa scade e quando',   icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/><path d="M12 14v3"/><circle cx="12" cy="19.5" r="0.5" fill="currentColor"/></svg>' },
             { id: 'auto',       label: 'Parco auto',               desc: 'Vetture, chilometri e valore residuo'     ,      icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6.5 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm15 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"/><path d="M3 17v-4.2a2 2 0 0 1 .4-1.2L5.7 8.4A2 2 0 0 1 7.3 7.6h9.4a2 2 0 0 1 1.6.8l2.3 3.2a2 2 0 0 1 .4 1.2V17"/><path d="M4 12h16"/></svg>' },
-            { id: 'rendimento', label: 'Rendimento',            desc: 'Euro all\'ora, al chilometro, per corsa',       icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>' },
             { id: 'report',     label: 'Commercialista',        desc: 'Riepilogo da stampare e stima delle tasse',       icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>' },
             { id: 'versamenti', label: 'Versamenti',            desc: 'Contanti portati in banca, e quanti ne restano', icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>' },
             { id: 'note',       label: 'Note',                 desc: 'Quello che è successo, con la data'    , icona: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>' },
@@ -7608,13 +7687,43 @@
         const GIORNI_SETT = ['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
         const GIORNI_SETT_BREVI = ['dom','lun','mar','mer','gio','ven','sab'];
 
+        // UNA DATA STORTA SI SCRIVE COM'E'
+        // In archivio puo' finirci una data rovinata («2026-xx», da un backup
+        // rattoppato a mano o da un import): split()/Number() ne cavano NaN,
+        // getDay() restituisce NaN e GIORNI_SETT[NaN] e' undefined. Nel
+        // navigatore del giorno si leggeva «Undefined undefined 2026», e
+        // adesso che Andamento e' anche il foglio che si stampa una scritta
+        // cosi' finirebbe sulla carta. Qui la data buona si riconosce una
+        // volta sola; chi compone un testo con una data storta la scrive come
+        // sta in archivio, senza inventarne una finta al suo posto.
+        // Una data fuori calendario ma scritta bene ('2026-02-30') resta
+        // com'e' sempre stata: new Date() la fa scorrere al 2 marzo.
+        function dataScomposta(iso) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return null;
+            const [a, m, g] = String(iso).split('-').map(Number);
+            const d = new Date(a, m - 1, g);
+            return isNaN(d.getTime()) ? null : { a, m, g, d };
+        }
+
+        // Il ripiego: la data storta scritta com'e', ma passata da esc().
+        // dataEstesa() e dataDueRighe() finiscono dentro template che
+        // diventano HTML senza che nessuno le ripulisca - e andava bene,
+        // perche' da una data buona escono solo lettere e cifre. Ora che
+        // restituiscono anche quello che c'era in archivio serve esc(): in
+        // archivio puo' esserci un «"><img src=x onerror=...>» arrivato dal
+        // Cloud, e a video dev'essere una scritta, non un pezzo di pagina.
+        // Lo controlla prove/testIniezioneDate.mjs.
+        function dataComeInArchivio(iso) {
+            return esc(String(iso));
+        }
+
         // Le date sono salvate come 'AAAA-MM-GG': confronto le stringhe per evitare
         // gli scherzi dei fusi orari di new Date().
         function dataEstesa(iso) {
             if (!iso) return '';
-            const [a, m, g] = iso.split('-').map(Number);
-            const d = new Date(a, m - 1, g);
-            return `${GIORNI_SETT[d.getDay()]} ${g} ${nomeMese(m).toLowerCase()} ${a}`;
+            const v = dataScomposta(iso);
+            if (!v) return dataComeInArchivio(iso);
+            return `${GIORNI_SETT[v.d.getDay()]} ${v.g} ${nomeMese(v.m).toLowerCase()} ${v.a}`;
         }
 
         // La data spezzata in due righe: «mercoledi' 16» sopra, «settembre 2026»
@@ -7622,22 +7731,31 @@
         // non ci stava: veniva fuori «Mercoledi' 16 Sett...».
         function dataDueRighe(iso) {
             if (!iso) return { su: '', giu: '' };
-            const [a, m, g] = iso.split('-').map(Number);
-            const d = new Date(a, m - 1, g);
-            return { su: `${GIORNI_SETT[d.getDay()]} ${g}`, giu: `${nomeMese(m).toLowerCase()} ${a}` };
+            const v = dataScomposta(iso);
+            // Una data storta non si spezza in «giorno» e «mese»: non si sa
+            // dove tagliarla, quindi sta tutta sulla riga di sopra.
+            if (!v) return { su: dataComeInArchivio(iso), giu: '' };
+            return { su: `${GIORNI_SETT[v.d.getDay()]} ${v.g}`, giu: `${nomeMese(v.m).toLowerCase()} ${v.a}` };
         }
 
         function giornoBreve(iso) {
             if (!iso) return '';
-            const [a, m, g] = iso.split('-').map(Number);
-            return GIORNI_SETT_BREVI[new Date(a, m - 1, g).getDay()];
+            const v = dataScomposta(iso);
+            // Di una data storta non esiste l'abbreviazione di tre lettere:
+            // meglio niente che «undefined», tanto la data per esteso e'
+            // sempre scritta accanto.
+            if (!v) return '';
+            return GIORNI_SETT_BREVI[v.d.getDay()];
         }
 
         // Numero di settimana ISO 8601 (la settimana contiene il primo giovedi' dell'anno):
         // e' lo stesso conteggio usato su calendari e agende cartacee.
         function numeroSettimana(iso) {
-            if (!iso) return '';
-            const [a, m, g] = iso.split('-').map(Number);
+            // Stessa guardia delle altre: una data rovinata in archivio dava
+            // «sett. NaN» nella colonna Data del Registro Uscite. Niente e'
+            // meglio di un numero che non vuol dire niente.
+            if (!dataScomposta(iso)) return '';
+            const [a, m, g] = String(iso).split('-').map(Number);
             const d = new Date(Date.UTC(a, m - 1, g));
             const giornoIso = (d.getUTCDay() + 6) % 7; // lunedi=0 ... domenica=6
             d.setUTCDate(d.getUTCDate() - giornoIso + 3);
@@ -7717,8 +7835,12 @@
             const festivo = nomeFestivo(iso);
             const colore = classeEvidenziaGiorno(iso);
             const evidenziato = colore !== 'text-gray-400';
-            const dettaglio = festivo ? `${giornoBreve(iso)} · ${festivo}` : `${giornoBreve(iso)} · sett. ${numeroSettimana(iso)}`;
-            return `<div class="${evidenziato ? colore + ' font-bold' : ''}">${esc(iso)}</div><div class="text-xs ${colore} font-bold uppercase tracking-wide">${esc(dettaglio)}</div>`;
+            // I pezzi si mettono insieme solo se ci sono: con una data storta
+            // restavano un « · » orfano e un «sett. NaN» appesi al nulla.
+            const settimana = numeroSettimana(iso);
+            const dettaglio = [giornoBreve(iso), festivo || (settimana === '' ? '' : `sett. ${settimana}`)]
+                .filter(Boolean).join(' · ');
+            return `<div class="${evidenziato ? colore + ' font-bold' : ''}">${esc(iso)}</div>${dettaglio ? `<div class="text-xs ${colore} font-bold uppercase tracking-wide">${esc(dettaglio)}</div>` : ''}`;
         }
 
         // ============================================================
@@ -7821,9 +7943,18 @@
         }
 
         function cambiaPeriodoDash(v) {
+            ricordaPeriodoDash(v);
+            renderContent();
+        }
+
+        // Il periodo scelto si ricorda anche alla riapertura. Sta a parte dal
+        // disegno perche' chi cambia anche la data - i record dell'anno, che
+        // aprono quella giornata o quel mese - vuole un disegno solo: con due
+        // chiamate si ridisegnerebbe prima il riepilogo dell'anno, che e' il
+        // piu' caro della schermata, e poi quello buono.
+        function ricordaPeriodoDash(v) {
             window.periodoDashScelto = v;
             try { localStorage.setItem('taxi_periodo_dash', v); } catch (e) { /* pazienza */ }
-            renderContent();
         }
 
         function interruttorePeriodo() {
@@ -7900,12 +8031,6 @@
             return window.dashMese;
         }
 
-        // Dal Rendimento al riepilogo di quella giornata, in Dashboard
-        function vaiAlGiorno(iso) {
-            setDashGiorno(iso);
-            switchTab('dashboard');
-        }
-
         function setDashGiorno(v) {
             if (!v) return;
             window.dashGiorno = v;
@@ -7927,6 +8052,28 @@
             const [a, m] = meseSelezionato().split('-').map(Number);
             const d = new Date(a, m - 1 + delta, 1);
             setDashMese(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+        }
+
+        // DAI RECORD DELL'ANNO ALLA GIORNATA (O AL MESE)
+        // I riquadri dei record dicono «tocca per aprire quella giornata»:
+        // cambiare solo la data lasciava la schermata sull'anno - si anneriva
+        // una barra del grafico e nient'altro - e il giorno scelto saltava
+        // fuori dopo, toccando «Giorno», senza che si capisse da dove venisse.
+        // Qui si cambia il periodo E la data, cosi' chi tocca un riquadro si
+        // ritrova davanti il riepilogo di quella giornata, non l'anno con una
+        // barra annerita.
+        // Il periodo si ricorda prima, cosi' il disegno e' uno solo: lo fa
+        // setDashGiorno()/setDashMese() in fondo.
+        function apriGiornoDelRiepilogo(iso) {
+            if (!iso) return;
+            ricordaPeriodoDash('giorno');
+            setDashGiorno(iso);
+        }
+
+        function apriMeseDelRiepilogo(ym) {
+            if (!ym) return;
+            ricordaPeriodoDash('mese');
+            setDashMese(ym);
         }
 
         // Aggrega i movimenti di un periodo (prefisso data: '2026-05' oppure '2026-05-14')
@@ -8231,6 +8378,152 @@
                 serie.push({ mese: m, ym, incassi: d.incassi, uscite: d.uscite, nCorse: d.nCorse, ore: d.ore });
             }
             return serie;
+        }
+
+        // ============================================================
+        //  GLI ANNI, UNO ACCANTO ALL'ALTRO
+        //  serieMensile() guarda i giorni di un mese, serieAnnuale() i dodici
+        //  mesi di un anno: mancava il passo piu' lungo, un anno accanto
+        //  all'altro. Serve al riepilogo di fine anno, dove la domanda e'
+        //  «quest'anno com'e' andata rispetto a quello prima».
+        //  Gli anni restano separati: niente riga «totale». Le tasse, il
+        //  budget e il minimale INPS sono per anno solare, quindi la somma di
+        //  due anni non e' una cifra che si possa mettere in un documento:
+        //  sarebbe solo un numero grosso senza significato.
+        // ============================================================
+        function serieAnni() {
+            return memo('serieAnni', () => serieAnniCalcola());
+        }
+
+        function serieAnniCalcola() {
+            // Incassi, uscite, corse e ore con UN SOLO giro sull'archivio: la
+            // stessa funzione dei due grafici, con la chiave tagliata a
+            // quattro caratteri, cioe' l'anno. Nessuna regola di conto
+            // riscritta qui dentro.
+            const per = totaliPerChiave('', 4);
+
+            // I giorni lavorati sono le date distinte con almeno un incasso -
+            // la stessa regola del riepilogo annuale. Un giorno di sole spese
+            // (il bollo, l'assicurazione) non e' un giorno di lavoro.
+            const giorni = {};
+            movimenti('').forEach(r => {
+                if (r.tipo !== 'ENTRATA') return;
+                const d = String(r.data || '');
+                const a = d.slice(0, 4);
+                if (!giorni[a]) giorni[a] = new Set();
+                giorni[a].add(d);
+            });
+
+            // Turni e riposi si contano qui perche' totaliPerChiave() somma le
+            // ore ma non sa quanti turni le hanno prodotte, e i riposi non li
+            // guarda per niente (giustamente: non fanno ore).
+            const turni = {};
+            const toccaT = (a) => turni[a] || (turni[a] = { nTurni: 0, riposi: 0 });
+            (window.shifts || []).forEach(t => {
+                const a = String(t.data || '').slice(0, 4);
+                if (isRiposo(t)) toccaT(a).riposi++;
+                else toccaT(a).nTurni++;
+            });
+
+            const annoDiOggi = oggiISO().slice(0, 4);
+            // Solo le chiavi che sono davvero un anno. Una riga con la data
+            // rovinata («xx», un campo vuoto, un turno senza data) lascia in
+            // questi indici una chiave che non e' un anno, e a video
+            // diventerebbe una colonna intestata «» o «xx» accanto al 2026.
+            // Quelle righe restano in archivio come sono: qui non si mostrano.
+            const chiavi = new Set(
+                Object.keys(per).concat(Object.keys(giorni), Object.keys(turni))
+            );
+            // E nemmeno un anno nel futuro. Una data battuta male - «2062-01-05»
+            // invece di «2026-01-05», una cifra scambiata - passava il filtro
+            // qui sopra e si prendeva una riga in «Gli anni a confronto», per
+            // di piu' marcata come annata chiusa, con dentro quella corsa sola.
+            // L'anno prossimo si lascia passare: a dicembre una scadenza o una
+            // spesa gia' datata gennaio non e' un errore di battitura.
+            const tettoAnno = Number(annoDiOggi) + 1;
+            return Array.from(chiavi)
+                .filter(a => /^(19|20)\d{2}$/.test(a) && Number(a) <= tettoAnno)
+                .sort()
+                .map(anno => {
+                    const d = per[anno] || PERIODO_VUOTO;
+                    const t = turni[anno] || { nTurni: 0, riposi: 0 };
+                    const giorniLavorati = giorni[anno] ? giorni[anno].size : 0;
+                    // Un'ora non finita in archivio - un «Infinity» arrivato
+                    // da un backup scritto a mano - vale zero: un «Infinity
+                    // €/h» a video sarebbe peggio di una cifra mancante.
+                    // aggrega() ci arriva per un'altra strada (importoDi()
+                    // scarta la riga malata e somma le altre), quindi su un
+                    // archivio rovinato cosi' le due cifre possono divergere;
+                    // su dati sani sono identiche al centesimo.
+                    const ore = Number.isFinite(d.ore) ? d.ore : 0;
+                    const incassi = Number.isFinite(d.incassi) ? d.incassi : 0;
+                    const uscite = Number.isFinite(d.uscite) ? d.uscite : 0;
+                    return {
+                        anno,
+                        incassi, uscite,
+                        saldo: incassi - uscite,
+                        nCorse: d.nCorse,
+                        ore,
+                        nTurni: t.nTurni,
+                        riposi: t.riposi,
+                        giorniLavorati,
+                        mediaGiorno: giorniLavorati ? incassi / giorniLavorati : 0,
+                        mediaOra: ore ? incassi / ore : 0,
+                        mediaCorsa: d.nCorse ? incassi / d.nCorse : 0,
+                        // L'anno in corso non e' finito: chi lo disegna deve
+                        // poter dire «fino al 13/12», se no si confronta un
+                        // anno intero con undici mesi e mezzo e sembra un crollo.
+                        completo: anno !== annoDiOggi,
+                        finoA: anno === annoDiOggi ? oggiISO() : null
+                    };
+                });
+        }
+
+        // Gli stessi anni con la variazione rispetto a quello prima: e' quello
+        // che serve alle barre e alle frecce del riepilogo di fine anno.
+        function confrontoAnni() {
+            return memo('confrontoAnni', () => confrontoAnniCalcola());
+        }
+
+        function confrontoAnniCalcola() {
+            const base = serieAnni();
+            const var_ = (adesso, prima) => (prima > 0) ? ((adesso - prima) / prima) * 100 : null;
+            const anni = base.map((x, i) => {
+                // La variazione guarda l'anno PRECEDENTE DELL'ELENCO, non
+                // anno-1: se del 2025 non c'e' nemmeno una riga l'elenco va dal
+                // 2024 al 2026, e mettere a confronto un 2025 che non esiste
+                // darebbe un «+100%» inventato. Il primo anno non ha niente
+                // dietro di se': null, e la freccia mostra «—».
+                // Una percentuale sola, quella degli incassi: e' la sola che
+                // l'elenco scriva. Qui ce n'erano altre quattro (uscite, corse,
+                // ore, €/h) che non leggeva nessuno; se serviranno si
+                // rimettono, con accanto il posto che le mostra. La riga per
+                // riga su tutte le voci esiste gia' in confrontoAnnoPrima().
+                const p = i > 0 ? base[i - 1] : null;
+                return Object.assign({}, x, {
+                    annoPrima: p ? p.anno : null,
+                    incassiPerc: p ? var_(x.incassi, p.incassi) : null
+                });
+            });
+            // Il massimo per le barre con un reduce: Math.max(...array) su un
+            // elenco vuoto - nessun anno in archivio - restituisce -Infinity, e
+            // l'altezza delle barre diventerebbe «-0%». E non puo' essere zero
+            // perche' le barre ci dividono: senza dati vale 1 e sono tutte a terra.
+            // Le barre sono quelle degli incassi: il massimo del €/h stava qui
+            // senza nessuna barra da misurare.
+            const max = anni.reduce((m, x) => ({
+                incassi: Math.max(m.incassi, x.incassi)
+            }), { incassi: 0 });
+            return {
+                anni,
+                max: {
+                    incassi: max.incassi > 0 ? max.incassi : 1
+                },
+                annoInCorso: oggiISO().slice(0, 4),
+                // Con un anno solo non c'e' nessun confronto da mostrare: chi
+                // disegna mostra il riepilogo e salta la tabella.
+                bastano: anni.length >= 2
+            };
         }
 
         // Riquadro "Incassi per metodo", usato identico in quattro punti dell'app.
@@ -9481,6 +9774,14 @@
         //  giorno della settimana: sono dati gia' presenti, mai messi a confronto.
         // ============================================================
         function statsRendimento() {
+            return memo('rendimento:' + annoAttivo(), () => statsRendimentoCalcola());
+        }
+
+        // Il corpo, invariato: lo stesso conto di prima, cifra per cifra.
+        // Dentro un disegno la scheda Rendimento, la sintesi dell'anno e il
+        // riepilogo lo chiedevano ognuno per se', e ogni volta rileggeva
+        // tutti i movimenti e tutti i turni dell'anno.
+        function statsRendimentoCalcola() {
             const perData = {};
             recordsAnno().forEach(r => {
                 if (r.tipo !== 'ENTRATA') return;
@@ -9568,10 +9869,213 @@
             // in quel caso non ha senso mostrare il confronto.
             const giornoPeggiore = giornate.length > 1 ? giornate[giornate.length - 1] : null;
 
+            // Il turno e il giorno della settimana che rendono di piu'. Erano
+            // scelti due volte, con le stesse identiche righe, nella sintesi
+            // dell'anno e nella scheda Rendimento: ora che i due blocchi
+            // stanno nella stessa schermata la scelta si fa qui, una volta
+            // sola, e nessuno puo' indicare un vincitore diverso dall'altro.
+            // listaTurni e' gia' ordinata per perOra decrescente.
+            // Lo slice() su perSettimana SERVE: quell'array e' in ordine
+            // lunedi'->domenica perche' ci si disegnano le barre, e
+            // riordinarlo sul posto le sballerebbe.
+            // Qui dentro c'e' solo «chi ha vinto», non se valga la pena
+            // dirlo: le soglie (perOra > 0, perGg > 0) restano nella vista,
+            // dove stanno gia' oggi. Se restituissi null con la cifra a zero,
+            // un'annata con tutte le entrate a 0,00 € - un caso che esiste
+            // davvero - farebbe cadere il blocco che le legge.
+            const migliorTurno = listaTurni.find(t => t.ore > 0) || null;
+            const migliorGiorno = perSettimana.slice().sort((a, b) => b.perGg - a.perGg)[0] || null;
+
             return {
                 listaTurni, perSettimana, giornoRecord, giornoPeggiore,
                 giornateLavorate: giornate.length,
-                giorniLavorati: Object.keys(perData).length
+                giorniLavorati: Object.keys(perData).length,
+                migliorTurno, migliorGiorno
+            };
+        }
+
+        // ============================================================
+        //  LE FASCE ORARIE
+        //  Attenzione a cosa si sta guardando: `r.ora` e' l'ora in cui la riga
+        //  e' stata REGISTRATA, non l'ora in cui la corsa e' stata fatta. Chi
+        //  batte la corsa appena scende il cliente le fa coincidere, chi si
+        //  segna tre corse insieme al semaforo no. E' l'unico orario che
+        //  l'archivio contiene - nessun campo nuovo sui movimenti - e per la
+        //  domanda di fine anno («di notte rendo piu' che di mattina?») basta,
+        //  perche' quasi tutte si battono sul momento. Per questo a video non
+        //  si deve mai promettere «l'ora della corsa».
+        //  SEI fasce di QUATTRO ore. Il numero non e' una scelta estetica: con
+        //  circa duecentoquaranta corse in un anno, otto fasce da tre ore ne
+        //  lasciano una trentina ciascuna e la «fascia migliore» diventa
+        //  rumore statistico. Quattro ore e' il blocco piu' piccolo che resta
+        //  robusto, e le sei parole sono quelle che un tassista usa davvero.
+        //  Tutte della STESSA ampiezza, ed e' il punto: una fascia piu' lunga
+        //  delle altre risulterebbe la piu' ricca solo perche' dura di piu'.
+        // ============================================================
+        const FASCE_ORARIE = [
+            { id: 'n0', nome: 'notte fonda', da: 0, a: 3 },
+            { id: 'm4', nome: 'mattina presto', da: 4, a: 7 },
+            { id: 'm8', nome: 'mattina', da: 8, a: 11 },
+            { id: 'p12', nome: 'pomeriggio', da: 12, a: 15 },
+            { id: 's16', nome: 'sera', da: 16, a: 19 },
+            { id: 's20', nome: 'dopo cena', da: 20, a: 23 }
+        ];
+
+        // Sotto questa soglia di corse non si dice che una fascia rende meno:
+        // con quattro corse non si sa niente, e sarebbe un consiglio costruito
+        // sul caso. La fascia migliore invece si dice sempre.
+        const SOGLIA_FASCIA_PEGGIORE = 10;
+
+        // L'ora intera della registrazione, 0-23, oppure null se non c'e' o se
+        // non si capisce. Si accetta solo un orario scritto come l'app lo
+        // scrive («09:30», e anche «09:30:00» per le righe di un backup
+        // vecchio): «7:5», «25:00», «12:60», il vuoto e il numero 930 non sono
+        // orari, e una corsa con l'ora storta va fra quelle senza ora, non
+        // nella fascia della mezzanotte.
+        function oraDellaCorsa(r) {
+            const s = String((r && r.ora) || '').trim();
+            const m = /^([01]\d|2[0-3]):[0-5]\d/.exec(s);
+            return m ? Number(m[1]) : null;
+        }
+
+        function statsFasceOrarie(prefisso) {
+            return memo('fasce:' + prefisso, () => statsFasceOrarieCalcola(prefisso));
+        }
+
+        function statsFasceOrarieCalcola(prefisso) {
+            // Sempre tutte e sei, anche quelle a zero: una fascia che manca
+            // dal grafico si legge come «non ci sono dati», una a zero dice
+            // che a quell'ora non lavori. Sono due cose diverse.
+            const fasce = FASCE_ORARIE.map(f => Object.assign({}, f, {
+                incassi: 0, nCorse: 0, mediaCorsa: 0, quota: 0
+            }));
+            // Ventiquattro caselle preparate una volta, ora per ora: la fascia
+            // si trova senza riscorrere l'elenco a ogni corsa, e il legame con
+            // gli estremi dichiarati sopra resta uno solo.
+            const indicePerOra = {};
+            fasce.forEach((f, i) => { for (let h = f.da; h <= f.a; h++) indicePerOra[h] = i; });
+
+            let nCorse = 0, conOra = 0, senzaOra = 0, totConOra = 0;
+            movimenti(prefisso).forEach(r => {
+                if (r.tipo !== 'ENTRATA') return;
+                nCorse++;
+                const h = oraDellaCorsa(r);
+                const i = (h === null) ? undefined : indicePerOra[h];
+                if (i === undefined) { senzaOra++; return; }
+                const imp = importoDi(r.importo);
+                conOra++;
+                totConOra += imp;
+                fasce[i].incassi += imp;
+                fasce[i].nCorse++;
+            });
+
+            fasce.forEach(f => {
+                f.mediaCorsa = f.nCorse ? f.incassi / f.nCorse : 0;
+                // La quota e' sul totale delle sole corse con l'ora: se un
+                // terzo delle corse non ha orario, dividere per l'incasso
+                // dell'anno farebbe sei fette che non arrivano al 100%.
+                f.quota = totConOra > 0 ? (f.incassi / totConOra) * 100 : 0;
+            });
+
+            const conCorse = fasce.filter(f => f.nCorse > 0);
+            // Migliore e peggiore per INCASSO TOTALE della fascia: le fasce
+            // hanno la stessa ampiezza, quindi il confronto e' onesto.
+            const migliore = conCorse.length
+                ? conCorse.reduce((a, b) => (b.incassi > a.incassi ? b : a))
+                : null;
+            const robuste = fasce.filter(f => f.nCorse >= SOGLIA_FASCIA_PEGGIORE);
+            let peggiore = robuste.length >= 2
+                ? robuste.reduce((a, b) => (b.incassi < a.incassi ? b : a))
+                : null;
+            // Se la peggiore e' la migliore (due fasce che incassano
+            // esattamente lo stesso) non c'e' nessuna differenza da dichiarare.
+            if (peggiore && migliore && peggiore.id === migliore.id) peggiore = null;
+            // La piu' ricca e' un'altra cosa dalla migliore: poche corse ma
+            // grosse. E' la fascia col €/corsa piu' alto.
+            const piuRicca = conCorse.length
+                ? conCorse.reduce((a, b) => (b.mediaCorsa > a.mediaCorsa ? b : a))
+                : null;
+
+            return {
+                fasce, migliore, peggiore, piuRicca,
+                conOra, senzaOra, nCorse,
+                sogliaPeggiore: SOGLIA_FASCIA_PEGGIORE
+            };
+        }
+
+        // ============================================================
+        //  LA SINTESI DELL'ANNO
+        //  Mette in fila quello che il riepilogo di fine anno deve raccontare,
+        //  e calcola il meno possibile: ogni cifra arriva da chi la sa gia'
+        //  (aggrega, serieAnnuale, serieAnni, statsRendimento), cosi' non
+        //  nasce la seconda versione di un conto che esiste gia'.
+        //  Nessun numero fiscale qui dentro: imponibile, IRPEF, INPS e
+        //  conguaglio stanno nel Commercialista e nascono da baseImponibile().
+        //  Senza parametro, come getStats() e statsRendimento(): l'anno e'
+        //  quello scelto nella testata.
+        // ============================================================
+        function sintesiAnno() {
+            const anno = annoAttivo();
+            const d = aggrega(anno);
+            const serie = serieAnnuale(anno);
+
+            // Stesso criterio del riepilogo annuale: fra i mesi in cui si e'
+            // lavorato (nCorse > 0), quello con l'incasso piu' alto e quello
+            // col piu' basso. Un mese a zero non e' un mese andato male.
+            const mesiLavorati = serie.filter(x => x.nCorse > 0);
+            const meseMigliore = mesiLavorati.length
+                ? mesiLavorati.reduce((a, b) => (b.incassi > a.incassi ? b : a))
+                : null;
+            // Con un mese solo lavorato - gennaio di un anno appena cominciato -
+            // migliore e peggiore sarebbero lo stesso mese: li' il confronto non
+            // si mostra, come fa statsRendimento() con la giornata peggiore.
+            const mesePeggiore = mesiLavorati.length > 1
+                ? mesiLavorati.reduce((a, b) => (b.incassi < a.incassi ? b : a))
+                : null;
+
+            // Giorni lavorati, riposi e media del giorno vengono da
+            // serieAnni(): ricontarli qui con un Set sarebbe la seconda regola
+            // per la stessa cosa, e il giorno in cui le due non sono d'accordo
+            // non lo vedrebbe nessuno. Un anno senza nessuna riga non compare
+            // in serieAnni(): li' valgono zero.
+            const riga = serieAnni().find(x => x.anno === String(anno)) || null;
+            const giorniLavorati = riga ? riga.giorniLavorati : 0;
+            const riposi = riga ? riga.riposi : 0;
+            const mediaGiorno = riga ? riga.mediaGiorno : 0;
+            const mediaMese = mesiLavorati.length ? d.incassi / mesiLavorati.length : 0;
+
+            // La corsa piu' grossa dell'anno, con un giro solo sui movimenti:
+            // ordinare vorrebbe dire copiare la lista di movimenti() (quella
+            // non si tocca) per poi guardarne un elemento. Si tiene solo
+            // quello che i record dell'anno mostrano - la cifra e il giorno -
+            // perche' un campo che non si vede da nessuna parte e' un conto
+            // fatto per niente a ogni disegno.
+            let corsaPiuGrossa = null;
+            movimenti(String(anno)).forEach(r => {
+                if (r.tipo !== 'ENTRATA') return;
+                const imp = importoDi(r.importo);
+                // Una corsa a zero non e' un record: in un'annata di soli zeri
+                // non si scrive «La corsa piu' grossa: 0,00 €».
+                if (imp > 0 && (!corsaPiuGrossa || imp > corsaPiuGrossa.importo)) {
+                    corsaPiuGrossa = { data: String(r.data || ''), importo: imp };
+                }
+            });
+
+            // L'anno in corso si dichiara incompleto: un riepilogo di fine anno
+            // guardato a settembre non e' sbagliato, ma va letto per quello che
+            // e'. Il confronto col 2025 intero lo fa bloccoConfrontoAnnoPrima(),
+            // che gia' taglia i due periodi allo stesso giorno.
+            const completo = String(anno) !== oggiISO().slice(0, 4);
+
+            return {
+                anno: String(anno), d, serie,
+                meseMigliore, mesePeggiore,
+                rend: statsRendimento(),
+                fasce: statsFasceOrarie(String(anno)),
+                giorniLavorati, riposi, mediaGiorno, mediaMese,
+                corsaPiuGrossa,
+                completo,
+                finoA: completo ? null : oggiISO()
             };
         }
 
@@ -9832,7 +10336,7 @@
                         `, d, `${lavorati.length} giorni lavorati`)}
 
                     <div class="p-5 space-y-5">
-                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaGiorno)} a giornata · ${riposi.length} giorni di riposo</p>
+                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaGiorno)} a giornata · ${riposi.length} giorn${riposi.length === 1 ? 'o' : 'i'} di riposo</p>
 
                         <!-- Grafico incassi per giorno: tocca una barra per aprire quel giorno -->
                         <div>
@@ -9899,37 +10403,590 @@
                 </div>`;
         }
 
-        // Riepilogo annuale: stessa struttura di quello mensile, ma con i mesi al posto dei giorni
-        function renderRiepilogoAnnuale() {
-            const anno = annoAttivo();
-            const d = aggrega(anno);
-            const serie = serieAnnuale(anno);
+        // ============================================================
+        //  I BLOCCHI DEL RIEPILOGO DI FINE ANNO
+        //  Qui dentro non si calcola niente: le cifre arrivano da
+        //  sintesiAnno(), statsFasceOrarie(), confrontoAnni() e
+        //  confrontoAnnoPrima(), che sono i posti dove quei conti vivono.
+        //  Queste funzioni mettono solo in pagina quello che hanno ricevuto,
+        //  e la sintesi dell'anno se la fanno passare: il disegno la chiede
+        //  una volta sola, non una per blocco.
+        // ============================================================
 
-            const mesiLavorati = serie.filter(x => x.nCorse > 0);
-            const maxIncasso = Math.max(1, ...serie.map(x => x.incassi));
-            const migliore = mesiLavorati.length ? mesiLavorati.reduce((a, b) => (b.incassi > a.incassi ? b : a)) : null;
-            const peggiore = mesiLavorati.length ? mesiLavorati.reduce((a, b) => (b.incassi < a.incassi ? b : a)) : null;
+        // IL VERDETTO
+        // La prima cosa che si vuole sapere a fine anno e' se e' andata
+        // meglio o peggio di prima. Guarda lo stesso tratto di calendario di
+        // bloccoConfrontoAnnoPrima(), che gli sta subito sotto, e la stessa
+        // cifra: due blocchi a mezzo centimetro di distanza non possono dire
+        // due cose diverse.
+        function bloccoVerdettoAnno(anno, completo) {
+            const c = confrontoAnnoPrima(String(anno));
+            if (!c) return '';   // il primo anno non ha niente dietro di se'
+            const a = String(anno);
+            const diff = c.ora.incassi - c.prima.incassi;
+            const diffCorse = c.ora.nCorse - c.prima.nCorse;
+            // «Come il 2025» sotto lo 0,05%, la stessa soglia di
+            // frecciaVariazione(): se no la freccia del blocco sotto dice
+            // «= +0,0%» e il titolo qui «Meglio del 2025». Senza percentuale
+            // (l'anno prima a zero incassi) si guarda la differenza in euro,
+            // dove pari vuol dire sotto il mezzo centesimo.
+            const perc = c.incassiPerc;
+            const pari = (perc !== null && Number.isFinite(perc))
+                ? Math.abs(perc) < 0.05
+                : Math.abs(diff) < 0.005;
+            const meglio = diff > 0;
+            const tinta = pari ? 'tinta-gialla' : (meglio ? 'tinta-verde' : 'tinta-rossa');
+            // «meglio DEL 2025», «sotto IL 2025»: la preposizione cambia con
+            // la parola, e un «meglio il 2025» si nota subito.
+            const frase = pari ? `come il ${c.annoPrima}`
+                : (meglio ? `meglio del ${c.annoPrima}` : `sotto il ${c.annoPrima}`);
+            const titolo = completo
+                ? `Chiuso ${frase}`
+                : frase.charAt(0).toUpperCase() + frase.slice(1);
+            const corse = diffCorse !== 0
+                ? ` · ${diffCorse > 0 ? '+' : ''}${numeroIT(diffCorse)} cors${Math.abs(diffCorse) === 1 ? 'a' : 'e'}`
+                : '';
+            const soldiScritti = pari
+                ? 'Stessi incassi, a parità di giorni'
+                : `${formatCurrency(Math.abs(diff))} in ${meglio ? 'più' : 'meno'}, a parità di giorni`;
+            // Non e' un comando: non apre niente, dice solo com'e' andata.
+            // Per questo e' un div e non un button, qui dentro.
+            return `
+                <div class="riquadro-tinto ${tinta} rounded-xl p-3">
+                    <p class="etichetta block">${completo ? `Il ${esc(a)}, anno chiuso` : `Il ${esc(a)} finora`}</p>
+                    <p class="text-lg font-black text-gray-900 leading-tight">${esc(titolo)}</p>
+                    <p class="text-xs font-bold text-gray-500">${soldiScritti}${corse}</p>
+                </div>`;
+        }
 
-            // Giornate effettivamente lavorate nell'anno: giorni diversi con almeno una corsa
-            const giorniLavorati = new Set(
-                (window.dailyRecords || [])
-                    .filter(r => r.tipo === 'ENTRATA' && String(r.data || '').startsWith(anno))
-                    .map(r => r.data)
-            ).size;
-            const riposi = (d.riposi || []).length;
-            const mediaGiorno = giorniLavorati ? d.incassi / giorniLavorati : 0;
-            const mediaMese = mesiLavorati.length ? d.incassi / mesiLavorati.length : 0;
+        // I RECORD DELL'ANNO
+        // La giornata e il mese, migliori e peggiori, tutti e quattro nello
+        // stesso posto. Prima i due mesi stavano in fondo alla scheda e le due
+        // giornate solo nel Rendimento: per sapere com'era andato l'anno si
+        // girava fra tre schermate.
+        function bloccoRecordAnno(s) {
+            const rend = s.rend;
+            if (!rend.giornoRecord && !s.meseMigliore) return '';   // anno senza incassi
+
+            // dataEstesa() scrive anche l'anno («sabato 14 marzo 2026»), ma
+            // qui l'anno e' quello della scheda e ripeterlo in ogni riquadro
+            // e' rumore. Una data rovinata in archivio («2026-xx») non si
+            // prova nemmeno a leggere: si scrive com'e'.
+            const giornoScritto = (iso) => {
+                const d = String(iso || '');
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return esc(d);
+                return esc(dataEstesa(d).replace(' ' + d.slice(0, 4), ''));
+            };
+
+            const riquadroGiornata = (g, migliore) => `
+                <button onclick="apriGiornoDelRiepilogo('${escJs(g.data)}')" class="text-left riquadro-tinto ${migliore ? 'tinta-verde' : 'tinta-rossa'} rounded-xl p-3">
+                    <p class="text-xs font-black uppercase tracking-wider ${migliore ? 'text-green-700' : 'text-red-700'}">Giornata ${migliore ? 'migliore' : 'peggiore'}</p>
+                    <p class="text-sm font-black text-gray-900 capitalize">${giornoScritto(g.data)} · ${formatCurrency(g.tot)}</p>
+                    <p class="text-xs font-bold text-gray-500">${g.nCorse} cors${g.nCorse === 1 ? 'a' : 'e'}${g.turno ? ' · ' + esc(g.turno) : ''}${g.ore > 0 ? ' · ' + formatCurrency(g.tot / g.ore) + '/ora' : ''}</p>
+                </button>`;
+
+            // I due riquadri dei mesi dicono le stesse cose di prima, parola
+            // per parola: hanno cambiato posto nella scheda, e adesso aprono
+            // davvero il mese invece di sceglierlo e basta.
+            const riquadroMese = (m, migliore) => `
+                <button onclick="apriMeseDelRiepilogo('${escJs(m.ym)}')" class="text-left riquadro-tinto ${migliore ? 'tinta-verde' : 'tinta-rossa'} rounded-xl p-3">
+                    <p class="text-xs font-black uppercase tracking-wider ${migliore ? 'text-green-700' : 'text-red-700'}">Mese ${migliore ? 'migliore' : 'peggiore'}</p>
+                    <p class="text-sm font-black text-gray-900">${nomeMese(m.mese)} · ${formatCurrency(m.incassi)}</p>
+                    <p class="text-xs font-bold text-gray-500">${m.nCorse} cors${m.nCorse === 1 ? 'a' : 'e'}</p>
+                </button>`;
+
+            // Con una giornata sola (o un mese solo) il peggiore sarebbe il
+            // migliore: al suo posto si dice perche' il confronto non c'e',
+            // invece di lasciare un buco nella griglia.
+            const manca = (testo) => `
+                <div class="bg-gray-50 border border-gray-200 rounded-2xl p-5 flex items-center">
+                    <p class="text-sm font-bold text-gray-400">${testo}</p>
+                </div>`;
+
+            // In una riga: il giorno della settimana e il turno che rendono di
+            // piu'. Chi ha vinto lo decide statsRendimento(), una volta sola,
+            // cosi' questa riga e le due tabelle piu' sotto - che dicono la
+            // stessa cosa per esteso - non possono indicare due vincitori
+            // diversi. Le soglie invece restano qui: i campi dicono chi ha
+            // vinto, non se valga la pena annunciarlo.
+            const gMigliore = rend.migliorGiorno;
+            const tMigliore = rend.migliorTurno;
+            const frasi = [];
+            if (gMigliore && gMigliore.perGg > 0) {
+                // «La domenica»: l'unico giorno femminile della settimana.
+                const art = gMigliore.nome === 'domenica' ? 'La' : 'Il';
+                frasi.push(`${art} ${esc(gMigliore.nome)} è il giorno che rende di più: ${formatCurrency(gMigliore.perGg)} a giornata.`);
+            }
+            if (tMigliore && tMigliore.perOra > 0) {
+                frasi.push(`Il turno migliore è ${esc(tMigliore.nome)}, ${formatCurrency(tMigliore.perOra)} all'ora.`);
+            }
+
+            // LA CORSA PIU' GROSSA DELL'ANNO
+            // E' un record come gli altri, e la cifra sintesiAnno() ce l'ha
+            // gia': la trova nello stesso giro in cui legge i movimenti
+            // dell'anno. Ma a differenza dei quattro riquadri non apre niente -
+            // il registro si filtra per giornata, non per singola corsa -
+            // quindi e' una riga di testo: la griglia resta di quattro e il
+            // blocco non cresce di mezzo schermo per una cifra sola.
+            const grossa = s.corsaPiuGrossa;
+            const quandoGrossa = (grossa && /^\d{4}-\d{2}-\d{2}$/.test(String(grossa.data)))
+                ? `, ${giornoScritto(grossa.data)}`
+                : '';
+
+            return `
+                <div class="print-break">
+                    <p class="etichetta block">I record dell'anno</p>
+                    <p class="text-[11px] font-medium text-gray-400 no-print mt-0.5">tocca per aprire quella giornata o quel mese</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                        ${rend.giornoRecord ? riquadroGiornata(rend.giornoRecord, true) : manca('Nessuna giornata con incassi in questo anno.')}
+                        ${s.meseMigliore ? riquadroMese(s.meseMigliore, true) : manca('Nessun mese con incassi in questo anno.')}
+                        ${rend.giornoPeggiore ? riquadroGiornata(rend.giornoPeggiore, false) : manca('Serve più di una giornata lavorata per il confronto.')}
+                        ${s.mesePeggiore ? riquadroMese(s.mesePeggiore, false) : manca('Serve più di un mese lavorato per il confronto.')}
+                    </div>
+                    ${grossa ? `
+                        <p class="text-sm font-bold text-gray-500 mt-3">La corsa più grossa: <span class="font-black text-gray-900">${formatCurrency(grossa.importo)}</span>${quandoGrossa}.</p>
+                    ` : ''}
+                    <!-- Con zero giornate lavorate la riga diceva «Confronto
+                         sugli incassi lordi delle 0 giornate con almeno una
+                         corsa»: succede in un'annata in cui tutte le entrate
+                         valgono 0,00 €, dove i riquadri ci sono ma non c'e'
+                         nessun confronto da spiegare. -->
+                    ${rend.giornateLavorate > 0 ? `<p class="text-[11px] font-medium text-gray-400 mt-2">${rend.giornateLavorate === 1
+                        ? 'Per adesso c\'è una sola giornata con almeno una corsa.'
+                        : `Confronto sugli incassi lordi delle ${rend.giornateLavorate} giornate con almeno una corsa.`} I riposi non sono giornate andate male.</p>` : ''}
+                    <!-- Qui c'era il tasto «Apri il Rendimento»: quella scheda
+                         non esiste piu' e i suoi due conti stanno in questa
+                         stessa schermata, poche righe piu' in basso. -->
+                    ${frasi.length ? `<p class="text-xs font-bold text-gray-500 mt-3">${frasi.join(' ')}</p>` : ''}
+                </div>`;
+        }
+
+        // A CHE ORA INCASSI DI PIU'
+        // Le sei fasce di statsFasceOrarie(), in ordine di orologio. Due piani
+        // per fascia - l'orario e la cifra sopra, la barra sotto - e nessuna
+        // larghezza fissa: a 320 punti una riga sola con orario, barra e cifra
+        // o sborda o taglia la cifra.
+        // La barra e' un fondo colorato, e in stampa i fondi spesso non si
+        // stampano: la cifra sta nella riga sopra, sempre, non dentro la barra.
+        function bloccoFasceAnno(f) {
+            // L'articolo di ogni fascia sta qui e non in FASCE_ORARIE perche'
+            // e' un fatto di lingua del disegno, non un dato del conto: «la
+            // sera», «il pomeriggio», «il dopo cena».
+            const ART = { n0: 'la', m4: 'la', m8: 'la', p12: 'il', s16: 'la', s20: 'il' };
+            const nome = (x) => `${ART[x.id] || 'la'} ${esc(x.nome)}`;
+            // Gli estremi si scrivono come li legge un tassista: la fascia
+            // 20-23 e' «20–24», cioe' fino a mezzanotte.
+            const orario = (x) => `${String(x.da).padStart(2, '0')}–${String(x.a + 1).padStart(2, '0')}`;
+            // Mai zero al denominatore: le barre ci dividono. Sono sempre sei,
+            // quindi Math.max non puo' restituire -Infinity.
+            const maxF = Math.max(1, ...f.fasce.map(x => x.incassi));
+
+            const sintesi = !f.migliore ? '' :
+                `Il forte è ${nome(f.migliore)} (${orario(f.migliore)}): ${formatCurrency(f.migliore.incassi)} in ${f.migliore.nCorse} cors${f.migliore.nCorse === 1 ? 'a' : 'e'}.`
+                + (f.peggiore
+                    ? ` La fascia più fiacca è ${nome(f.peggiore)} (${orario(f.peggiore)}).`
+                    // Non «troppe poche corse»: sotto un anno da duecento
+                    // corse sembrerebbe una contraddizione. Il conto che non
+                    // torna e' per fascia, e si dice qual e'.
+                    : ` Per dire quale fascia rende meno servono almeno ${f.sogliaPeggiore} corse in almeno due fasce.`);
+
+            // DOVE ARRIVANO LE CORSE GROSSE
+            // Un'altra domanda da «dove incasso di piu'»: una fascia con poche
+            // corse ma lunghe ha il €/corsa piu' alto senza essere il forte
+            // dell'anno - e' la stazione la mattina presto contro il viavai del
+            // tardo pomeriggio. Quando invece e' la stessa fascia del forte lo
+            // si dice, se no sembrerebbero due cifre in disaccordo; ma la
+            // fascia si nomina in tutti e due i casi, perche' fra questa riga e
+            // il forte c'e' la frase della piu' fiacca, e un «e' anche quella»
+            // si leggerebbe riferito a lei.
+            let ricca = '';
+            if (f.piuRicca) {
+                const chi = `${nome(f.piuRicca)} (${orario(f.piuRicca)})`;
+                const quanto = `${formatCurrency(f.piuRicca.mediaCorsa)} a corsa`;
+                ricca = (f.migliore && f.piuRicca.id === f.migliore.id)
+                    ? `${chi} è anche la fascia con le corse più grosse: ${quanto}.`
+                    : `La fascia con le corse più grosse è ${chi}: ${quanto}.`;
+                // «la sera» diventa «La sera»: l'articolo arriva minuscolo da
+                // nome(), che lo scrive per le frasi dove sta in mezzo.
+                ricca = ricca.charAt(0).toUpperCase() + ricca.slice(1);
+            }
+
+            const barre = f.fasce.map(x => `
+                <div>
+                    <div class="flex items-baseline justify-between gap-3">
+                        <span class="text-xs font-black uppercase tracking-wider text-gray-500"><span class="tabular-nums">${orario(x)}</span> ${esc(x.nome)}</span>
+                        <span class="text-sm font-black text-gray-900 whitespace-nowrap">${formatCurrency(x.incassi)}</span>
+                    </div>
+                    <div class="h-2 bg-gray-100 rounded-full overflow-hidden mt-1.5">
+                        <div class="h-full bg-yellow-400 rounded-full" style="width:${x.incassi > 0 ? Math.max(2, (x.incassi / maxF) * 100) : 0}%"></div>
+                    </div>
+                    <p class="text-[11px] font-medium text-gray-400 mt-1">${x.nCorse
+                        ? `${x.nCorse} cors${x.nCorse === 1 ? 'a' : 'e'} · ${formatCurrency(x.mediaCorsa)} a corsa`
+                        : 'nessuna corsa'}${f.migliore && x.id === f.migliore.id ? ' · <span class="text-green-700 font-bold">la migliore</span>' : ''}${f.peggiore && x.id === f.peggiore.id ? ' · <span class="text-red-700 font-bold">la più fiacca</span>' : ''}</p>
+                </div>`).join('');
+
+            return `
+                <div class="print-break">
+                    <p class="etichetta block">A che ora incassi di più</p>
+                    <!-- Questa riga non e' una rifinitura: l'ora salvata sul
+                         movimento e' quella in cui la corsa e' stata
+                         REGISTRATA. Chi legge «sera» penserebbe all'ora della
+                         corsa, e non e' la stessa cosa. -->
+                    <p class="text-[11px] font-medium text-gray-400 mt-0.5">L'ora è quella in cui hai registrato la corsa, non per forza quella in cui l'hai fatta.</p>
+                    ${f.nCorse === 0 ? `
+                        <p class="text-sm text-gray-400 mt-3">Nessuna corsa registrata in questo anno.</p>
+                    ` : f.conOra === 0 ? `
+                        <p class="text-sm text-gray-400 mt-3">Le corse di questo anno non hanno l'ora salvata: questa parte si riempie con le corse registrate dall'app.</p>
+                    ` : `
+                        <p class="text-sm font-bold text-gray-500 mb-3 mt-2">${sintesi}</p>
+                        ${ricca ? `<p class="text-xs font-bold text-gray-500 mb-3">${ricca}</p>` : ''}
+                        ${f.senzaOra > 0 ? `<p class="text-[11px] font-medium text-gray-400 mb-3">${f.senzaOra} cors${f.senzaOra === 1 ? 'a' : 'e'} senza ora non ${f.senzaOra === 1 ? 'è contata' : 'sono contate'} qui.</p>` : ''}
+                        <div class="space-y-3">${barre}</div>
+                    `}
+                </div>`;
+        }
+
+        // ============================================================
+        //  CHE TURNO E CHE GIORNO RENDONO DI PIU'
+        //  Erano la scheda «Rendimento», una voce a se' nel cassetto di
+        //  Gestione. Rispondono pero' alla stessa domanda delle fasce orarie
+        //  qui sopra, e per leggerle tutte e tre bisognava cambiare
+        //  schermata: adesso stanno di fila - fascia oraria, giorno della
+        //  settimana, tipo di turno - e la scheda non c'e' piu'.
+        //  Dentro un pieghevole, perche' il riepilogo dell'anno era gia' alto
+        //  quasi quattro schermate di telefono e con la tabella dei turni di
+        //  un'annata piena ne fa sei. Ma APERTO di norma: un details chiuso
+        //  non stampa quello che ha dentro, e il foglio di fine anno dev'essere
+        //  completo. Chi non lo vuole lo chiude una volta e la scelta resta
+        //  (taxi_apri_resa), come per i corrispettivi giorno per giorno.
+        // ============================================================
+        function bloccoResaAnno(rend) {
+            return `
+                <details class="print-break" ${apertoPieghevole('resa', true) ? 'open' : ''} ontoggle="ricordaPieghevole('resa', this.open)">
+                    <summary class="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none">
+                        <div>
+                            <p class="etichetta block">Che turno e che giorno rendono di più</p>
+                            <p class="text-[11px] font-medium text-gray-400 mt-0.5">La resa per tipo di turno e per giorno della settimana.</p>
+                        </div>
+                        <span class="text-xs font-black text-gray-400 no-print">apri / chiudi</span>
+                    </summary>
+                    ${rend.giorniLavorati === 0 ? `
+                        <!-- Lo stato vuoto della scheda che non c'e' piu',
+                             parola per parola: senza turni non c'e' niente da
+                             contare, e uno stato vuoto deve dire da dove si
+                             comincia. Il tasto non si stampa: su un foglio un
+                             comando non ci va. -->
+                        <div class="text-center py-6">
+                            <p class="text-gray-400 font-bold">Nessuna giornata lavorata nel ${annoAttivo()}.</p>
+                            <p class="text-sm text-gray-500 mt-1">I conti partono dal primo turno registrato.</p>
+                            <button onclick="apriCalendario()" class="no-print mt-4 bg-gray-900 hover:bg-gray-800 text-yellow-400 text-sm font-black px-5 py-3 rounded-xl">Apri il Calendario</button>
+                        </div>
+                    ` : `
+                        <div class="space-y-5 mt-3">
+                            ${bloccoTurniAnno(rend)}
+                            ${bloccoSettimanaAnno(rend)}
+                        </div>
+                    `}
+                </details>`;
+        }
+
+        // PER TIPO DI TURNO
+        // La tabella com'era, cifra per cifra, ma rivestita: li' era una scheda
+        // bianca di primo livello, qui sta gia' dentro la scheda bianca del
+        // riepilogo, e una scheda dentro una scheda non si capisce dove
+        // comincia. Titolo in etichetta come le sorelle del riepilogo.
+        // L'overflow-x-auto resta: sette colonne a 320 punti non ci stanno e si
+        // scorre di lato, come nei corrispettivi.
+        function bloccoTurniAnno(rend) {
+            // Mai zero al denominatore: le barre ci dividono.
+            const maxOra = Math.max(1, ...rend.listaTurni.map(t => t.perOra));
+
+            return `
+                <div class="print-break">
+                    <p class="etichetta block">Per tipo di turno</p>
+                    <p class="text-[11px] font-medium text-gray-400 mt-0.5">Ordinati per incasso orario. Le ore sono quelle del turno, non quelle effettivamente in strada.</p>
+                    <div class="overflow-x-auto mt-2">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-gray-100 text-gray-600 text-xs uppercase tracking-wider">
+                                <tr>
+                                    <th class="p-3 font-bold">Turno</th>
+                                    <th class="p-3 font-bold text-right">Giorni</th>
+                                    <th class="p-3 font-bold text-right">Corse/gg</th>
+                                    <th class="p-3 font-bold text-right">€ a corsa</th>
+                                    <th class="p-3 font-bold text-right">€ a giornata</th>
+                                    <th class="p-3 font-bold text-right">€ all'ora</th>
+                                    <th class="p-3 font-bold w-1/4"></th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                ${rend.listaTurni.map(t => `
+                                    <tr class="hover:bg-yellow-50">
+                                        <td class="p-3 font-bold text-gray-800">${esc(t.nome)}</td>
+                                        <td class="p-3 text-right text-gray-600">${t.gg}</td>
+                                        <td class="p-3 text-right text-gray-600">${t.corseGg.toFixed(1)}</td>
+                                        <td class="p-3 text-right text-gray-600">${formatCurrency(t.perCorsa)}</td>
+                                        <td class="p-3 text-right font-bold text-gray-900">${formatCurrency(t.perGg)}</td>
+                                        <td class="p-3 text-right font-black text-gray-900">${t.ore ? formatCurrency(t.perOra) : '—'}</td>
+                                        <td class="p-3">
+                                            <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                                                <div class="h-full bg-yellow-400 rounded-full" style="width:${t.ore ? (t.perOra / maxOra) * 100 : 0}%"></div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- L'avvertimento sta con la tabella, non in fondo alla
+                         schermata: e' della stessa famiglia di «l'ora e' quella
+                         in cui hai registrato la corsa», cioe' dice come si
+                         leggono queste cifre qui, non le altre. -->
+                    <p class="text-[11px] font-medium text-gray-400 mt-2 leading-relaxed">
+                        Le medie hanno peso diverso: un turno fatto 20 volte dice meno di uno fatto 77 volte.
+                        Guarda sempre la colonna Giorni prima di trarre conclusioni.
+                    </p>
+                </div>`;
+        }
+
+        // PER GIORNO DELLA SETTIMANA
+        // Le sette barre come stavano nel Rendimento, con due correzioni che
+        // qui pesano piu' di prima, perche' questa e' la pagina che si guarda
+        // sul telefono e si stampa:
+        //  - la riga diventa una griglia (.riga-resa): sotto i 1280 punti le
+        //    due cifre di destra vanno sotto la barra, se no la barra - l'unica
+        //    cosa che si puo' stringere - restava larga zero, sullo schermo e
+        //    sulla carta;
+        //  - il giorno migliore non e' piu' una barra nera. Al buio il nero
+        //    diventa il colore del pannello e la barra spariva: le barre sono
+        //    tutte gialle, come nelle fasce orarie, e il primato si dice a
+        //    parole sotto la barra - come li' si dice «la migliore».
+        function bloccoSettimanaAnno(rend) {
+            const maxDow = Math.max(1, ...rend.perSettimana.map(t => t.perGg));
+            // In guardia: con tutte le entrate a 0,00 € - un'annata che
+            // esiste davvero - migliorGiorno puo' non esserci, e leggergli
+            // .nome farebbe cadere la schermata intera.
+            const migliore = rend.migliorGiorno;
+
+            return `
+                <div class="print-break">
+                    <p class="etichetta block">Per giorno della settimana</p>
+                    <p class="text-[11px] font-medium text-gray-400 mt-0.5">Media degli incassi sulle sole giornate lavorate.</p>
+                    <div class="space-y-3 mt-3">
+                        ${rend.perSettimana.map(g => `
+                            <div class="riga-resa">
+                                <span class="text-xs font-black uppercase tracking-wider text-gray-500 capitalize">${g.nome}</span>
+                                <div>
+                                    <div class="h-6 bg-gray-100 rounded-lg overflow-hidden">
+                                        <div class="h-full bg-yellow-400 rounded-lg" style="width:${(g.perGg / maxDow) * 100}%"></div>
+                                    </div>
+                                    ${migliore && g.nome === migliore.nome ? `<p class="text-[11px] font-bold text-green-700 mt-1">${g.nome === 'domenica' ? 'la migliore' : 'il migliore'}</p>` : ''}
+                                </div>
+                                <div class="resa-cifre flex items-center justify-end gap-3">
+                                    <span class="resa-media text-right text-sm font-black text-gray-900 whitespace-nowrap">${formatCurrency(g.perGg)}</span>
+                                    <span class="resa-conto text-right text-xs font-bold text-gray-400">${g.gg} gg · ${g.corseGg.toFixed(1)} corse</span>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>`;
+        }
+
+        // ============================================================
+        //  GLI ANNI A CONFRONTO
+        //  Scheda a se', fuori dal riepilogo dell'anno scelto: non parla
+        //  dell'anno scelto, parla dell'archivio. Dentro quella scheda le
+        //  righe degli altri anni sembrerebbero un suo dettaglio.
+        //  Niente riga «totale» nell'elenco: le tasse, il budget e il minimale
+        //  INPS sono per anno solare, e una somma di due anni non e' una cifra
+        //  che si possa mettere da nessuna parte. Il totale dell'archivio sta
+        //  nel piede, dove si legge per quello che e'.
+        // ============================================================
+        function bloccoAnniAConfronto() {
+            const c = confrontoAnni();
+            if (!c.anni.length) return '';   // archivio vuoto: niente da disegnare
+            const attivo = String(annoAttivo());
+            const primo = c.anni[0];         // l'elenco e' crescente: il piu' vecchio
+            const inCorsoInElenco = c.anni.some(x => x.anno === c.annoInCorso);
+            const tot = c.anni.reduce((m, x) => ({
+                incassi: m.incassi + x.incassi,
+                nCorse: m.nCorse + x.nCorse,
+                giorni: m.giorni + x.giorniLavorati
+            }), { incassi: 0, nCorse: 0, giorni: 0 });
+
+            const riga = (x) => {
+                const inCorso = x.anno === c.annoInCorso;
+                // L'anno in corso non si confronta per intero con quello
+                // prima: a marzo sembrerebbe un crollo dell'80%. Per quella
+                // riga la percentuale viene da confrontoAnnoPrima(), che taglia
+                // i due periodi allo stesso giorno, e si dichiara «(stessi
+                // giorni)». Se non c'e' niente da confrontare (l'anno prima
+                // vuoto) si ricade sulla percentuale annuale, che per quella
+                // riga e' null e si legge «—»: nessun numero inventato.
+                const cc = inCorso ? confrontoAnnoPrima(x.anno) : null;
+                const perc = cc ? cc.incassiPerc : x.incassiPerc;
+                const rif = cc ? cc.annoPrima : x.annoPrima;
+                const coda = cc ? ' (stessi giorni)' : '';
+                const fr = frecciaVariazione(perc, true);
+                return `
+                    <button onclick="cambiaAnno('${escJs(x.anno)}')" class="w-full text-left riquadro-tinto ${x.anno === attivo ? 'tinta-gialla ' : ''}rounded-xl p-3">
+                        <div class="flex items-baseline justify-between gap-3">
+                            <span class="flex items-baseline gap-2 min-w-0">
+                                <span class="text-lg font-black text-gray-900 tabular-nums">${esc(x.anno)}</span>
+                                ${inCorso ? '<span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">in corso</span>' : ''}
+                            </span>
+                            <span class="cifra-riquadro text-gray-900">${formatCurrency(x.incassi)}</span>
+                        </div>
+                        <div class="h-2 bg-gray-100 rounded-full overflow-hidden mt-1.5">
+                            <div class="h-full bg-yellow-400 rounded-full" style="width:${x.incassi > 0 ? Math.max(2, (x.incassi / c.max.incassi) * 100) : 0}%"></div>
+                        </div>
+                        <div class="flex flex-wrap items-baseline justify-between gap-3 mt-1">
+                            <span class="text-[11px] font-medium text-gray-400">${numeroIT(x.nCorse)} cors${x.nCorse === 1 ? 'a' : 'e'} · ${numeroIT(x.giorniLavorati)} giornat${x.giorniLavorati === 1 ? 'a' : 'e'} · ${formatCurrency(x.mediaCorsa)} a corsa · margine ${formatCurrency(x.saldo)}</span>
+                            ${x.anno === primo.anno
+                                ? '<span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">primo anno</span>'
+                                : `<span class="text-[11px] font-bold ${fr.classe}">${fr.testo}${rif ? ` sul ${esc(rif)}${coda}` : ''}</span>`}
+                        </div>
+                    </button>`;
+            };
 
             return `
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h3 class="text-lg font-black text-gray-900">Gli anni a confronto</h3>
+                        <p class="text-xs text-gray-500">Un anno per riga, dal più recente.<span class="no-print"> Tocca un anno per vederlo tutto.</span></p>
+                    </div>
+                    <div class="p-5 space-y-3">
+                        ${c.anni.slice().reverse().map(x => riga(x)).join('')}
+                        ${inCorsoInElenco && c.annoInCorso !== primo.anno ? `
+                            <p class="text-xs font-bold text-gray-500">Il ${esc(c.annoInCorso)} è in corso: la sua differenza è contata sui giorni già passati, non sull'anno intero.</p>
+                        ` : ''}
+                    </div>
+                    <div class="px-5 py-4 border-t border-gray-100">
+                        ${c.bastano ? `
+                            <p class="text-xs font-bold text-gray-500">In tutto, dal ${esc(primo.anno)}: ${formatCurrency(tot.incassi)} · ${numeroIT(tot.nCorse)} cors${tot.nCorse === 1 ? 'a' : 'e'} · ${numeroIT(tot.giorni)} giornat${tot.giorni === 1 ? 'a lavorata' : 'e lavorate'}.</p>
+                        ` : `
+                            <p class="text-xs font-bold text-gray-500">Per adesso c'è solo il ${esc(primo.anno)}. Dall'anno prossimo questa parte si riempie da sola: una riga per annata, con la differenza sull'anno prima.</p>
+                        `}
+                    </div>
+                </div>`;
+        }
+
+        // L'INTESTAZIONE DEL FOGLIO
+        // A schermo il titolo e l'anno ci sono gia' due volte - nella testata
+        // della schermata e nella pastiglia - ma sulla carta non c'e' niente
+        // di tutto quello, e un riepilogo di fine anno senza nome ne' partita
+        // IVA e' un foglio anonimo. Si vede solo in stampa (.solo-stampa).
+        function testataStampaAnno(anno) {
+            const oggiScritto = new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            return `
+                <div class="solo-stampa px-5 py-4 border-b border-gray-200">
+                    <div class="flex flex-wrap items-baseline justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-bold uppercase tracking-wider text-gray-500">TaxiManager</p>
+                            <h3 class="text-lg font-black text-gray-900">Riepilogo dell'anno ${esc(String(anno))}</h3>
+                        </div>
+                        <p class="text-xs text-gray-500">Stampa: ${oggiScritto}</p>
+                    </div>
+                    <div class="mt-3">${intestazioneTassista()}</div>
+                </div>`;
+        }
+
+        // SI STAMPA COL TOTALE SCOPERTO
+        // L'occhio nasce chiuso (window.incassoVisibile parte falso), e
+        // cifraEuroCoperta() decide quando si disegna: un foglio stampato
+        // cosi' porta cinque asterischi al posto del numero piu' importante
+        // dell'anno, e nessun CSS puo' rimediare dopo. Quindi si scopre, si
+        // ridisegna, si stampa e si rimette com'era.
+        // L'occhio serve a non far leggere il totale a chi sta dietro mentre
+        // il telefono e' sul supporto; un foglio lo stampi apposta, e sei tu
+        // a tenerlo in mano.
+        // La scelta dell'occhio NON si tocca: si cambia solo la copia in
+        // memoria, mai la riga in localStorage, cosi' alla riapertura
+        // l'incasso e' coperto come prima.
+        function stampaRiepilogo() {
+            const coperto = !window.incassoVisibile;
+            if (coperto) { window.incassoVisibile = true; renderContent(); }
+            // rimetti() si puo' chiamare due volte senza fare danni, e serve:
+            // Safari su iPhone non manda sempre «afterprint» (se la stampa si
+            // annulla dal foglio di condivisione, per esempio), e senza la
+            // rete di sicurezza del timer l'incasso resterebbe scoperto fino
+            // al disegno dopo. Chi arriva primo stacca l'ascolto e rimette.
+            let fatto = false;
+            const rimetti = () => {
+                if (fatto) return;
+                fatto = true;
+                window.removeEventListener('afterprint', rimetti);
+                if (!coperto) return;
+                window.incassoVisibile = false;
+                renderContent();
+            };
+            window.addEventListener('afterprint', rimetti);
+            // La rete di sicurezza si arma PRIMA di stampare. Se window.print()
+            // solleva un'eccezione - da verificare sull'iPhone in modalita'
+            // standalone, dove la stampa passa dal foglio di condivisione di
+            // iOS - armarla dopo vorrebbe dire non armarla affatto: niente
+            // timer, «afterprint» che non arriva mai, ascolto appeso e la
+            // cifra grande in chiaro sullo schermo fino al disegno successivo,
+            // col telefono sul supporto. Cioe' proprio quello che l'occhio
+            // serve a evitare. Sembra una riga inutile: non lo e'.
+            setTimeout(rimetti, 2000);
+            try {
+                window.print();
+            } catch (e) {
+                // La stampa non e' partita: non c'e' niente da aspettare, si
+                // rimette subito. rimetti() regge la seconda chiamata del
+                // timer senza fare danni.
+                rimetti();
+            }
+        }
+
+        // Riepilogo annuale: stessa struttura di quello mensile, ma con i mesi al posto dei giorni
+        function renderRiepilogoAnnuale() {
+            const anno = annoAttivo();
+            // Una sola sintesi per disegno, e i pezzi si passano ai blocchi:
+            // dentro ci sono aggrega(), serieAnnuale(), statsRendimento() e le
+            // fasce orarie, e chiederla in ogni blocco vorrebbe dire rileggere
+            // l'archivio quattro volte per la stessa schermata.
+            const s = sintesiAnno();
+            const d = s.d;
+            const serie = s.serie;
+
+            const maxIncasso = Math.max(1, ...serie.map(x => x.incassi));
+
+            // Giornate lavorate, giorni di riposo e le due medie vengono tutte
+            // da sintesiAnno(), che le ha gia': giorni diversi con almeno una
+            // corsa, turni di riposo, l'incasso diviso le giornate e diviso i
+            // mesi lavorati. Qui si rifacevano a mano (prima leggendo
+            // addirittura window.dailyRecords), cioe' la stessa regola scritta
+            // una seconda volta proprio nel punto in cui si vede: il giorno in
+            // cui le due non fossero d'accordo non se ne accorgerebbe nessuno.
+            const giorniLavorati = s.giorniLavorati;
+            const riposi = s.riposi;
+            const mediaGiorno = s.mediaGiorno;
+            const mediaMese = s.mediaMese;
+
+            // Il verdetto e il confronto riga per riga guardano lo stesso
+            // tratto di calendario: stanno insieme, in cima, prima del grafico.
+            // Se l'anno prima non ha niente da confrontare non si disegnano
+            // ne' l'uno ne' l'altro, e il contenitore non lascia un buco.
+            const verdetto = bloccoVerdettoAnno(anno, s.completo);
+            const confronto = bloccoConfrontoAnnoPrima(String(anno));
+
+            return `
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break">
+                    ${testataStampaAnno(anno)}
                     <!-- Nessuna pastiglia dell'anno qui dentro: la testata della
                          schermata ne ha gia' una, e il titolo dice l'anno. Due
                          comandi identici a mezzo schermo di distanza facevano
                          solo chiedere quale dei due contasse. -->
-                    ${testataPeriodo('', '', d, `${giorniLavorati} giorni lavorati`)}
+                    ${testataPeriodo('', '', d, `${giorniLavorati} giorn${giorniLavorati === 1 ? 'o lavorato' : 'i lavorati'}`)}
 
                     <div class="p-5 space-y-5">
-                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaMese)} al mese · ${riposi} giorni di riposo</p>
+                        <p class="text-sm font-bold text-gray-500">${formatCurrency(mediaMese)} al mese · ${riposi} giorn${riposi === 1 ? 'o' : 'i'} di riposo</p>
+
+                        <!-- Com'e' andata, in una frase, e subito sotto le righe
+                             che la spiegano: prima il confronto stava sotto il
+                             grafico, cioe' due schermate piu' in basso. -->
+                        ${verdetto || confronto ? `<div class="space-y-3 print-break">${verdetto}${confronto}</div>` : ''}
 
                         <!-- Grafico incassi mese per mese: tocca una barra per aprire quel mese -->
                         <div>
@@ -9937,9 +10994,9 @@
                                 <p class="etichetta block">Incassi mese per mese</p>
                                 <p class="text-[11px] font-medium text-gray-400 no-print mt-0.5">tocca una barra per aprire il mese</p>
                             </div>
-                            <div class="flex items-end gap-1 h-32 border-b-2 border-gray-200">
+                            <div class="grafico-stampa flex items-end gap-1 h-32 border-b-2 border-gray-200">
                                 ${serie.map(x => `
-                                    <div onclick="setDashMese('${escJs(x.ym)}')" title="${nomeMese(x.mese)}: ${x.nCorse > 0 ? formatCurrency(x.incassi) + ' · ' + x.nCorse + ' corse' : 'nessun incasso'}"
+                                    <div onclick="setDashMese('${escJs(x.ym)}')" title="${nomeMese(x.mese)}: ${x.nCorse > 0 ? formatCurrency(x.incassi) + ' · ' + x.nCorse + ' cors' + (x.nCorse === 1 ? 'a' : 'e') : 'nessun incasso'}"
                                          class="flex-1 h-full flex flex-col justify-end cursor-pointer group">
                                         <div class="w-full rounded-t-sm transition-colors ${x.ym === meseSelezionato() ? 'bg-gray-900' : (x.incassi > 0 ? 'bg-yellow-400 group-hover:bg-yellow-500' : 'bg-gray-100')}"
                                              style="height:${x.incassi > 0 ? Math.max(3, (x.incassi / maxIncasso) * 100) : 3}%"></div>
@@ -9951,7 +11008,15 @@
                             </div>
                         </div>
 
-                        ${bloccoConfrontoAnnoPrima(String(anno))}
+                        ${bloccoRecordAnno(s)}
+
+                        ${bloccoFasceAnno(s.fasce)}
+
+                        <!-- Subito dopo le fasce orarie: «quando rendo di piu'»
+                             si legge tutto di fila - fascia oraria, giorno
+                             della settimana, tipo di turno - prima di passare
+                             a come hanno pagato e a dove sono andati i soldi. -->
+                        ${bloccoResaAnno(s.rend)}
 
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
                             <div class="space-y-3">
@@ -9965,7 +11030,7 @@
                                     ${d.uscite > 0 ? '<p class="text-xs font-bold text-gray-400 no-print">tocca per il dettaglio</p>' : ''}
                                 </div>
                                 ${bloccoSpesePerCategoria(d, 'anno', 'Nessuna spesa in questo anno.')}
-                                <div class="grid grid-cols-2 gap-3 pt-1">
+                                <div class="grid grid-cols-2 gap-3 pt-1 print-break">
                                     ${boxDato('Corse', `${d.nCorse}`)}
                                     ${boxDato('Ore lavorate', `${oreScritte(d.ore)} h`)}
                                     ${boxDato('Turni', `${d.nTurni}`)}
@@ -9974,24 +11039,15 @@
                                     ${boxDato('Media oraria', formatCurrency(d.mediaOra))}
                                     ${boxDato('Media a corsa', formatCurrency(d.mediaCorsa))}
                                     ${boxDato('Media mensile', formatCurrency(mediaMese))}
+                                    <!-- Quante corse in una giornata di lavoro: una
+                                         cifra dopo la virgola, con la virgola
+                                         italiana. Senza giornate lavorate non e'
+                                         zero, e' una cifra che non c'e'. -->
+                                    ${boxDato('Corse a giornata', giorniLavorati ? (d.nCorse / giorniLavorati).toFixed(1).replace('.', ',') : '—')}
                                 </div>
                             </div>
                         </div>
 
-                        ${migliore ? `
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <button onclick="setDashMese('${escJs(migliore.ym)}')" class="text-left riquadro-tinto tinta-verde rounded-xl p-3">
-                                    <p class="text-xs font-black uppercase tracking-wider text-green-700">Mese migliore</p>
-                                    <p class="text-sm font-black text-gray-900">${nomeMese(migliore.mese)} · ${formatCurrency(migliore.incassi)}</p>
-                                    <p class="text-xs font-bold text-gray-500">${migliore.nCorse} corse</p>
-                                </button>
-                                <button onclick="setDashMese('${escJs(peggiore.ym)}')" class="text-left riquadro-tinto tinta-rossa rounded-xl p-3">
-                                    <p class="text-xs font-black uppercase tracking-wider text-red-700">Mese peggiore</p>
-                                    <p class="text-sm font-black text-gray-900">${nomeMese(peggiore.mese)} · ${formatCurrency(peggiore.incassi)}</p>
-                                    <p class="text-xs font-bold text-gray-500">${peggiore.nCorse} corse</p>
-                                </button>
-                            </div>
-                        ` : ''}
                     </div>
                 </div>`;
         }
@@ -11868,7 +12924,6 @@
             categorie:  'bg-amber-100 text-amber-700',
             scadenze:   'bg-red-100 text-red-700',
             auto:       'bg-indigo-100 text-indigo-700',
-            rendimento: 'bg-green-100 text-green-700',
             report:     'bg-stone-100 text-stone-600',
             versamenti: 'bg-green-100 text-green-700',
             note:       'bg-purple-100 text-purple-700',
@@ -11884,7 +12939,7 @@
                     <header class="flex items-center justify-between gap-x-3 mb-2">
                         <div class="min-w-0 flex-1">
                             <h2 class="titolo-schermata font-black text-gray-900 tracking-tight">Gestione</h2>
-                            <p class="text-gray-500 text-[13px] font-medium mt-0.5 leading-relaxed">Spese, scadenze, auto, rendimento, commercialista e backup.</p>
+                            <p class="text-gray-500 text-[13px] font-medium mt-0.5 leading-relaxed">Spese, scadenze, auto, commercialista e backup.</p>
                         </div>
                         ${pillolaAnno('altro')}
                     </header>
@@ -11972,7 +13027,15 @@
         function renderSchedaAndamento() {
             return `
                 <div class="fade-in space-y-6 max-w-7xl mx-auto">
-                    <header class="flex justify-between items-center gap-x-3">
+                    <!-- Sull'anno questa testata non va sul foglio: il titolo, la
+                         pastiglia dell'anno e la riga del Cloud sono comandi e
+                         stati dello schermo, e sulla carta al loro posto c'e'
+                         l'intestazione di testataStampaAnno() col nome e la
+                         partita IVA. Lasciandocela, il foglio cominciava con
+                         una pagina quasi bianca: la scheda dell'anno non ci
+                         stava piu' sotto e saltava a quella dopo. Su giorno e
+                         mese non cambia niente. -->
+                    <header class="flex justify-between items-center gap-x-3${periodoDash() === 'anno' ? ' no-print' : ''}">
                         <div class="min-w-0 flex-1">
                             <h2 class="titolo-schermata font-black text-gray-900 tracking-tight leading-tight">Andamento ${annoAttivo()}</h2>
                             <p class="text-gray-500 text-[13px] font-medium mt-0.5 flex items-center gap-1.5 truncate">
@@ -11983,6 +13046,20 @@
                         ${pillolaAnno('dash')}
                     </header>
 
+                    <!-- Stampare serve sull'anno: il foglio di fine anno e'
+                         quello che si porta via. Un giorno o un mese si
+                         guardano a schermo, e un tasto sempre acceso sarebbe
+                         un tasto che non si usa mai. Sta su una riga sua e non
+                         accanto al titolo: a 320 punti, col titolo e la
+                         pastiglia dell'anno, il terzo comando non ci sta. -->
+                    ${periodoDash() === 'anno' ? `
+                        <div class="flex justify-end no-print">
+                            <button onclick="stampaRiepilogo()" class="shrink-0 bg-yellow-400 hover:bg-yellow-500 text-gray-900 font-black px-4 py-2.5 rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2 whitespace-nowrap">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                                Stampa / PDF
+                            </button>
+                        </div>` : ''}
+
                     ${avvisoManutenzione()}
                     ${avvisoScadenze()}
 
@@ -11990,6 +13067,11 @@
                     ${periodoDash() === 'giorno' ? renderRiepilogoGiornaliero()
                       : periodoDash() === 'mese' ? renderRiepilogoMensile()
                       : renderRiepilogoAnnuale()}
+
+                    <!-- Gli anni uno accanto all'altro: una scheda a se', solo
+                         sull'anno. Non sta dentro il riepilogo perche' non
+                         parla dell'anno scelto, parla dell'archivio. -->
+                    ${periodoDash() === 'anno' ? bloccoAnniAConfronto() : ''}
 
                     <!-- Sotto il riepilogo, non sopra: e' quello che si guarda prima -->
                     ${periodoDash() !== 'giorno' ? bloccoCarburanteAlKm(meseSelezionato(), annoAttivo()) : ''}
@@ -12293,140 +13375,6 @@
                             </table>
                         </div>
                     </div>
-                </div>
-            `;
-        }
-
-        function renderSchedaRendimento() {
-            const rd = statsRendimento();
-            const maxOra = Math.max(1, ...rd.listaTurni.map(t => t.perOra));
-            const maxDow = Math.max(1, ...rd.perSettimana.map(t => t.perGg));
-            const migliorTurno = rd.listaTurni.filter(t => t.ore > 0)[0];
-            const migliorGiorno = rd.perSettimana.slice().sort((a, b) => b.perGg - a.perGg)[0];
-
-            return `
-                <div class="fade-in space-y-6 max-w-7xl mx-auto">
-                    ${intestazioneGestione('rendimento')}
-
-                    <header class="mb-2 flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                        <h2 class="titolo-schermata font-black text-gray-900 tracking-tight">Rendimento</h2>
-                        <p class="text-gray-500 text-[13px] font-medium mt-0.5">Resa per turno e per giorno della settimana nel ${annoAttivo()}.</p>
-                        </div>
-                        ${pillolaAnno('rend')}
-                    </header>
-
-                    ${rd.giorniLavorati === 0 ? `
-                        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 text-center">
-                            <p class="text-gray-400 font-bold">Nessuna giornata lavorata nel ${annoAttivo()}.</p>
-                            <!-- Uno stato vuoto deve dire da dove si comincia:
-                                 senza turni qui non c'e' niente da contare. -->
-                            <p class="text-sm text-gray-500 mt-1">I conti partono dal primo turno registrato.</p>
-                            <button onclick="apriCalendario()" class="mt-4 bg-gray-900 hover:bg-gray-800 text-yellow-400 text-sm font-black px-5 py-3 rounded-xl">Apri il Calendario</button>
-                        </div>
-                    ` : `
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        ${migliorTurno ? `
-                            <div class="bg-gray-900 text-white p-5 rounded-2xl shadow-md border-l-4 border-yellow-400">
-                                <p class="text-xs text-yellow-400 font-black uppercase tracking-wider mb-1">Turno più redditizio</p>
-                                <p class="text-xl font-black leading-tight">${esc(migliorTurno.nome)}</p>
-                                <p class="text-sm font-bold text-gray-300">${formatCurrency(migliorTurno.perOra)}/ora · ${formatCurrency(migliorTurno.perGg)} a giornata · ${migliorTurno.gg} giorni</p>
-                            </div>
-                        ` : ''}
-                        <div class="bg-white p-5 rounded-2xl shadow-sm border-l-4 border-yellow-400">
-                            <p class="text-xs text-gray-400 font-black uppercase tracking-wider mb-1">Giorno migliore</p>
-                            <p class="text-xl font-black text-gray-900 capitalize leading-tight">${migliorGiorno.nome}</p>
-                            <p class="text-sm font-bold text-gray-500">${formatCurrency(migliorGiorno.perGg)} a giornata · ${migliorGiorno.gg} giorni lavorati</p>
-                        </div>
-                    </div>
-
-                    ${rd.giornoRecord ? `
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <button onclick="vaiAlGiorno('${escJs(rd.giornoRecord.data)}')" class="text-left riquadro-tinto tinta-verde rounded-2xl p-5">
-                                <p class="text-xs text-green-700 font-black uppercase tracking-wider mb-1">Giornata record dell'anno</p>
-                                <p class="text-2xl font-black text-gray-900 leading-tight">${formatCurrency(rd.giornoRecord.tot)}</p>
-                                <p class="text-sm font-bold text-gray-700 capitalize">${dataEstesa(rd.giornoRecord.data)}</p>
-                                <p class="text-xs font-bold text-gray-500">${rd.giornoRecord.nCorse} corse${rd.giornoRecord.turno ? ' · ' + esc(rd.giornoRecord.turno) : ''}${rd.giornoRecord.ore ? ' · ' + formatCurrency(rd.giornoRecord.tot / rd.giornoRecord.ore) + '/ora' : ''}</p>
-                            </button>
-                            ${rd.giornoPeggiore ? `
-                                <button onclick="vaiAlGiorno('${escJs(rd.giornoPeggiore.data)}')" class="text-left riquadro-tinto tinta-rossa rounded-2xl p-5">
-                                    <p class="text-xs text-red-700 font-black uppercase tracking-wider mb-1">Giornata peggiore</p>
-                                    <p class="text-2xl font-black text-gray-900 leading-tight">${formatCurrency(rd.giornoPeggiore.tot)}</p>
-                                    <p class="text-sm font-bold text-gray-700 capitalize">${dataEstesa(rd.giornoPeggiore.data)}</p>
-                                    <p class="text-xs font-bold text-gray-500">${rd.giornoPeggiore.nCorse} corse${rd.giornoPeggiore.turno ? ' · ' + esc(rd.giornoPeggiore.turno) : ''}${rd.giornoPeggiore.ore ? ' · ' + formatCurrency(rd.giornoPeggiore.tot / rd.giornoPeggiore.ore) + '/ora' : ''}</p>
-                                </button>
-                            ` : `
-                                <div class="bg-gray-50 border border-gray-200 rounded-2xl p-5 flex items-center">
-                                    <p class="text-sm font-bold text-gray-400">Serve più di una giornata lavorata per il confronto.</p>
-                                </div>
-                            `}
-                        </div>
-                        <p class="text-xs font-bold text-gray-400 -mt-2 no-print">Confronto sugli incassi lordi delle ${rd.giornateLavorate} giornate con almeno una corsa. Tocca una scheda per aprire quel giorno.</p>
-                    ` : ''}
-
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break">
-                        <div class="px-5 py-4 border-b border-gray-100">
-                            <h3 class="text-lg font-black text-gray-900">Per tipo di turno</h3>
-                            <p class="text-xs text-gray-500">Ordinati per incasso orario. Le ore sono quelle del turno, non quelle effettivamente in strada.</p>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-left text-sm">
-                                <thead class="bg-gray-100 text-gray-600 text-xs uppercase tracking-wider">
-                                    <tr>
-                                        <th class="p-3 font-bold">Turno</th>
-                                        <th class="p-3 font-bold text-right">Giorni</th>
-                                        <th class="p-3 font-bold text-right">Corse/gg</th>
-                                        <th class="p-3 font-bold text-right">€ a corsa</th>
-                                        <th class="p-3 font-bold text-right">€ a giornata</th>
-                                        <th class="p-3 font-bold text-right">€ all'ora</th>
-                                        <th class="p-3 font-bold w-1/4"></th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-gray-100">
-                                    ${rd.listaTurni.map(t => `
-                                        <tr class="hover:bg-yellow-50">
-                                            <td class="p-3 font-bold text-gray-800">${esc(t.nome)}</td>
-                                            <td class="p-3 text-right text-gray-600">${t.gg}</td>
-                                            <td class="p-3 text-right text-gray-600">${t.corseGg.toFixed(1)}</td>
-                                            <td class="p-3 text-right text-gray-600">${formatCurrency(t.perCorsa)}</td>
-                                            <td class="p-3 text-right font-bold text-gray-900">${formatCurrency(t.perGg)}</td>
-                                            <td class="p-3 text-right font-black text-gray-900">${t.ore ? formatCurrency(t.perOra) : '—'}</td>
-                                            <td class="p-3">
-                                                <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                                    <div class="h-full bg-yellow-400 rounded-full" style="width:${t.ore ? (t.perOra / maxOra) * 100 : 0}%"></div>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    `).join('')}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden print-card print-break">
-                        <div class="px-5 py-4 border-b border-gray-100">
-                            <h3 class="text-lg font-black text-gray-900">Per giorno della settimana</h3>
-                            <p class="text-xs text-gray-500">Media degli incassi sulle sole giornate lavorate.</p>
-                        </div>
-                        <div class="p-5 space-y-3">
-                            ${rd.perSettimana.map(g => `
-                                <div class="flex items-center gap-3">
-                                    <span class="w-24 text-xs font-black uppercase tracking-wider text-gray-500 capitalize">${g.nome}</span>
-                                    <div class="flex-1 h-6 bg-gray-100 rounded-lg overflow-hidden">
-                                        <div class="h-full ${g.nome === migliorGiorno.nome ? 'bg-gray-900' : 'bg-yellow-400'} rounded-lg" style="width:${(g.perGg / maxDow) * 100}%"></div>
-                                    </div>
-                                    <span class="w-28 text-right text-sm font-black text-gray-900">${formatCurrency(g.perGg)}</span>
-                                    <span class="w-20 text-right text-xs font-bold text-gray-400">${g.gg} gg · ${g.corseGg.toFixed(1)} corse</span>
-                                </div>
-                            `).join('')}
-                        </div>
-                    </div>
-
-                    <p class="text-xs text-gray-400 leading-relaxed">
-                        Le medie hanno peso diverso: un turno fatto 20 volte dice meno di uno fatto 77 volte.
-                        Guarda sempre la colonna Giorni prima di trarre conclusioni.
-                    </p>
-                    `}
                 </div>
             `;
         }
@@ -13478,7 +14426,7 @@
                                         INPS ${formatCurrency(rep.fiscale.contributiInps)}<br>IRPEF ${formatCurrency(rep.fiscale.irpef)} · add. ${formatCurrency(rep.fiscale.addizionali)}
                                     </p>
                                 </div>
-                                <div class="p-4 bg-gray-900 text-white rounded-xl">
+                                <div class="p-4 bg-gray-900 text-white rounded-xl fondo-stampato">
                                     <p class="text-[11px] text-yellow-400 font-bold uppercase tracking-wider">Netto stimato</p>
                                     <p class="cifra text-[1.6rem] text-white mt-1 leading-none">${cifraEuro(rep.nettoStimato)}</p>
                                     <p class="text-xs text-gray-300 mt-1.5 font-medium">Al netto di tutte le spese e delle tasse stimate</p>
@@ -13898,7 +14846,6 @@
             dashboard: renderSchedaAndamento,
             giornata: renderSchedaOggi,
             uscite: renderSchedaUscite,
-            rendimento: renderSchedaRendimento,
             categorie: renderSchedaSpeseETasse,
             auto: renderSchedaAuto,
             scadenze: renderSchedaScadenze,
@@ -14155,8 +15102,9 @@
             switchTab('giornata');
         }
 
-        // Dallo stato vuoto di Rendimento: il calendario sul mese che stava
-        // gia' guardando, che e' dove si registra il primo turno.
+        // Dallo stato vuoto della resa dell'anno, in Andamento: il calendario
+        // sul mese che stava gia' guardando, che e' dove si registra il primo
+        // turno.
         function apriCalendario() {
             ricordaVista('calendario');
             window.giornoCalendarioAperto = null;

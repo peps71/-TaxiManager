@@ -33,7 +33,7 @@ giro() {
 
 titolo "sintassi";                python3 "$P/verifica.py" || exit 1
 titolo "classi CSS";              python3 "$P/classi.py"   || exit 1
-titolo "le dieci schermate";      giro smoke.mjs
+titolo "le nove schermate";       giro smoke.mjs
 titolo "impaginazione";           giro sbordo.mjs
 titolo "testo tagliato";          giro troncati.mjs
 titolo "uso vero dell'app";       giro testUso.mjs
@@ -70,6 +70,8 @@ titolo "corse fuori misura";      giro testCorsaStrana.mjs
 titolo "riassegna a una voce";    giro testAssegna.mjs
 titolo "scadenze dal budget";     giro testScadenzeBudget.mjs
 titolo "confronto anno su anno";  giro testConfronto.mjs
+titolo "riepilogo di fine anno";  giro testAnnata.mjs
+titolo "il foglio da stampare";   giro testStampa.mjs
 titolo "scadenze";                giro testScadenze.mjs
 titolo "spese spalmate";          giro testSpalmate.mjs
 titolo "incasso coperto";         giro testCoperto.mjs
@@ -94,7 +96,8 @@ titolo "campi, tastiera e tasti sull'iPhone"; giro testIphone.mjs
 titolo "tasti sopra l'importo";        giro testTastiSopra.mjs
 titolo "messaggi in cima";              giro testMessaggiInCima.mjs
 titolo "metodi nuovi e carburante al km"; giro testMetodiCarburante.mjs
-titolo "rendimento vuoto e date storte"; giro testRendimento.mjs
+titolo "la resa dentro il riepilogo dell'anno"; giro testResaAnno.mjs
+titolo "resa: stato vuoto e date storte"; giro testRendimento.mjs
 titolo "turno di notte e cambio d'ora"; giro testNotte.mjs
 titolo "ore del turno";           giro testOreTurno.mjs
 titolo "navigazione da tastiera"; giro testTastiera.mjs

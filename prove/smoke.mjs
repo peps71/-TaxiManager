@@ -34,7 +34,7 @@ await p.evaluate(() => {
   window.scadenze = [{ id:'s1', nome:'Bollo Auto', data:'2026-10-31', cadenza:'anno', ancora:'2026-10-31' }];
   window.annoScelto = '2026';
 });
-const schede = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','rendimento','report','cloud'];
+const schede = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','report','cloud'];
 for (const t of schede) {
   await p.evaluate(x => switchTab(x), t);
   await p.waitForTimeout(350);

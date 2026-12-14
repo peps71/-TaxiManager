@@ -49,7 +49,7 @@ await p.evaluate(() => {
   window.incassoVisibile = true;
 });
 const pezzi = [];
-const schede = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','rendimento','report','cloud'];
+const schede = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','report','cloud'];
 for (const t of schede) {
   await p.evaluate(x => { window.activeTab = x; renderContent(); }, t);
   await p.waitForTimeout(120);

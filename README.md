@@ -148,6 +148,232 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Una scheda in meno: il Rendimento dentro l'anno (versione 191)
+
+Richiesta del titolare: «vorrei vedere solo in una unica scheda le informazioni; la mia
+paura è che se vedo in più posti le stesse informazioni possono non parlarsi tra di loro e
+fare confusione. Quindi semplifichiamo.»
+
+La paura, per fortuna, era infondata: le informazioni ripetute nell'app non sono copie, sono
+la **stessa funzione** chiamata da più schermate — gli incassi per metodo li disegna un pezzo
+solo di codice usato in quattro posti, i totali li calcola `aggrega`, chiamata da tredici.
+Non possono divergere. La confusione però era vera: bisognava ricordarsi dove guardare.
+
+### Cosa si è accorpato
+
+«Rendimento» sparisce dal menu. I suoi due conti — **per tipo di turno** e **per giorno della
+settimana** — vivono adesso in fondo a «Andamento → anno», sotto le fasce orarie: così
+«quando rendo di più» si legge tutto di fila, fascia oraria → giorno della settimana → tipo
+di turno.
+
+Non si sono spostati i quattro riquadri che dicevano cose che il riepilogo dice già (turno
+migliore, giorno migliore, giornata record e peggiore): erano esattamente l'informazione
+doppia di cui si lamentava il titolare. Si è spostato invece, parola per parola, lo stato
+vuoto «Nessuna giornata lavorata» con il suo tasto per il Calendario — che adesso porta
+`no-print`, perché finisce in una pagina che si stampa e sulla carta un comando non ci va.
+
+Chi aveva quella scheda aperta non trova una pagina rotta: l'app controlla già che la scheda
+salvata esista e porta su «Andamento». E ci porta **sull'anno**, non sul periodo salvato,
+perché è lì che è finita la sua roba: una cortesia che vive solo in memoria e non tocca la
+scelta salvata. Vale a ogni avvio finché non si apre un'altra scheda — nessuno riscrive la
+scheda salvata, e scriverla solo per smettere di essere gentili non valeva una riga su disco.
+
+Il turno e il giorno migliori erano scelti **due volte, con le stesse due righe**, in due
+viste diverse. Dopo l'accorpamento sarebbero finiti a mezzo schermo di distanza nella stessa
+schermata: adesso li sceglie `statsRendimento()` una volta sola. I campi dicono *chi* ha
+vinto; la soglia («vale la pena dirlo?») resta nella vista, se no un'annata con tutte le
+entrate a 0,00 € farebbe cadere il blocco.
+
+### «Spese» non si è toccata, e il perché conta
+
+Il titolare aveva chiesto di alleggerire anche quella scheda. L'esame blocco per blocco ha
+detto il contrario: lì la duplicazione **non c'è**. Le tre schede Carburante / Manutenzione /
+Altre non sono una seconda ripartizione delle spese, dicono **quanto di ogni mucchio lascia
+traccia** — e quel dato non esiste in nessun'altra schermata: il Commercialista dà il
+deducibile solo sul totale. Il totale «Uscite dell'anno» è l'ancora della schermata, già
+tolto una volta in passato e rimesso apposta.
+
+Togliere lì avrebbe voluto dire perdere una lettura, non una ripetizione. Quindi non si è
+toccato niente, nemmeno il sottotitolo.
+
+### Il pieghevole
+
+La pagina dell'anno era alta 3.183 px — 3,8 schermate di telefono — e con i due blocchi
+arriva a oltre 5.000. Due conti messi dove non arriva nessuno sono peggio di due conti in una
+scheda a parte, quindi stanno in un `<details>` con lo stesso meccanismo già usato dai
+corrispettivi e dal budget. **Aperto di norma**, perché un pieghevole chiuso non stampa il suo
+contenuto e il foglio di fine anno dev'essere intero; chi lo chiude se lo ritrova chiuso.
+
+### Tre difetti preesistenti corretti per strada
+
+1. **«Undefined undefined 2026».** Con una data rovinata in archivio (arrivano da import e
+   backup scritti a mano) il navigatore del giorno in «Andamento» scriveva così. Corretto alla
+   radice: una data non valida si scrive com'è.
+   **E qui è successa la cosa che vale la pena raccontare.** La prima correzione restituiva la
+   data tale e quale — sembra innocuo, ma `dataEstesa` e `dataDueRighe` finiscono in quattro o
+   cinque pezzi di pagina **senza `esc()`**, e fino a quel momento una data rotta veniva
+   distrutta dalla matematica sbagliata prima di arrivarci. Restituendola intera, una data
+   costruita apposta e arrivata dal Cloud sarebbe rientrata nella pagina **come HTML**. Ha
+   suonato `prove/testIniezioneDate.mjs`, che esiste apposta per questo, nel momento esatto in
+   cui la riga è entrata nell'albero. Adesso passa da `esc()`: si legge identica, ma è testo e
+   resta testo.
+2. **Le barre dei giorni della settimana erano larghe zero sul telefono.** La riga era un flex
+   con tre larghezze fisse e la barra l'unica cosa che poteva stringersi: a 320, 375 e 390
+   punti la pista misurava **0 px**, cioè sette righe di numeri senza barre. Era così anche
+   nella vecchia scheda — ma lì era roba da guardare dal Mac, qui è la pagina di tutti i
+   giorni. Adesso fino a 1279 punti nome e barra stanno sopra e le cifre sotto; da 1280 in su
+   è identica a prima. La pista passa da 0 a 138 punti a 320 e a 208 a 390.
+3. **«sett. NaN» nel Registro Uscite.** Stessa famiglia del punto 1, trovata dalla revisione:
+   `numeroSettimana()` non aveva la guardia che tutte le altre avevano ricevuto, e con una data
+   rovinata la colonna Data scriveva «2026-xx · sett. NaN». Adesso i pezzi della riga si mettono
+   insieme solo se esistono: resta la data e basta, senza il « · » appeso al nulla. `testLimiti`
+   guardava già i NaN a video ma non seminava mai una data storta: adesso lo fa.
+4. **La barra del giorno migliore spariva al buio**: era `bg-gray-900`, che in modo scuro
+   diventa il colore del pannello. Adesso le sette barre sono gialle e il primato si dice a
+   parole, come già facevano le fasce orarie.
+
+### Le prove
+
+Prova nuova `prove/testResaAnno.mjs` (87 controlli), più diciotto file ripuliti, `testRendimento`
+e il caso 7 di `testAnnata` ripuntati sulla schermata nuova, `testStampa` corretta.
+
+**Il punto delicato di tutto il cambio**: `switchTab('rendimento')` adesso **non dà errore** —
+l'app ricade su «Andamento». Vuol dire che una prova che apre la scheda sparita continua a
+passare, misurando la schermata sbagliata. Ce n'era una che lo faceva davvero
+(`coerenzaVideo` controllava la media oraria «in Rendimento» e l'avrebbe trovata in Andamento,
+verde e inutile). Per questo gli elenchi sono stati ripuliti uno per uno invece di inseguire
+il verde.
+
+Caduta anche una deroga: `testIniezioneDate` teneva «gli errori noti nella scheda Rendimento»
+fuori dal conto. Sparita la scheda, sparisce la deroga, e quella prova torna a contare tutto.
+
+`sh prove/tutte.sh`: 81 sezioni, uscita 0, nessun «***».
+
+### Da guardare sull'iPhone
+
+Playwright è Chromium: restano da vedere sul telefono il pieghevole (`<details>`, stesso
+meccanismo già in uso in due punti), lo scorrimento laterale della tabella dei turni a 320
+punti, e il foglio stampato con la sezione in più.
+
+## Com'è andato l'anno, e il foglio da portarsi via (versione 190)
+
+Richiesta del titolare: «un riepilogo del giorno migliore, dell'orario migliore e peggiore,
+di tutti i vari totali, un report per capire come è andato l'anno», più «un confronto con i
+vari anni» quando ne arriveranno altri. E, a lavoro cominciato: «alla fine stampare un
+report».
+
+Una parte c'era già, e non è stata rifatta: «Andamento → anno» aveva il grafico mese per
+mese, il mese migliore e peggiore, incassi per metodo, spese per categoria, i totali e il
+confronto con l'anno scorso a parità di giorni; la giornata record viveva in «Rendimento».
+Mancavano le fasce orarie, la giornata record dove uno la cerca, il confronto fra più
+annate e un foglio da stampare.
+
+### Com'è fatta adesso la scheda dell'anno
+
+In cima **il verdetto**: «Meglio del 2025 · 4.598,15 € in più, a parità di giorni». La
+soglia del «Come il 2025» è la stessa di `frecciaVariazione`, se no il titolo avrebbe
+contraddetto la freccia del blocco sotto. Il confronto con l'anno scorso, che stava sotto
+il grafico, è salito qui: è la risposta che si cerca per prima.
+
+**I record dell'anno**: giornata migliore, mese migliore, giornata peggiore, mese peggiore,
+più la corsa più grossa dell'anno. I due riquadri dei mesi non sono nuovi, sono *spostati*
+qui dal fondo della scheda. La giornata e il turno migliori li sceglie lo stesso codice che
+li sceglie in «Rendimento»: due schermate che indicano due vincitori diversi sarebbero
+peggio che non dirlo affatto.
+
+**A che ora incassi di più**: sei fasce da quattro ore, in ordine di orologio. Quattro ore e
+non tre perché con circa 240 corse l'anno otto fasce ne farebbero trenta l'una, e la
+«migliore» sarebbe rumore statistico; di ampiezza uguale perché se no la più ricca sarebbe
+solo la più lunga. La fascia *peggiore* si dichiara solo se almeno due fasce hanno dieci
+corse: con quattro corse non si sa niente, e scriverlo lo stesso sarebbe peggio che tacere.
+Accanto, la fascia da cui arrivano le corse più grosse, che è una domanda diversa.
+
+Sotto il titolo, sempre, una riga: **l'ora è quella in cui la corsa è stata registrata**,
+non per forza quella in cui è stata fatta. È un requisito, non una rifinitura, ed è provato
+in sei scenari: un tassista che legge «la sera rende meno» e cambia turno, mentre il dato
+diceva soltanto «la sera batto le corse più tardi», avrebbe preso una decisione vera su un
+numero storto.
+
+**Gli anni a confronto**: scheda a sé, una riga per annata dalla più recente. Non sta dentro
+la scheda dell'anno perché non parla dell'anno scelto, parla dell'archivio. Gli anni chiusi
+portano il totale pieno — quello che si conosce dal commercialista — e l'anno in corso è
+marcato, con la differenza contata sui giorni già passati e scritto che è così. Mai una riga
+che somma gli anni fra loro: tasse, budget e minimale INPS sono per anno solare. Con un anno
+solo la scheda si vede lo stesso e dice che dall'anno prossimo si riempie da sola.
+
+### Il foglio
+
+Tasto «Stampa / PDF» sull'anno, e una testata che compare solo in stampa: «Riepilogo
+dell'anno», intestatario con licenza e partita IVA, data. Tre pagine A4 con tre annate,
+nessun blocco tagliato a metà, nessun tasto né invito al tocco sulla carta.
+
+Tre cose che sul foglio non si vedevano e adesso sì. La **testata nera** si stampava bianco
+su bianco (i fondi, in stampa, il browser non li mette): numero grande, margine e €/corsa
+sparivano. Stessa cosa per il **grafico dei mesi**, che è fatto solo di barre: adesso i fondi
+di quei due si forzano. E l'**incasso coperto**: l'occhio nasce chiuso, quindi il foglio
+usciva con `∗∗∗∗∗` al posto del totale. Adesso si scopre per il tempo della stampa e torna
+coperto subito dopo, senza toccare la scelta salvata. L'occhio stesso, che è un comando, dal
+foglio sparisce — e sparisce anche dal foglio del commercialista, dove il riquadro «Netto
+stimato» pure lui si stampava bianco su bianco.
+
+### Una regola sola per i conti
+
+`serieAnni()` non è una seconda strada per contare quello che l'app già conta: legge da
+`totaliPerChiave`, la stessa funzione dei grafici. La prova lo fissa — per ogni anno,
+incassi, uscite, corse e ore devono tornare **identici al centesimo** ad `aggrega(anno)`. È
+il controllo che conta: se un giorno nascesse una seconda regola, suonerebbe lì.
+
+Via anche un `new Set(window.dailyRecords…)` che leggeva l'archivio scavalcando `movimenti()`
+contro la regola scritta in testa a quella zona; il numero delle giornate lavorate è rimasto
+identico. E `statsRendimento()` è finita dentro `memo()` come `aggrega`, perché adesso la
+chiamano due schermate: le cifre sono le stesse di prima, verificate dalla prova che le
+confronta con quelle della v175.
+
+### Le prove
+
+`prove/testAnnata.mjs` (154 misure) e `prove/testStampa.mjs` (46). I dati si seminano
+attorno a oggi, non su date fisse: una prova che vale solo a dicembre 2026 non è una prova.
+
+Coprono l'invariante dei totali, la somma delle fasce, quindici orari buoni e storti, la
+soglia delle dieci corse, la riga sull'ora di registrazione in sei scenari, la giornata
+migliore che dev'essere la stessa in due schermate, un giorno solo e un mese solo, gli anni
+a confronto con l'anno in corso marcato, le date rovinate (`2026-xx`, vuota, `null`,
+`0999-01-01`, un anno nel futuro), l'archivio vuoto, il disegno a 320/390/768/1280 punti in
+chiaro e al buio, e il foglio: l'incasso che si scopre e si ricopre senza scrivere su disco,
+i comandi che spariscono dalla carta, il PDF vero letto con `pdftotext`.
+
+**Le prove sanno fallire**: su una copia sabotata fuori dal repository sono stati introdotti
+sette guasti diversi — `no-print` tolto, regola dell'ora allargata, soglia ignorata, rimesso
+il difetto dei mesi, incassi falsati dell'1%, stampa che scrive su disco — e ognuno ha acceso
+la misura giusta, venticinque fallimenti provocati in tutto. Una prova che non sa fallire non
+è una prova.
+
+### Quattro difetti trovati dalla revisione, non dall'uso
+
+1. I riquadri dei record promettevano «tocca per aprire quella giornata o quel mese» e non
+   aprivano niente: impostavano la data restando sull'anno, e la si ritrovava cambiata più
+   tardi senza capire perché. Adesso aprono davvero il periodo.
+2. Se `window.print()` sollevava un'eccezione — su iPhone in modalità standalone è il caso da
+   verificare — il timer di sicurezza non partiva e **l'incasso restava scoperto** sullo
+   schermo: esattamente quello che l'occhio serve a evitare, con il telefono sul supporto.
+3. «1 giorni di riposo» a due centimetri dal «1 giorno lavorato» appena corretto.
+4. Codice che calcolava tre cose e non le mostrava a nessuno. Due si sono rivelate utili e
+   adesso si vedono (la corsa più grossa, la fascia delle corse più ricche); il resto è stato
+   tolto, e riposi e medie adesso le legge da chi le sa già invece di ricalcolarle.
+
+### Cosa resta da guardare sull'iPhone
+
+Playwright è Chromium, non WebKit. Da verificare sul telefono vero: che `window.print()` in
+modalità standalone apra davvero il foglio di condivisione (il `try/catch` è scritto per il
+caso contrario), l'impaginazione del foglio, e se i fondi neri forzati escono stampati —
+`print-color-adjust` è una richiesta al browser, l'ultima parola ce l'ha il foglio di stampa
+di iOS.
+
+Resta fuori, dichiarato: in modo chiaro i grigi `text-gray-400` e `text-gray-500` stanno
+sotto 4,5:1 di contrasto. Non è roba di questa scheda — sono i grigi del tema, usati in tutta
+l'app, e nella stessa schermata fuori dai blocchi nuovi ce n'è uno a 2,41. Schiarirli è una
+decisione su tutta l'interfaccia, da prendere a parte e con la sua prova.
+
 ## Nei corrispettivi anche i giorni di riposo (versione 189)
 
 Il registro dei corrispettivi ha una riga per ogni giorno, ma la tabella «Corrispettivi giorno

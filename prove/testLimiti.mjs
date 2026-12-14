@@ -24,7 +24,7 @@ await p.evaluate(() => localStorage.clear());
 await p.goto(APP);
 await p.waitForFunction(() => typeof window.switchTab === 'function');
 
-const SCHEDE = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','rendimento','report','cloud'];
+const SCHEDE = ['giornata','dashboard','altro','uscite','categorie','scadenze','auto','report','cloud'];
 const VIETATE = /\bNaN\b|\bInfinity\b|\bundefined\b|\bnull\b|\[object Object\]|\bNegative\b/;
 
 async function scenario(nome, prepara) {
@@ -138,6 +138,19 @@ guai += await scenario('testi con caratteri speciali e importi enormi', base(`()
 guai += await scenario("un solo riposo, nient'altro", base(`() => {
   const o = oggiISO();
   window.shifts = [{ id:'t1', data:o, turno:'Festivo', inizio:'', fine:'', ore:0, lavorato:false }];
+  window.annoScelto = o.slice(0,4);
+}`));
+
+// Una data rovinata in archivio - arrivano da import e backup scritti a mano -
+// faceva scrivere «sett. NaN» nella colonna Data del Registro Uscite, con
+// davanti un « · » appeso al nulla. Questa prova guardava gia' i NaN a video
+// ma non seminava mai una data storta, quindi non lo vedeva.
+guai += await scenario('una data rovinata in archivio', base(`() => {
+  const o = oggiISO();
+  window.dailyRecords = [
+    { id:'u1', data:'2026-xx', tipo:'USCITA', categoria:'Carburante', metodo:'Contanti', importo:50 },
+    { id:'e1', data:o, tipo:'ENTRATA', categoria:'Corsa', metodo:'Contanti', importo:25, ora:'10:00' }];
+  window.shifts = [{ id:'t1', data:'2026-yy', turno:'Le otto', inizio:'08:00', fine:'20:00', ore:12, lavorato:true }];
   window.annoScelto = o.slice(0,4);
 }`));
 

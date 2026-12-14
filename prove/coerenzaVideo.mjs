@@ -75,7 +75,6 @@ const schermate = {
   'Andamento / anno':  () => { window.activeTab='dashboard'; window.periodoDashScelto='anno'; renderContent(); },
   'Spese':             () => { window.activeTab='categorie'; renderContent(); },
   'Commercialista':    () => { window.activeTab='report'; window.filterMonthReport='ALL'; renderContent(); },
-  'Rendimento':        () => { window.activeTab='rendimento'; renderContent(); },
   // il registro spese parte filtrato sul giorno: per il totale dell'anno si toglie
   'Uscite':            () => { window.activeTab='uscite'; window.filterMonthUscite='ALL'; window.giornoUscite=''; window.filterGiornoUscite=''; pulisciGiornoUscite && pulisciGiornoUscite(); renderContent(); }
 };
@@ -113,7 +112,13 @@ c(`la stima non e' rimasta anche in «Spese»`,
 c(`gli incassi dell'anno in «Commercialista»`, ci('Commercialista', attesi.incassi));
 c(`le uscite dell'anno in «Commercialista»`, ci('Commercialista', attesi.uscite));
 c(`le uscite dell'anno in «Uscite»`, ci('Uscite', attesi.uscite));
-c(`la media oraria in «Rendimento»`, ci('Rendimento', attesi.mediaOra));
+// La media oraria si leggeva nella scheda Rendimento. Quella scheda non
+// c'e' piu' (i suoi due conti sono dentro «Andamento → anno»), e lasciare
+// qui 'rendimento' sarebbe stato peggio che toglierlo: switchTab ricade su
+// Andamento senza dire niente, quindi la riga avrebbe continuato a passare
+// misurando un'altra schermata. Il €/h dell'anno Andamento ce l'ha: si
+// legge li'.
+c(`la media oraria in «Andamento / anno»`, ci('Andamento / anno', attesi.mediaOra));
 
 // e il mese: lo stesso mese detto da Andamento e dal Commercialista
 const mese = `${ANNO}-06`;

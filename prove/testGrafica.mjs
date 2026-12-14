@@ -84,7 +84,7 @@ ok(spenti && spenti.includes(':not(:disabled)'),
 // ------------------------------------------------------------------
 console.log('\n2. LA SOTTO-SCHEDA APERTA SI VEDE TUTTA');
 // ------------------------------------------------------------------
-for (const scheda of ['categorie', 'scadenze', 'auto', 'rendimento', 'report', 'versamenti', 'note', 'cloud']) {
+for (const scheda of ['categorie', 'scadenze', 'auto', 'report', 'versamenti', 'note', 'cloud']) {
   const r = await p.evaluate((s) => {
     switchTab(s); renderContent();
     const attiva = document.querySelector('[data-scheda-attiva]');
@@ -218,7 +218,8 @@ ok(intrusi.length === 0, 'nessun riquadro grosso col fondo colorato fuori elenco
 
 // La barretta c'e' davvero, su ogni riquadro, e non e' il colore di riserva.
 // Senza dati meta' di questi riquadri non si disegna nemmeno - l'avviso delle
-// scadenze, le schede del rendimento - e la guardia girerebbe a vuoto.
+// scadenze, i conti della resa dentro il riepilogo dell'anno - e la guardia
+// girerebbe a vuoto.
 await p.evaluate(() => {
   const rec = [], tur = [], met = ['Contanti','POS','Satispay','App/Nexi','Conto'];
   const anno = new Date().getFullYear();
@@ -246,7 +247,7 @@ const barrette = await p.evaluate(() => {
   const fuori = [];
   let visti = 0;
   for (const s of ['dashboard','giornata','uscite','categorie','scadenze','auto',
-                   'rendimento','report','versamenti','note','cloud','altro']) {
+                   'report','versamenti','note','cloud','altro']) {
     switchTab(s); renderContent();
     document.querySelectorAll('.riquadro-tinto').forEach(e => {
       visti++;

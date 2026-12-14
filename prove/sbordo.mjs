@@ -59,7 +59,7 @@ for (const w of [320, 375, 390, 768, 820, 1024, 1280]) {
     localStorage.setItem('taxi_profilo', JSON.stringify(window.profilo));
     renderNav();
   });
-  const schede = ['dashboard','giornata','uscite','auto','scadenze','rendimento','categorie','report','versamenti','note','cloud'];
+  const schede = ['dashboard','giornata','uscite','auto','scadenze','categorie','report','versamenti','note','cloud'];
   const problemi = [];
   for (const t of schede) {
     await p.evaluate(x => { switchTab(x); }, t);

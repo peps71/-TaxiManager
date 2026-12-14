@@ -31,7 +31,7 @@ await p.waitForFunction(() => typeof window.switchTab === 'function');
 
 const A = String(new Date().getFullYear());
 const SCHERMATE = ['dashboard', 'giornata', 'uscite', 'report', 'categorie',
-                   'rendimento', 'versamenti', 'auto', 'scadenze', 'note'];
+                   'versamenti', 'auto', 'scadenze', 'note'];
 
 const casi = [
   ['importo mancante',   { id: 'a1', data: `${A}-03-10`, tipo: 'ENTRATA', categoria: 'Corsa', metodo: 'POS' }],
