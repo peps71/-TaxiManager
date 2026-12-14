@@ -98,6 +98,7 @@ titolo "messaggi in cima";              giro testMessaggiInCima.mjs
 titolo "metodi nuovi e carburante al km"; giro testMetodiCarburante.mjs
 titolo "la resa dentro il riepilogo dell'anno"; giro testResaAnno.mjs
 titolo "resa: stato vuoto e date storte"; giro testRendimento.mjs
+titolo "due turni nello stesso giorno"; giro testTurniDoppi.mjs
 titolo "turno di notte e cambio d'ora"; giro testNotte.mjs
 titolo "ore del turno";           giro testOreTurno.mjs
 titolo "navigazione da tastiera"; giro testTastiera.mjs

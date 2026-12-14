@@ -148,6 +148,63 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Due turni nello stesso giorno contavano l'incasso due volte (versione 192)
+
+Trovato dalla revisione della v191, corretto su richiesta del titolare.
+
+Nella tabella «per tipo di turno» a ogni turno di una giornata veniva sommato l'incasso
+**intero** di quel giorno. Con due turni registrati lo stesso giorno — la mattina e poi la
+notte — e 100 € incassati, tutti e due i turni si prendevano 100 €: la colonna «€ a giornata»
+risultava gonfia e la somma dei turni valeva più della giornata. Su un archivio di prova
+diceva **2.640 € contro 2.010 € veri**, 630 € di troppo.
+
+Era così da sempre. Ma stava in una scheda che non si stampava: dalla v191 quella tabella è
+dentro il riepilogo dell'anno, cioè nel foglio che si porta via a fine anno, e lì un numero
+gonfio non ci può stare.
+
+### Come si divide adesso
+
+L'incasso e le corse della giornata si dividono fra i turni di quel giorno **in proporzione
+alle ore dichiarate**: 6 ore e 4 ore su 100 € fanno 60 € e 40 €. Un turno di dodici ore e un
+rinforzo di tre non hanno portato la stessa cifra, e dividere a metà sarebbe inventare una
+precisione al contrario. Senza ore — mancanti, storte o a zero — si divide in parti uguali; le
+ore negative pesano zero.
+
+I **giorni** non si toccano: due turni in una giornata restano due righe da una giornata
+ciascuna, perché è quello che è successo. E le corse diventano frazionarie (4,8 e 3,2): i
+movimenti sono registrati alla data, non al turno, quindi si dividono anche loro. La colonna
+si disegnava già con un decimale.
+
+### La rete prima della correzione
+
+Prima di toccare qualsiasi cosa è stato verificato che **con un turno al giorno — cioè quasi
+sempre — non cambia un centesimo**: confronto fra il prima e il dopo su un'annata intera (257
+turni, 770 movimenti), `JSON.stringify(statsRendimento())` identico **carattere per
+carattere**, e la prova che sorveglia le cifre dalla v175 rimasta verde. Nel caso normale il
+codice prende una strada che non moltiplica niente, quindi la cifra esce bit-identica.
+
+E la somma dei turni adesso fa **esattamente** l'incasso dell'anno.
+
+### La prova
+
+`prove/testTurniDoppi.mjs`, 174 controlli. Le cifre dell'annata normale sono scritte a mano nel
+file **e** ricalcolate per una strada indipendente dentro la prova, senza passare dal codice
+dell'app: due testimoni invece di uno.
+
+**Sa fallire**: rimettendo il difetto a mano su una copia fuori dal repository, **51 controlli
+su 174 si accendono** — la somma (1.559 € contro 1.096 €), tutti i casi a più turni, e la
+misura fatta leggendo le celle della tabella a video. Restano verdi, come devono, il caso
+normale e i giorni senza incassi.
+
+Provata anche con un «oggi» finto al 31 dicembre, al 1° gennaio, al 29 febbraio: 174 controlli
+passati in tutti i casi.
+
+### Resta aperto
+
+Nei giorni con due turni la **giornata record** viene ancora etichettata con l'ultimo turno
+registrato e con le sue sole ore. È un difetto vicino ma separato, e sposta cifre sorvegliate
+da un'altra prova: si corregge a parte.
+
 ## Una scheda in meno: il Rendimento dentro l'anno (versione 191)
 
 Richiesta del titolare: «vorrei vedere solo in una unica scheda le informazioni; la mia
