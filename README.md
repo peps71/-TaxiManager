@@ -148,6 +148,32 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Giornata migliore e peggiore solo a turno finito, e niente anno prossimo nel confronto (versione 193)
+
+Dalla verifica della v192 e da una richiesta del titolare. Riguarda «Andamento → anno» e il
+foglio di fine anno che si stampa; incassi, spese e tasse non cambiano di un centesimo.
+
+- **Giornata migliore e peggiore solo fra le giornate finite.** Alle 10 del mattino la
+  giornata di oggi, con due corse, risultava «la peggiore dell'anno». Adesso entra quando il
+  turno è chiuso: all'orario di fine, oppure prima se le ore scritte a mano sono già passate
+  (la stessa regola del €/h dal vivo). La notte cominciata ieri sera entra alla sua fine.
+  Se oggi non c'è nessun turno registrato si aspetta domani, perché non si sa quando smetti.
+  Sotto i riquadri, solo a video, lo dice «Le giornate non ancora finite entrano a turno
+  chiuso»; se non ce n'è ancora nessuna finita, lo dice il riquadro. Un incasso battuto con
+  una data che deve ancora venire resta fuori allo stesso modo (la revisione aveva visto che
+  la prima stesura parlava di «oggi» anche lì).
+- **Due turni nello stesso giorno.** Il riquadro prendeva solo l'ultimo turno: «Mattina» da
+  6 ore e «Notte» da 4 con 30 € scrivevano «Notte · 7,50 €/ora». Adesso le ore sono la
+  somma e i turni sono tutti: «Mattina + Notte · 3,00 €/ora».
+- **Gli anni a confronto si fermano all'anno in corso.** Bastava un turno già segnato a
+  gennaio, o una spesa già datata 2027, perché comparisse «2027 · 0,00 € · ▼ -100,0% sul
+  2026», in rosso: un crollo inventato, anche sul foglio stampato. Il 2027 resta fra gli
+  anni da aprire, e lì si trovano il turno e la spesa.
+
+`prove/testRecordGiornate.mjs` (nuova, 55 controlli) prova tutti questi casi a ore diverse,
+e l'elenco degli anni a 320, 390 e 1280 punti, chiaro e scuro. `testRendimento.mjs`
+conferma che su un anno senza giornate aperte le cifre sono identiche a quelle della v175.
+
 ## Due turni nello stesso giorno contavano l'incasso due volte (versione 192)
 
 Trovato dalla revisione della v191, corretto su richiesta del titolare.
