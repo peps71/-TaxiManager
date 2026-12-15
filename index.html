@@ -476,9 +476,13 @@
             outline-offset: 2px;
             transform: scale(1.06);
             z-index: 1;
-            box-shadow: 0 6px 16px rgba(0,0,0,.35);
+            /* L'anello giallo di oggi e' anche lui un box-shadow (quello di
+               Tailwind): l'ombra si aggiunge alle sue variabili invece di
+               prenderne il posto, se no su oggi aperto il giallo spariva. */
+            box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), 0 6px 16px rgba(0,0,0,.35);
         }
         .giorno-spento { opacity: .45; }
+        @media print { .giorno-spento { opacity: 1; } }
 
         /* I CORRISPETTIVI CHE ASPETTANO UN CONTROLLO
            Si accendono due caselle e due soltanto: il GIORNO e il METODO con
@@ -12277,19 +12281,6 @@
             renderContent();
         }
 
-        // Tocco su una casella: se sto spostando un turno lo appoggio qui,
-        // altrimenti apro (o chiudo) il pannello di quel giorno.
-        // «Martedì 15»: il giorno aperto, detto corto, per la riga sotto la
-        // griglia. Una data rovinata si scrive com'e'.
-        function giornoBreveCalendario(iso) {
-            const d = String(iso || '');
-            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
-            if (!m) return d;
-            const nomi = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-            const g = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-            return `${nomi[g.getDay()]} ${Number(m[3])}`;
-        }
-
         // Porta alla scheda del giorno aperto, che sta sotto la legenda.
         function vaiAlPannelloGiorno() {
             const el = document.getElementById('pannello-giorno');
@@ -12298,6 +12289,8 @@
             catch (e) { el.scrollIntoView(true); }
         }
 
+        // Tocco su una casella: se sto spostando un turno lo appoggio qui,
+        // altrimenti apro (o chiudo) il pannello di quel giorno.
         function toccaGiornoCalendario(iso) {
             if (window.spostaTurnoId) { concludiSpostamento(iso); return; }
             window.giornoCalendarioAperto = window.giornoCalendarioAperto === iso ? null : iso;
@@ -12788,13 +12781,13 @@
                              un giorno aperto lo dice e porta alla scheda (che sta
                              in fondo, dopo la legenda); se no dice cosa fare. -->
                         ${inSpostamento ? '' : (window.giornoCalendarioAperto ? `
-                            <button onclick="vaiAlPannelloGiorno()" class="w-full text-left bg-gray-900 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-                                <span class="text-sm font-black text-white min-w-0"><span aria-hidden="true">✎ </span><span class="capitalize">${esc(giornoBreveCalendario(window.giornoCalendarioAperto))}</span> è aperto: scegli il turno qui sotto</span>
+                            <button onclick="vaiAlPannelloGiorno()" class="no-print w-full text-left bg-gray-900 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                                <span class="text-sm font-black text-white min-w-0"><span aria-hidden="true">✎ </span><span class="capitalize">${dataDueRighe(window.giornoCalendarioAperto).su}</span> è aperto: scegli il turno qui sotto</span>
                                 <span class="text-yellow-400 font-black shrink-0" aria-hidden="true">↓</span>
                             </button>
-                            <p class="text-xs font-bold text-gray-400 text-center -mt-2">Tocca di nuovo il giorno per chiuderlo.</p>
+                            <p class="no-print text-xs font-bold text-gray-400 text-center -mt-2">Tocca di nuovo il giorno per chiuderlo.</p>
                         ` : `
-                            <p class="text-xs font-bold text-gray-400 text-center">Tocca un giorno per segnarci il turno.</p>
+                            <p class="no-print text-xs font-bold text-gray-400 text-center">Tocca un giorno per segnarci il turno.</p>
                         `)}
 
                         <!-- Legenda -->

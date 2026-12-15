@@ -82,7 +82,10 @@ const stato = (p) => p.evaluate(() => {
     spente: celle.filter(x => x.classList.contains('giorno-spento')).length,
     current: celle.filter(x => x.getAttribute('aria-current') === 'true').map(x => x.getAttribute('onclick')),
     outline: st ? { stile: st.outlineStyle, spessore: st.outlineWidth, colore: st.outlineColor } : null,
-    anelloGiallo: aperta ? aperta.classList.contains('ring-yellow-500') : null,
+    // Non basta la classe: si guarda che il giallo si DISEGNI (la revisione
+    // aveva visto l'ombra del contorno cancellarlo).
+    anelloGiallo: aperta ? (aperta.classList.contains('ring-yellow-500') && /rgb\(234, 179, 8\)/.test(st.boxShadow)) : null,
+    ombra: st ? st.boxShadow : null,
     fondo: getComputedStyle(document.body).backgroundColor,
     testo: document.getElementById('main-container').innerText,
     sborda: document.documentElement.scrollWidth > window.innerWidth + 1
@@ -112,7 +115,7 @@ for (const tema of ['chiaro', 'scuro']) {
       c('contorno pieno di 3 punti', s.outline && s.outline.stile === 'solid' && s.outline.spessore === '3px', s.outline);
       const k = s.outline ? contrasto(s.outline.colore, s.fondo) : 0;
       c(`contorno ben distinto dal fondo (contrasto ${k.toFixed(1)} >= 7)`, k >= 7, { colore: s.outline && s.outline.colore, fondo: s.fondo });
-      c('su oggi resta anche l\'anello giallo', s.anelloGiallo === true);
+      c('su oggi resta anche l\'anello giallo, disegnato', s.anelloGiallo === true, s.ombra);
       c('la riga sotto la griglia: «Martedì 15 è aperto»', /Martedì 15 è aperto: scegli il turno qui sotto/i.test(s.testo), s.testo.match(/.{0,40}è aperto.{0,40}/));
       c('e «Tocca di nuovo il giorno per chiuderlo.»', s.testo.includes('Tocca di nuovo il giorno per chiuderlo.'));
       c('niente «Tocca un giorno per segnarci il turno»', !s.testo.includes('Tocca un giorno per segnarci il turno'));

@@ -164,6 +164,10 @@ copriva l'anello giallo.
   Senza giorni aperti dice «Tocca un giorno per segnarci il turno».
 
 Ogni giorno si può compilare come prima: cambia solo quanto si vede quale è aperto.
+La revisione aveva visto che l'ombra del contorno cancellava l'anello giallo di oggi (sono
+tutti e due ombre CSS): ora si sommano, e la prova guarda il giallo disegnato, non solo la
+classe. Le due righe nuove e i giorni spenti non vanno in stampa. Su iPhone con iOS più
+vecchio del 16.4 il contorno ha gli angoli squadrati invece che arrotondati: solo estetica.
 `prove/testGiornoAperto.mjs` (nuova, 126 controlli) a 320, 390 e 1280 punti, chiaro e scuro.
 
 ## Anche il mese migliore e peggiore solo a mese chiuso (versione 194)
