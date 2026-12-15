@@ -460,6 +460,26 @@
            della sua riga (bg-gray-50, cioe' --sfondo), al chiaro e al buio. */
         .col-ferma-vuota  { background-color: var(--sfondo); }
 
+        /* IL GIORNO APERTO NEL CALENDARIO (v195)
+           Toccato un giorno, sotto si apre la scheda per segnarci il turno. Il
+           giorno aperto aveva solo un anello grigio scuro: al buio diventava
+           #453f36 su fondo scuro, cioe' invisibile, e su oggi lo copriva
+           l'anello giallo. Il titolare non capiva se il giorno era aperto e
+           doveva scorrere in fondo per vederlo. Adesso il giorno aperto ha un
+           contorno spesso del colore dei titoli (nero di giorno, chiaro di
+           notte), staccato di 2 punti - cosi' l'anello giallo di oggi resta
+           dentro, visibile - e si alza un poco; gli altri giorni si spengono
+           finche' la scheda resta aperta. outline e box-shadow ci sono da
+           sempre in Safari iOS. */
+        .giorno-aperto {
+            outline: 3px solid var(--inchiostro-su);
+            outline-offset: 2px;
+            transform: scale(1.06);
+            z-index: 1;
+            box-shadow: 0 6px 16px rgba(0,0,0,.35);
+        }
+        .giorno-spento { opacity: .45; }
+
         /* I CORRISPETTIVI CHE ASPETTANO UN CONTROLLO
            Si accendono due caselle e due soltanto: il GIORNO e il METODO con
            cui quella corsa e' stata incassata. Le altre colonne restano
@@ -2746,7 +2766,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 194;
+        const VERSIONE_APP = 195;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -12259,6 +12279,25 @@
 
         // Tocco su una casella: se sto spostando un turno lo appoggio qui,
         // altrimenti apro (o chiudo) il pannello di quel giorno.
+        // «Martedì 15»: il giorno aperto, detto corto, per la riga sotto la
+        // griglia. Una data rovinata si scrive com'e'.
+        function giornoBreveCalendario(iso) {
+            const d = String(iso || '');
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+            if (!m) return d;
+            const nomi = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+            const g = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+            return `${nomi[g.getDay()]} ${Number(m[3])}`;
+        }
+
+        // Porta alla scheda del giorno aperto, che sta sotto la legenda.
+        function vaiAlPannelloGiorno() {
+            const el = document.getElementById('pannello-giorno');
+            if (!el) return;
+            try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+            catch (e) { el.scrollIntoView(true); }
+        }
+
         function toccaGiornoCalendario(iso) {
             if (window.spostaTurnoId) { concludiSpostamento(iso); return; }
             window.giornoCalendarioAperto = window.giornoCalendarioAperto === iso ? null : iso;
@@ -12586,6 +12625,10 @@
                 const giorno = parseInt(iso.slice(8, 10), 10);
                 const isOggi = iso === oggi;
                 const aperto = window.giornoCalendarioAperto === iso;
+                // Con un giorno aperto gli altri si spengono: si vede a colpo
+                // d'occhio quale si sta compilando. Mentre si sposta un turno
+                // no: li' si deve scegliere fra tutti.
+                const unoAperto = !!window.giornoCalendarioAperto && !inSpostamento;
                 const rossa = classeEvidenziaGiorno(iso) === 'text-red-500';
                 const incasso = t && !isRiposo(t) ? incassoDi(iso) : 0;
                 const fam = giornoFamiglia(iso);
@@ -12599,7 +12642,8 @@
                 return `
                     <button onclick="toccaGiornoCalendario('${escJs(iso)}')"
                             ${voceFamiglia ? `title="${esc(voceFamiglia)}"` : ''}
-                            class="relative aspect-square w-full rounded-lg border ${stile.cella} ${aperto ? 'ring-2 ring-gray-900' : ''} ${isOggi ? 'ring-2 ring-yellow-500' : ''} p-1 flex flex-col items-center justify-center gap-0.5 transition-colors hover:brightness-95">
+                            ${aperto ? 'aria-current="true"' : ''}
+                            class="relative aspect-square w-full rounded-lg border ${stile.cella} ${aperto ? 'giorno-aperto' : (unoAperto ? 'giorno-spento' : '')} ${isOggi ? 'ring-2 ring-yellow-500' : ''} p-1 flex flex-col items-center justify-center gap-0.5 transition-colors hover:brightness-95">
                         ${segno ? `<span role="img" aria-label="${esc(nomePersona(persona) + ' ' + fam.moglie)}" class="pastiglia-famiglia segno-famiglia a-sinistra ${segno.classi}">${esc(segno.sigla)}</span>` : ''}
                         ${fam.avvenimento ? `<span role="img" aria-label="avvenimento" class="pastiglia-famiglia segno-famiglia a-destra bg-red-600 text-white">★</span>` : ''}
                         <span class="text-sm font-black ${t ? stile.testo : (rossa ? 'text-red-500' : 'text-gray-500')} leading-none">${giorno}</span>
@@ -12616,7 +12660,7 @@
                 const lavoro = ['sei30', 'otto', 'una', 'notte', 'spezzato', 'rinforzo'];
                 const nonLavorate = ['festivo', 'recupero', 'malattia', 'sciopero'];
                 return `
-                    <div class="bg-gray-900 rounded-2xl p-4 space-y-3">
+                    <div id="pannello-giorno" class="bg-gray-900 rounded-2xl p-4 space-y-3">
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <p class="text-xs font-black uppercase tracking-wider text-yellow-400">Giornata scelta</p>
@@ -12739,6 +12783,19 @@
                                 ${celle.map(cella).join('')}
                             </div>
                         </div>
+
+                        <!-- Subito sotto la griglia, dove l'occhio e' gia': se c'e'
+                             un giorno aperto lo dice e porta alla scheda (che sta
+                             in fondo, dopo la legenda); se no dice cosa fare. -->
+                        ${inSpostamento ? '' : (window.giornoCalendarioAperto ? `
+                            <button onclick="vaiAlPannelloGiorno()" class="w-full text-left bg-gray-900 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                                <span class="text-sm font-black text-white min-w-0"><span aria-hidden="true">✎ </span><span class="capitalize">${esc(giornoBreveCalendario(window.giornoCalendarioAperto))}</span> è aperto: scegli il turno qui sotto</span>
+                                <span class="text-yellow-400 font-black shrink-0" aria-hidden="true">↓</span>
+                            </button>
+                            <p class="text-xs font-bold text-gray-400 text-center -mt-2">Tocca di nuovo il giorno per chiuderlo.</p>
+                        ` : `
+                            <p class="text-xs font-bold text-gray-400 text-center">Tocca un giorno per segnarci il turno.</p>
+                        `)}
 
                         <!-- Legenda -->
                         <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold text-gray-500 pt-1 border-t border-gray-100">

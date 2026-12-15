@@ -148,6 +148,24 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Nel calendario il giorno aperto si vede (versione 195)
+
+Il titolare: per segnare un turno tocca il giorno, ma non era chiaro se il giorno fosse
+aperto o no, e doveva scorrere in fondo per vederlo. Il giorno aperto aveva un anello
+grigio scuro che **al buio diventava invisibile** (#453f36 sul fondo scuro), e su oggi lo
+copriva l'anello giallo.
+
+- Il giorno aperto ha un **contorno spesso** del colore dei titoli (nero di giorno, chiaro
+  di notte), staccato dalla casella e un poco più grande; su oggi resta anche il giallo.
+- Finché un giorno è aperto **gli altri si spengono**: si vede a colpo d'occhio quale si
+  sta compilando. Spostando un turno no, perché lì si sceglie fra tutti.
+- **Subito sotto la griglia** una riga dice «Martedì 15 è aperto: scegli il turno qui
+  sotto ↓» e, toccata, porta alla scheda; sotto, «Tocca di nuovo il giorno per chiuderlo».
+  Senza giorni aperti dice «Tocca un giorno per segnarci il turno».
+
+Ogni giorno si può compilare come prima: cambia solo quanto si vede quale è aperto.
+`prove/testGiornoAperto.mjs` (nuova, 126 controlli) a 320, 390 e 1280 punti, chiaro e scuro.
+
 ## Anche il mese migliore e peggiore solo a mese chiuso (versione 194)
 
 Su richiesta del titolare, la stessa regola della v193 per le giornate vale anche per i
