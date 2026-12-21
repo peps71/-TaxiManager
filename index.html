@@ -128,6 +128,30 @@
             } catch (e) { /* nel dubbio si resta senza: le righe apple- bastano */ }
         })();
     </script>
+    <!-- ============================================================
+         DENTRO L'APP ANDROID? (v196)
+         L'app per Android apre questo sito a tutto schermo con Chrome. Qui
+         lo si riconosce prima che la pagina si disegni, per la versione un
+         po' piu' stretta (vedi «L'APP ANDROID» nel foglio di stile): un
+         telefono Android con l'app aperta a tutto schermo (standalone),
+         oppure arrivato dall'app (referrer android-app://). Si ricorda per
+         la sessione, perche' dopo un ricaricamento il referrer si perde.
+         Sull'iPhone non scatta mai: lo user agent non dice Android.
+         ============================================================ -->
+    <script>
+        (function () {
+            try {
+                if (!/Android/i.test(navigator.userAgent || '')) return;
+                var app = false;
+                try { app = sessionStorage.getItem('taxi_app_android') === '1'; } catch (e) { /* niente memoria di sessione */ }
+                if (!app) app = String(document.referrer || '').indexOf('android-app://io.github.peps71.taximanager') === 0;
+                if (!app) { try { app = window.matchMedia('(display-mode: standalone)').matches; } catch (e) { /* browser vecchio */ } }
+                if (!app) return;
+                document.documentElement.setAttribute('data-app', 'android');
+                try { sessionStorage.setItem('taxi_app_android', '1'); } catch (e) { /* pazienza */ }
+            } catch (e) { /* nel dubbio la schermata resta quella di sempre */ }
+        })();
+    </script>
     <!-- Il colore della barra di sistema. Sta PRIMA del copione qui sotto:
          quello lo riscrive, e se non fosse ancora stato letto non lo
          troverebbe. -->
@@ -1348,6 +1372,36 @@
            la terza volta che si dice l'anno, e sul foglio invece e' l'unica
            cosa che dice di chi e' quel foglio. */
         .solo-stampa { display: none; }
+
+        /* ============================================================
+           L'APP ANDROID, UN PO' PIU' STRETTA (v196)
+           Dentro l'app per Android (TaxiManager-Android, che apre questo
+           sito a tutto schermo) la schermata sembrava larga: margini, spazi
+           fra i riquadri e tasti alti come sull'iPhone, ma su un telefono
+           che di suo mostra tutto piu' grande. Qui si stringono gli SPAZI,
+           non le scritte: i corpi restano quelli (solo la cifra grande
+           dell'incasso scende da 2,35 a 2rem), e i tasti restano sopra i
+           44px che servono al dito. Solo a schermo (screen): il foglio per il
+           commercialista stampato dall'app resta quello di sempre. Vale solo con data-app="android" (vedi il
+           copione in testa): sull'iPhone non cambia niente. Sul computer
+           nemmeno, perche' sta sotto i 768px.
+           ============================================================ */
+        @media screen and (max-width: 767px) {
+            html[data-app="android"] #main-container { padding: 0.625rem 0.625rem 7rem; }
+            html[data-app="android"] #main-container .space-y-5 > :not([hidden]) ~ :not([hidden]),
+            html[data-app="android"] #main-container .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; margin-bottom: 0; }
+            html[data-app="android"] #main-container .space-y-4 > :not([hidden]) ~ :not([hidden]),
+            html[data-app="android"] #main-container .space-y-3\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; margin-bottom: 0; }
+            html[data-app="android"] #main-container .p-6 { padding: 1rem; }
+            html[data-app="android"] #main-container .p-5 { padding: 0.875rem; }
+            html[data-app="android"] #main-container .p-4 { padding: 0.75rem; }
+            html[data-app="android"] #main-container .gap-4 { gap: 0.75rem; }
+            html[data-app="android"] #main-container .mb-6 { margin-bottom: 1rem; }
+            html[data-app="android"] #main-container .mb-4 { margin-bottom: 0.75rem; }
+            html[data-app="android"] #main-container .py-4 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+            html[data-app="android"] .tasto-metodo { padding: 0.6rem 0.4rem; min-height: 46px; }
+            html[data-app="android"] #corsa-lampo { font-size: 2rem; }
+        }
     </style>
 </head>
 <body class="bg-gray-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col md:flex-row">
@@ -2770,7 +2824,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 195;
+        const VERSIONE_APP = 196;
 
         function profiloCompilato() {
             const p = window.profilo || {};
