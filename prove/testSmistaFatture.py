@@ -459,7 +459,7 @@ try:
                  'Imponibile/Importo (totale in euro);Imposta (totale in euro);Sdi/file;Fatture consegnate;Data ricezione;Bollo virtuale')
     righe_csv = [
         "'Fattura tra privati';Fattura;'TF1';10/10/2026;10/10/2026;'21212121212';'21212121212';'TIM  S.p.A.';'FNTTSS71A01L219X';'%s';'TASSISTA FINTO';000000000010,00;000000000002,20;1;Consegnata;10/10/2026;" % TASSISTA[0],
-        "'Fattura tra privati';Fattura differita (TD24);'D/7';30/09/2026;01/10/2026;'Non presente';'22222222222';'DISTRIBUTORE FINTO DELL' ANGOLO';'Non presente';'%s';'TASSISTA FINTO';000000000081,97;000000000018,03;2;Consegnata;01/10/2026;" % TASSISTA[0],
+        "'Fattura tra privati';Fattura differita (TD24);'D/7';30/09/2026;01/10/2026;'Non presente';'22222222222';'DISTRIBUTORE FINTO DELL' ANGOLO';'Non presente';'%s';'TASSISTA FINTO';000000000081,97;000000000018,03;2;Consegnata;01/10/2026;Si" % TASSISTA[0],
         "'Fattura tra privati';Nota di credito;'NC9';12/10/2026;12/10/2026;'23232323232';'23232323232';'Officina Finta Srl';'Non presente';'%s';'TASSISTA FINTO';000000000010,00;000000000002,20;3;Consegnata;12/10/2026;" % TASSISTA[0],
         "'Fattura tra privati';Fattura;'00000010/TX';31/10/2026;05/11/2026;'FNTTSS71A01L219X';'%s';'TASSISTA FINTO';'24242424242';'24242424242';'COOPERATIVA FINTA';000000000755,32;000000000000,00;4;Consegnata;05/11/2026;Si" % TASSISTA[0],
     ]
@@ -468,6 +468,23 @@ try:
     for nome in ('gen-mar.csv', 'apr-giu.csv'):  # lo stesso elenco esportato due volte
         with open(os.path.join(cartella_csv, nome), 'w', encoding='utf-8') as f:
             f.write(testa_csv + '\n' + '\n'.join(righe_csv))
+    # Un secondo elenco con le righe storte, e lo stesso X1 anche come file .xml.
+    storte = [
+        "'Fattura tra privati';Fattura;'X1';15/10/2026;15/10/2026;'Non presente';'IT%s';'Stazione Carburanti Finta Srl';'Non presente';'%s';'TASSISTA FINTO';000000000050,00;000000000011,00;5;Consegnata;15/10/2026;" % (ENI[0], TASSISTA[0]),
+        "'Fattura tra privati';Fattura;'PUNTO';16/10/2026;16/10/2026;'Non presente';'25252525252';'Rivenditore Finto';'Non presente';'%s';'TASSISTA FINTO';83.84;18.45;6;Consegnata;16/10/2026;" % TASSISTA[0],
+        "'Fattura tra privati';Fattura;'COL';17/10/2026;17/10/2026;'Non presente';'26262626262';'ROSSI; FIGLI';'Non presente';'%s';'TASSISTA FINTO';000000000010,00;000000000002,20;7;Consegnata;17/10/2026;" % TASSISTA[0],
+        "'Fattura tra privati';Fattura;'B1';18/10/2026;18/10/2026;'Non presente';'27272727272';\"APERTA;'Non presente';'%s';'TASSISTA FINTO';000000000001,00;000000000000,22;8;Consegnata;18/10/2026;" % TASSISTA[0],
+        "'Fattura tra privati';Fattura;'B2';19/10/2026;19/10/2026;'Non presente';'27272727272';'Fornitore Finto';'Non presente';'%s';'TASSISTA FINTO';000000000500,00;000000000110,00;9;Consegnata;19/10/2026;" % TASSISTA[0],
+        "'Fattura tra privati';Fattura semplificata;'S7';20/10/2026;20/10/2026;'Non presente';'14141414143';'Parcheggi Finti Srl';'Non presente';'%s';'TASSISTA FINTO';000000000012,20;000000000002,20;10;Consegnata;20/10/2026;" % TASSISTA[0],
+    ]
+    with open(os.path.join(cartella_csv, 'storte.csv'), 'w', encoding='utf-8') as f:
+        f.write(testa_csv + '\n' + '\n'.join(storte) + '\n')
+    with open(os.path.join(cartella_csv, 'x1.xml'), 'wb') as f:
+        f.write(ricevuta(ENI, '2026-10-15', 'X1', [('Gasolio', '50.00', '22.00')]))
+    # Emessa col bollo due volte: in DatiBollo e come riga di rivalsa.
+    with open(os.path.join(cartella_csv, 'e5.xml'), 'wb') as f:
+        f.write(fattura(TASSISTA, ('24242424242', 'CLIENTE FINTO'), [corpo('TD01', '2026-10-20', 'E5', [('Servizio taxi', '100.00', '0.00'), ('Rivalsa bollo', '2.00', '0.00')],
+                                                                     totale=Decimal('102.00'), natura='N4', bollo='2.00')]))
     with open(os.path.join(cartella_csv, 'spesa.csv'), 'w', encoding='utf-8') as f:
         f.write('data;importo\n01/01/2026;5,00\n')
     foglio7 = os.path.join(cartella, 'f7.xlsx')
@@ -484,8 +501,23 @@ try:
     nc9 = ric7.get('NC9') or [None] * 12
     ok(nc9[2] == 'Nota di credito' and nc9[9] == -12.2, 'nota di credito col meno', nc9)
     ok('00000010/TX' in em7, 'la fattura alla cooperativa va fra le emesse', sorted(em7))
-    ok(len(ric7) == 3 and 'doppioni saltati: 4' in r7.stdout, 'lo stesso elenco due volte: un documento solo', r7.stdout[:300])
-    ok(any('bollo virtuale' in str(x[6]) for x in dc7), 'bollo virtuale: lo si dice', dc7)
+    ok(sum(1 for x in f7['Ricevute'][1:] if x[1] == 'TF1') == 1 and 'doppioni saltati: 5' in r7.stdout, 'lo stesso elenco due volte: un documento solo', r7.stdout[:300])
+    ok(any(x[0] == 'Ricevuta' and 'bollo virtuale' in str(x[6]) for x in dc7), 'bollo virtuale di una ricevuta: lo si dice', dc7)
+    ok(not any(x[0] == 'Emessa' and 'bollo virtuale' in str(x[6]) for x in dc7), 'sulle emesse no: il bollo lo mette il tassista', dc7)
+    x1 = [x for x in f7['Ricevute'][1:] if x[1] == 'X1']
+    ok(len(x1) == 1 and str(x1[0][11]).endswith('x1.xml') and x1[0][5] == 'Carburante' and x1[0][9] == 61,
+       'stessa fattura nel .csv (P.IVA con IT davanti) e nel .xml: una sola, quella del file', x1)
+    ok(not any(x[2] == 'X1' for x in dc7), 'e senza il falso avviso di importi diversi', [x for x in dc7 if x[2] == 'X1'])
+    pt = ric7.get('PUNTO') or [None] * 12
+    ok(pt[9] == 0 and 'illeggibile' in ' '.join(str(x[6]) for x in dc7 if x[2] == 'PUNTO'), 'importo col punto (83.84): non diventa 8384, si segnala', pt)
+    co = [x for x in dc7 if x[2] == 'COL']
+    ok(co and all(x[5] in (0, None) for x in co) and 'storta' in ' '.join(str(x[6]) for x in co) and 'COL' not in ric7,
+       'un «;» nel nome: riga storta, a zero, da guardare', co)
+    ok('B2' in ric7 and (ric7['B2'][9] == 610), 'un «"» in un nome non si mangia le righe dopo', sorted(ric7))
+    s7 = ric7.get('S7') or [None] * 12
+    ok(s7[9] == 12.2 and s7[7] == 10 and s7[8] == 2.2, 'semplificata dal .csv: importo IVA compresa', s7)
+    e5 = em7.get('E5') or [None] * 12
+    ok(e5[8] == 102, 'bollo sia in DatiBollo sia come riga: contato una volta (102, non 104)', e5)
     ok(any('spesa.csv' in str(x[7]) and 'non è l\'elenco' in str(x[6]) for x in dc7), 'un .csv qualunque si scarta e si dice', dc7)
 
     caso('più anni senza --anno: lo si dice')

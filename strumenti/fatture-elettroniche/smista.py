@@ -53,7 +53,7 @@ CATEGORIE = [
     ('Lavaggio', r'lavaggi|autolavaggio|lava ?auto|car ?wash|igienizzazione abitacolo'),
     ('Manutenzione', r'tagliando|officina|ricamb|pneumatic|\bgomm|gommista|fren[io]|pastiglie|olio motore|carrozzeri|revisione|meccanic|elettrauto|batteri|filtr[oi]|frizione|equilibratur|convergenz|riparazion|manutenzion|tassametro|sostituzione|cambio olio|climatizzatore|ricarica clima|norauto|\bmidas\b|euromaster|feu vert'),
     # Dopo la Manutenzione: «revisione bombole metano» o «filtro gasolio» sono officina.
-    ('Carburante', r'carburant|gasolio|benzina|diesel|\bgpl\b|metano|adblue|rifornim|stazione di servizio|ricarica (auto|veicolo|elettric)|\bkwh\b|enilive|enimoov|retitalia|\bq8\b|tamoil|\besso\b|\bapi\b ip|\bip\b stazione'),
+    ('Carburante', r'carburant|gasolio|benzina|diesel|\bgpl\b|metano|adblue|rifornim|stazione di servizio|ricarica (auto|veicolo|elettric)|\bkwh\b|enilive|retitalia|\bq8\b|tamoil|\besso\b|\bapi\b ip|\bip\b stazione'),
     ('Parcheggio / Pedaggio', r'parchegg|pedagg|autostrad|telepass|\bsosta\b|autorimessa|garage'),
     ('Multa', r'sanzion|verbale (di )?(accertamento|contestazione|contravvenzione)|contravvenzion|\bmulta\b'),
     ('Ristoro', r'ristorant|\bbar\b|caff[eè]|pizzeri|trattori|panin|pranzo|cena|colazion|tavola calda|autogrill'),
@@ -394,9 +394,26 @@ def _campo_csv(v):
     return '' if v.lower() == 'non presente' else v
 
 
+# Il portale scrive 000000000083,84. Un file risalvato da Numbers o Excel può
+# avere 83.84: col punto come decimale diventerebbe 8384 senza dirlo, quindi
+# si accetta solo la virgola (coi punti delle migliaia) e il resto si segnala.
+IMPORTO_CSV = re.compile(r'-?\d+(\.\d{3})*(,\d+)?')
+
+
 def _importo_csv(v):
-    v = _campo_csv(v).replace('.', '').replace(',', '.')
-    return importo(v)
+    v = _campo_csv(v).replace(' ', '')
+    if not IMPORTO_CSV.fullmatch(v):
+        return None
+    return importo(v.replace('.', '').replace(',', '.'))
+
+
+def _piva_csv(v):
+    v = _campo_csv(v).replace(' ', '')
+    return v[2:] if re.fullmatch(r'IT\d{11}', v, re.I) else v
+
+
+BOLLO_CSV = 'bollo virtuale: l\'elenco .csv non dice se i 2 € sono nell\'importo'
+SEMPLIFICATE = {'TD07', 'TD08', 'TD09'}
 
 
 def analizza_csv(nome_file, dati):
@@ -404,7 +421,9 @@ def analizza_csv(nome_file, dati):
         testo_csv = dati.decode('utf-8-sig')
     except UnicodeDecodeError:
         testo_csv = dati.decode('cp1252', errors='replace')
-    righe = list(csv.reader(io.StringIO(testo_csv), delimiter=';'))
+    # Il portale racchiude i testi fra apostrofi, non fra virgolette: con le
+    # virgolette attive un «"» in un nome si mangerebbe le righe dopo.
+    righe = list(csv.reader(io.StringIO(testo_csv), delimiter=';', quoting=csv.QUOTE_NONE))
     if not righe or not ';'.join(righe[0]).startswith(INTESTAZIONE_CSV):
         return [], 'file .csv che non è l\'elenco delle fatture del cassetto'
     col = {c.strip(): i for i, c in enumerate(righe[0])}
@@ -427,18 +446,30 @@ def analizza_csv(nome_file, dati):
             continue
         tipo_testo = campo(r, 'Tipo documento')
         m = re.search(r'\b(TD\d\d)\b', tipo_testo)
-        tipo = m.group(1) if m else TIPI_PER_NOME.get(tipo_testo.lower(), 'TD01' if tipo_testo.lower() == 'fattura' else '')
+        tipo = m.group(1) if m else TIPI_PER_NOME.get(tipo_testo.lower(), '')
         try:
             giorno = dt.datetime.strptime(campo(r, 'Data emissione'), '%d/%m/%Y').date()
         except ValueError:
             giorno = None
+        avvisi = []
+        # Colonne in più o in meno (un «;» dentro un nome): i numeri sarebbero
+        # presi dal posto sbagliato. La riga resta, a zero, da guardare.
+        storta = len(r) != len(righe[0])
         imponibile = _importo_csv(campo(r, 'Imponibile/Importo (totale in euro)'))
         iva = _importo_csv(campo(r, 'Imposta (totale in euro)'))
-        avvisi = []
-        if imponibile is None or iva is None:
-            avvisi.append('importo illeggibile nell\'elenco .csv (riga %d)' % n)
+        if storta:
+            avvisi.append('riga %d dell\'elenco .csv storta (colonne in più o in meno): importi messi a zero, '
+                          'guardare la fattura' % n)
+            imponibile = iva = None
+        elif imponibile is None or iva is None:
+            avvisi.append('importo illeggibile nell\'elenco .csv (riga %d): messo a zero, guardare la fattura' % n)
+            imponibile = iva = None
         imponibile, iva = imponibile or Decimal(0), iva or Decimal(0)
         totale = imponibile + iva
+        if tipo in SEMPLIFICATE:
+            # Nella semplificata il campo è l'«Importo», IVA compresa.
+            totale, imponibile = imponibile, imponibile - iva
+            avvisi.append('semplificata dall\'elenco .csv: importo letto come IVA compresa, controllare')
         if giorno is None:
             avvisi.append('data mancante o storta')
         if not tipo:
@@ -447,15 +478,16 @@ def analizza_csv(nome_file, dati):
             avvisi.append('integrazione o autofattura: ripete una spesa che c\'è già e la sua IVA non è un costo, '
                           'chiedere al commercialista')
         if campo(r, 'Bollo virtuale').lower().startswith('s'):
-            avvisi.append('bollo virtuale: l\'elenco .csv non dice se i 2 € sono nell\'importo')
+            avvisi.append(BOLLO_CSV)
         if tipo in NEGATIVI:
             imponibile, iva, totale = -abs(imponibile), -abs(iva), -abs(totale)
         documenti.append({
             'file': nome_file, 'tipo': tipo, 'tipo_nome': TIPI.get(tipo, tipo_testo or '?'),
             'data': giorno, 'numero': campo(r, 'Numero fattura / Documento'),
-            'cedente': {'piva': campo(r, 'Partita IVA fornitore'), 'paese': 'IT', 'cf': campo(r, 'Codice fiscale fornitore'),
+            'da_csv': True,
+            'cedente': {'piva': _piva_csv(r[col['Partita IVA fornitore']]) if col['Partita IVA fornitore'] < len(r) else '', 'paese': 'IT', 'cf': campo(r, 'Codice fiscale fornitore'),
                         'nome': campo(r, 'Denominazione fornitore') or '(senza nome)'},
-            'cessionario': {'piva': campo(r, 'Partita IVA cliente'), 'paese': 'IT', 'cf': campo(r, 'Codice fiscale cliente'),
+            'cessionario': {'piva': _piva_csv(r[col['Partita IVA cliente']]) if col['Partita IVA cliente'] < len(r) else '', 'paese': 'IT', 'cf': campo(r, 'Codice fiscale cliente'),
                             'nome': campo(r, 'Denominazione cliente') or '(senza nome)'},
             # Senza righe: la categoria si sceglie dal nome del fornitore.
             'righe': [], 'imponibile': imponibile, 'iva': iva, 'totale': totale, 'ritenuta': Decimal(0),
@@ -501,8 +533,19 @@ def analizza(nome_file, dati):
         ritenuta = sum((importo(testo(r, 'ImportoRitenuta')) or Decimal(0)) for r in figli(gen, 'DatiRitenuta'))
         # Il totale si calcola sempre: quello dichiarato a volte è il netto da
         # pagare (meno la ritenuta) o semplicemente sbagliato, e serve solo da controllo.
-        totale = imponibile + iva + bollo
         dichiarato = importo(testo(gen, 'ImportoTotaleDocumento'))
+        # Molti programmi mettono il bollo sia in DatiBollo sia come riga
+        # (rivalsa, natura N1), che è già nell'imponibile: non va contato due volte.
+        if bollo:
+            vicino = lambda a, b: abs(a - b) <= Decimal('0.005')
+            gia_in_riga = any('bollo' in (r['descrizione'] or '').lower() and vicino(r['importo'], bollo) for r in righe)
+            torna_senza = dichiarato is not None and any(
+                abs(dichiarato - x) <= Decimal('0.05') for x in (imponibile + iva, imponibile + iva - ritenuta))
+            torna_con = dichiarato is not None and any(
+                abs(dichiarato - x) <= Decimal('0.05') for x in (imponibile + iva + bollo, imponibile + iva + bollo - ritenuta))
+            if gia_in_riga or (torna_senza and not torna_con):
+                bollo = Decimal(0)
+        totale = imponibile + iva + bollo
         avvisi = []
         if dichiarato is not None:
             buoni = (totale, imponibile + iva, totale - ritenuta, imponibile + iva - ritenuta)
@@ -795,6 +838,16 @@ def main(argv=None):
             if primo['_impronta'] == impronta:
                 doppi += 1
                 continue
+            # La riga dell'elenco .csv e il file della stessa fattura: il .csv non
+            # ha righe né bollo, si confrontano imponibile e IVA. Si tiene il file.
+            if (primo.get('da_csv') != d.get('da_csv')
+                    and (primo['imponibile'], primo['iva']) == (d['imponibile'], d['iva'])):
+                doppi += 1
+                if primo.get('da_csv'):
+                    unici[unici.index(primo)] = d
+                    d['_impronta'] = impronta
+                    visti[chiave] = d
+                continue
             msg = 'stesso numero e data di un\'altra fattura con importi diversi: tenere solo quella del cassetto fiscale'
             for x in (primo, d):
                 if msg not in x['avvisi']:
@@ -826,9 +879,12 @@ def main(argv=None):
         elif io_sono(d['cedente']):
             emesse.append(d)
             for m in d['avvisi']:
-                controllare.append(('Emessa', d, '', m))
+                if m != BOLLO_CSV:  # sulle proprie fatture il bollo lo mette il tassista
+                    controllare.append(('Emessa', d, '', m))
         else:
             controllare.append(('?', d, '', 'né emessa né ricevuta dalla partita IVA ' + (piva or cf)))
+            for m in d['avvisi']:  # una riga storta del .csv finisce qui: si dice perché
+                controllare.append(('?', d, '', m))
 
     fogli = []
     righe = [['Data', 'Numero', 'Tipo', 'Fornitore', 'P.IVA', 'Categoria', 'Descrizione', 'Imponibile', 'IVA', 'Totale', 'Aliquote', 'File']]
@@ -914,9 +970,9 @@ def riepilogo(ricevute, emesse, anni=None):
     # Le fatture senza data non hanno un mese: lo si dice, se no i due totali non tornano.
     senza = [d for d in ricevute if not d['data']]
     if senza:
-        righe.append([Cella('Più %d fattur%s senza data (%s €), fuori dai mesi: vedi Da controllare.'
+        righe.append([Cella('Più %d fattur%s senza data (%s), fuori dai mesi: vedi Da controllare.'
                             % (len(senza), 'a' if len(senza) == 1 else 'e',
-                               str(sum((d['totale'] for d in senza), Decimal(0))).replace('.', ',')), 5)])
+                               euro(sum((d['totale'] for d in senza), Decimal(0)))), 5)])
     righe.append([])
     righe.append([Cella(x, 3) for x in ['Categoria', 'N. fatture', 'Imponibile', 'IVA', 'Totale']])
     for c in cats:
