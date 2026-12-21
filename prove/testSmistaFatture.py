@@ -531,7 +531,7 @@ try:
     with open(scelte_f, 'w', encoding='utf-8') as f:
         f.write('# commento\nIT21212121212;manutenzione\nfornitore finto due;Lavaggio\nsenza categoria\n27272727272;Inventata\n')
     foglio8 = os.path.join(cartella, 'f8.xlsx')
-    r8 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio8, '--fornitori', scelte_f],
+    r8 = subprocess.run([sys.executable, PROGRAMMA, cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio8, '--fornitori', scelte_f],
                         capture_output=True, text=True)
     f8, _ = leggi_xlsx(foglio8) if os.path.exists(foglio8) else ({'Ricevute': []}, {})
     ric8 = {x[1]: x for x in f8['Ricevute'][1:] if x[0] != 'Totale'}
@@ -550,13 +550,15 @@ try:
         'mix.xml': ricevuta(ENI, '2026-08-02', 'MIX1', [('Gasolio', '60.00', '22.00'), ('Lavaggio esterno', '40.00', '22.00')]),
         'td17.xml': fattura(ESTERO, TASSISTA, [corpo('TD17', '2026-08-03', 'AF2', [('Servizi esteri', '30.00', '22.00')])]),
         'acc.xml': ricevuta(ACCESSO, '2026-08-04', 'ACC1', [('Servizio', '10.00', '22.00')]),
+        'lav.xml': ricevuta(ENI, '2026-08-05', 'LAV1', [('Lavaggio completo', '20.00', '22.00')]),
+        'gom.xml': ricevuta(('30303030303', 'Gommista Rossi Finto'), '2026-08-06', 'GOM1', [('Servizio', '20.00', '22.00')]),
     }.items():
         with open(os.path.join(cartella_sc, nome), 'wb') as f:
             f.write(dati)
     scelte9 = os.path.join(cartella, 'fornitori9.txt')
     with open(scelte9, 'wb') as f:  # salvato in Latin-1, come fa TextEdit a volte
         f.write(('esselunga;Manutenzione\nstazione carburanti;Ristoro\n%s;Carburante\n%s;Telefono\nesso;Carburante\nip;Carburante\n'
-                 'caffè;Ristoro\n' % (ENI[0], ESTERO[0])).encode('latin-1'))
+                 'caffè;Ristoro\nGommista Rossi;Manutenzione\n' % (ENI[0], ESTERO[0])).encode('latin-1'))
     foglio9 = os.path.join(cartella, 'f9.xlsx')
     r9 = subprocess.run([sys.executable, PROGRAMMA, cartella_sc, '--piva', TASSISTA[0], '--uscita', foglio9, '--fornitori', scelte9],
                         capture_output=True, text=True)
@@ -570,6 +572,9 @@ try:
        'la partita IVA vince sul nome scritto prima, e le righe di un\'altra categoria si dicono', (ric9.get('MIX1'), m9('MIX1')))
     ok('integrazione o autofattura' in m9('AF2'), 'un\'autofattura decisa resta da guardare', m9('AF2'))
     ok((ric9.get('ACC1') or [None] * 6)[5] != 'Carburante', '«esso» non trova «Accesso» (parola intera)', ric9.get('ACC1'))
+    ok((ric9.get('LAV1') or [None] * 6)[5] == 'Lavaggio', 'benzinaio deciso Carburante, ma tutte righe di lavaggio: Lavaggio', ric9.get('LAV1'))
+    ok((ric9.get('GOM1') or [None] * 6)[5] == 'Manutenzione' and 'Gommista' not in r9.stdout.split('Fatture ricevute')[0],
+       'un nome di due parole («Gommista Rossi») non si scambia per una partita IVA estera', (ric9.get('GOM1'), r9.stdout[:400]))
     ok('«ip» è troppo corto' in r9.stdout, 'una chiave di due lettere si rifiuta e si dice', r9.stdout[:500])
 
     caso('più anni senza --anno: lo si dice')

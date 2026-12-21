@@ -610,7 +610,10 @@ def leggi_scelte(percorso):
     note = {c.lower(): c for c, _ in CATEGORIE}
     note[ALTRO.lower()] = ALTRO
     with open(percorso, 'rb') as f:
-        grezzo = f.read(1024 * 1024)
+        grezzo = f.read(1024 * 1024 + 1)
+    if len(grezzo) > 1024 * 1024:
+        problemi.append('file più lungo di 1 MB: letto solo l\'inizio')
+        grezzo = grezzo[:1024 * 1024]
     try:
         testo_file = grezzo.decode('utf-8-sig')
     except UnicodeDecodeError:  # salvato da TextEdit o in Latin-1
@@ -630,7 +633,7 @@ def leggi_scelte(percorso):
             scelte.append(('piva', piva, cat))
         elif re.fullmatch(r'[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]', compatta):
             scelte.append(('cf', compatta, cat))
-        elif len(chiave) < 3 or re.fullmatch(r'[A-Z]{2}[0-9A-Z]{8,12}', compatta):
+        elif len(chiave) < 3 or (' ' not in chiave and re.fullmatch(r'[A-Z]{2}(?=[A-Z]*\d)[0-9A-Z]{8,12}', compatta)):
             # «IT» o «ip» troverebbero mezzo mondo; una partita IVA estera non si confronta.
             problemi.append('riga %d: «%s» è troppo corto o non è una partita IVA italiana: scrivere più nome' % (n, chiave[:20]))
         else:
@@ -663,7 +666,9 @@ def classifica(doc, scelte=None):
         pesi[c or ALTRO] += abs(r['importo'])
     if not doc['righe']:
         pesi[decisa or categoria_di(fornitore) or ALTRO] += abs(doc['totale'])
-    scelta = decisa or max(pesi.items(), key=lambda kv: (kv[1], kv[0] != ALTRO))[0]
+    # La decisa vale per le righe senza una categoria loro: se tutte le righe dicono
+    # «lavaggio», la fattura è un lavaggio anche dal benzinaio.
+    scelta = max(pesi.items(), key=lambda kv: (kv[1], kv[0] != ALTRO))[0]
     motivi = list(doc['avvisi'])
     if scelta == ALTRO and not decisa:
         motivi.append('categoria non riconosciuta: sceglierla a mano')
