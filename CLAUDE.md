@@ -106,6 +106,30 @@ Gli specialisti in `.claude/agents/` **non delegano ad altri agenti** (lo strume
 | `code-reviewer` | Dopo ogni modifica, prima della PR | No |
 | `security-engineer` | Autenticazione, regole, CSP, input esterni, backup importati, segreti | No |
 | `performance-engineer` | Avvio, disegno delle schermate, dimensione del file, cache | No (misura e propone) |
+| `segretario-messaggi` | Fuori dal giro del codice: e-mail e chat di lavoro (prenotazioni, fatture, cooperativa, commercialista e scadenze) da riassumere, con bozze di risposta | No (solo in `messaggi/`) |
+
+### I messaggi di lavoro
+
+`segretario-messaggi` non tocca l'app: legge e-mail (con un connettore Gmail, se c'è) e chat
+WhatsApp/Telegram esportate, incollate o fotografate, e consegna un riepilogo con le bozze.
+I file vanno in `messaggi/`, che è in `.gitignore`: **dati dei clienti mai nei commit, nelle
+PR o nel README**, perché il ramo `main` è pubblico su GitHub Pages. L'agente non invia, non
+cancella e non archivia niente; le risposte le manda il tassista.
+
+`strumenti/telegram/` è un bot Telegram che inoltra in Gmail i messaggi che riceve (oggetto
+`[Telegram] …`). Gira in Google Apps Script nell'account del tassista, non qui: la chiave
+del bot sta solo nelle sue «Proprietà script», mai nel repository; `appsscript.json` gli dà
+solo il permesso di spedire mail. Prova:
+`prove/testBotTelegram.mjs` (niente browser, niente rete).
+
+`strumenti/fatture-elettroniche/smista.py` (Python, solo libreria standard) legge le fatture
+elettroniche del cassetto fiscale (`.xml`, `.p7m`, `.zip` o l'elenco `.csv` del portale) e scrive un `.xlsx` per Numbers
+con ricevute per categoria, emesse, riepilogo e righe da controllare. Lo lancia
+`segretario-messaggi`; ingresso e uscita in `messaggi/`. Prova: `prove/testSmistaFatture.py`.
+Le credenziali SPID/CIE del tassista (e codici OTP, QR, approvazioni di accesso) non si
+chiedono e non si usano mai, da nessuna sessione. Se le scrive in chat: non ripeterle, non
+scriverle in nessun file, consigliargli di cambiarle; le fatture le scarica lui, o le passa
+il commercialista con la delega al cassetto.
 
 ### Il giro di lavoro tipico
 
