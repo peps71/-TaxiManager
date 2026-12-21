@@ -53,7 +53,7 @@ CATEGORIE = [
     ('Lavaggio', r'lavaggi|autolavaggio|lava ?auto|car ?wash|igienizzazione abitacolo'),
     ('Manutenzione', r'tagliando|officina|ricamb|pneumatic|\bgomm|gommista|fren[io]|pastiglie|olio motore|carrozzeri|revisione|meccanic|elettrauto|batteri|filtr[oi]|frizione|equilibratur|convergenz|riparazion|manutenzion|tassametro|sostituzione|cambio olio|climatizzatore|ricarica clima|norauto|\bmidas\b|euromaster|feu vert'),
     # Dopo la Manutenzione: «revisione bombole metano» o «filtro gasolio» sono officina.
-    ('Carburante', r'carburant|gasolio|benzina|diesel|\bgpl\b|metano|adblue|rifornim|stazione di servizio|ricarica (auto|veicolo|elettric)|\bkwh\b|enilive|retitalia|\bq8\b|tamoil|\besso\b|\bapi\b ip|\bip\b stazione'),
+    ('Carburante', r'carburant|gasolio|benzina|diesel|\bgpl\b|metano|adblue|rifornim|stazione di servizio|ricarica (auto|veicolo|elettric)|\bkwh\b|enilive|retitalia|ip services|gas station|\bq8\b|tamoil|\besso\b|\bapi\b ip|\bip\b stazione'),
     ('Parcheggio / Pedaggio', r'parchegg|pedagg|autostrad|telepass|\bsosta\b|autorimessa|garage'),
     ('Multa', r'sanzion|verbale (di )?(accertamento|contestazione|contravvenzione)|contravvenzion|\bmulta\b'),
     ('Ristoro', r'ristorant|\bbar\b|caff[eè]|pizzeri|trattori|panin|pranzo|cena|colazion|tavola calda|autogrill'),
