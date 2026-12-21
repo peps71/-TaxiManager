@@ -122,6 +122,15 @@ del bot sta solo nelle sue «Proprietà script», mai nel repository; `appsscrip
 solo il permesso di spedire mail. Prova:
 `prove/testBotTelegram.mjs` (niente browser, niente rete).
 
+`strumenti/fatture-elettroniche/smista.py` (Python, solo libreria standard) legge le fatture
+elettroniche del cassetto fiscale (`.xml`, `.p7m`, `.zip` o l'elenco `.csv` del portale) e scrive un `.xlsx` per Numbers
+con ricevute per categoria, emesse, riepilogo e righe da controllare. Lo lancia
+`segretario-messaggi`; ingresso e uscita in `messaggi/`. Prova: `prove/testSmistaFatture.py`.
+Le credenziali SPID/CIE del tassista (e codici OTP, QR, approvazioni di accesso) non si
+chiedono e non si usano mai, da nessuna sessione. Se le scrive in chat: non ripeterle, non
+scriverle in nessun file, consigliargli di cambiarle; le fatture le scarica lui, o le passa
+il commercialista con la delega al cassetto.
+
 ### Il giro di lavoro tipico
 
 1. **Capire** — il PM rilegge la richiesta e la sezione pertinente del README.
