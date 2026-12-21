@@ -19,9 +19,12 @@ trap 'exit 130' INT TERM
 rosse=0;   interrotte=""
 segnate=0; con_stelle=""
 titolo() { echo; echo "=== $1 ==="; }
+# Le prove .mjs girano con node; quelle .py (gli strumenti fuori dall'app)
+# con python3, nello stesso conto.
 giro() {
+  case "$1" in *.py) interprete=python3 ;; *) interprete=node ;; esac
   echo 99 > "$ESITO"
-  { node "$P/$1" 2>&1; echo $? > "$ESITO"; } | grep -v agent-proxy | tee "$USCITA"
+  { "$interprete" "$P/$1" 2>&1; echo $? > "$ESITO"; } | grep -v agent-proxy | tee "$USCITA"
   codice=$(cat "$ESITO")
   if [ "$codice" != 0 ]; then
     echo "*** $1 si e' interrotta: codice d'uscita $codice ***"
@@ -114,6 +117,8 @@ titolo "disegni accodati";        giro testDisegni.mjs
 titolo "si installa come app";    giro installabile.mjs
 titolo "service worker";          giro testSW.mjs
 titolo "arrivo degli aggiornamenti"; giro testAggiorna.mjs
+titolo "bot Telegram → Gmail";  giro testBotTelegram.mjs
+titolo "fatture elettroniche";   giro testSmistaFatture.py
 titolo "prestazioni";             giro avvio.mjs
 titolo "profilo delle schermate"; giro profilo2.mjs
 echo

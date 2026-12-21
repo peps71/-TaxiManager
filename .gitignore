@@ -1,3 +1,10 @@
 prove/_blocchi/
 sw.js.originale
 .claude/worktrees/
+/messaggi/
+# Fogli e fatture firmate: dati fiscali, mai sul ramo pubblico, ovunque finiscano.
+*.xlsx
+*.p7m
+
+# File compilati di Python (lo smistatore delle fatture)
+__pycache__/
