@@ -40,6 +40,28 @@ const CHIAVE_TOKEN = 'taximanager_widget_token';
 const CHIAVE_NASCOSTI = 'taximanager_widget_nascosti';
 const FILE_COPIA = 'taximanager-widget-ultimo.json';
 
+// Le letture costano: il piano gratuito di Firebase da' 50.000 letture al
+// giorno per tutto il progetto (app su tutti i telefoni, Mac e widget
+// insieme), e ogni corsa letta e' una lettura. Il 21/12/2026 sono finite
+// e il Cloud si e' fermato fino al mattino. Per questo il widget:
+//  - si ricorda i giorni passati della settimana (corse e incasso, gia'
+//    sommati) e a ogni giro legge solo le corse della giornata; i giorni
+//    passati li rilegge ogni 6 ore (ogni ora nelle prime 3 ore della
+//    giornata, quando arrivano le ultime corse di ieri sincronizzate tardi),
+//    o subito se lo si apre in Scriptable;
+//  - si fa ridisegnare ogni quarto d'ora solo a turno in corso, se no ogni ora;
+//  - non rilegge se l'ultima lettura ha meno di 10 minuti;
+//  - con il Cloud al limite aspetta la ripartenza (mezzanotte in California).
+const FILE_PASSATI = 'taximanager-widget-settimana.json';
+const FILE_QUOTA = 'taximanager-widget-limite.json';
+const PASSATI_VALIDI_MS = 6 * 3600000;
+const PASSATI_VALIDI_PRESTO_MS = 3600000;   // nelle prime 3 ore della giornata
+const PRIME_ORE_MS = 3 * 3600000;
+const LIMITE_MAX_MS = 25 * 3600000;          // un limite piu' lontano e' un orologio sbagliato
+const RIPOSO_MS = 10 * 60000;
+const OGNI_IN_TURNO_MS = 15 * 60000;
+const OGNI_FUORI_TURNO_MS = 60 * 60000;
+
 // Lo Spezzato di serie: l'unico modello con la pausa (SHIFT_PRESETS dell'app).
 const SPEZZATO = { label: 'Lo spezzato (7:30-13:00 / 15:00-21:30)', inizio: '07:30', fine: '21:30', pausaInizio: '13:00', pausaFine: '15:00' };
 
@@ -88,15 +110,21 @@ function oreFinora(t, ora) {
     return ore;
 }
 
+// turnoVivoAdesso() dell'app: il turno in corso, fra quelli da ieri in poi.
+function turnoVivo(turni, ora) {
+    const ieri = spostaGiorno(isoDi(ora), -1);
+    // L'app li scorre per data decrescente (perDataDecrescente): con due turni
+    // vivi vince quello di oggi. Firestore li manda in ordine crescente.
+    return (turni || []).filter(t => String(t.data || '') >= ieri)
+        .sort((a, b) => String(b.data).localeCompare(String(a.data)))
+        .find(t => oreFinora(t, ora) !== null) || null;
+}
+
 // giornoDiLavoroAdesso() dell'app, con i turni da ieri in poi.
 function giornoDiLavoro(turni, ora) {
     const oggi = isoDi(ora);
     const ieri = spostaGiorno(oggi, -1);
-    // L'app li scorre per data decrescente (perDataDecrescente): con due turni
-    // vivi vince quello di oggi. Firestore li manda in ordine crescente.
-    const vivo = (turni || []).filter(t => String(t.data || '') >= ieri)
-        .sort((a, b) => String(b.data).localeCompare(String(a.data)))
-        .find(t => oreFinora(t, ora) !== null);
+    const vivo = turnoVivo(turni, ora);
     if (vivo && String(vivo.data) === ieri && String(vivo.data).slice(0, 4) === oggi.slice(0, 4)) return ieri;
     return oggi;
 }
@@ -108,18 +136,50 @@ function lunediDi(iso) {
     return spostaGiorno(iso, -daLunedi);
 }
 
-function riepilogo(movimenti, giorno) {
+// Con «passati» (i giorni della settimana prima della giornata, gia'
+// sommati) si contano solo le righe della giornata e la settimana e' la
+// somma dei due.
+function riepilogo(movimenti, giorno, passati) {
     const lunedi = lunediDi(giorno);
     const r = { giorno, lunedi, oggi: { corse: 0, incasso: 0 }, settimana: { corse: 0, incasso: 0 } };
+    if (passati) { r.settimana.corse = passati.corse; r.settimana.incasso = passati.incasso; }
     for (const m of movimenti) {
         if (m.tipo !== 'ENTRATA') continue;
         const d = String(m.data || '');
         if (!DATA_ISO.test(d) || d < lunedi || d > giorno) continue;
+        if (passati && d !== giorno) continue;
         const imp = importoDi(m.importo);
         r.settimana.corse++; r.settimana.incasso += imp;
         if (d === giorno) { r.oggi.corse++; r.oggi.incasso += imp; }
     }
     return r;
+}
+
+// I giorni della settimana prima della giornata: da lunedi' a ieri.
+function sommaPassati(movimenti, giorno) {
+    const lunedi = lunediDi(giorno);
+    const s = { corse: 0, incasso: 0 };
+    for (const m of movimenti) {
+        if (m.tipo !== 'ENTRATA') continue;
+        const d = String(m.data || '');
+        if (!DATA_ISO.test(d) || d < lunedi || d >= giorno) continue;
+        s.corse++; s.incasso += importoDi(m.importo);
+    }
+    return s;
+}
+
+// Il limite giornaliero di Firebase riparte a mezzanotte della California
+// (le 9 in Italia, le 8 per un paio di settimane quando l'ora legale non
+// cambia lo stesso giorno). Le due zone differiscono di ore intere: basta
+// guardare le ore piene.
+function ripartenzaLimite(ms) {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
+    let t = Math.floor(ms / 3600000) * 3600000 + 3600000;
+    for (let i = 0; i < 26; i++, t += 3600000) {
+        const h = f.formatToParts(new Date(t)).find(x => x.type === 'hour');
+        if (h && Number(h.value) % 24 === 0) return t;
+    }
+    return ms + 3600000;
 }
 
 // «1.234,50 €», con il meno tipografico come l'app.
@@ -187,6 +247,7 @@ async function gettone(codice, forza) {
     if (stato !== 200 || !risposta || !risposta.id_token) {
         const msg = String(risposta && risposta.error && risposta.error.message || ('HTTP ' + stato));
         // Codice revocato, scaduto o account disattivato: va rifatto.
+        if (stato === 429 || /QUOTA_EXCEEDED|RESOURCE_EXHAUSTED/.test(msg)) throw new Fermo('quota', msg);
         if (/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND|INVALID_GRANT_TYPE|MISSING_REFRESH_TOKEN/.test(msg)) throw new Fermo('codice', msg);
         // La chiave del progetto limitata (restrizioni in Google Cloud): rifare
         // il codice non servirebbe, lo deve sapere chi gestisce l'app.
@@ -219,6 +280,9 @@ async function interroga(codice, collezione, filtri, token) {
         { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` });
     if (stato === 401) throw new Fermo('gettone', 'gettone scaduto');
     if (stato === 403) throw new Fermo('rifiutato', 'accesso rifiutato');
+    // Il limite giornaliero di letture del progetto e' finito.
+    const errore = Array.isArray(risposta) ? (risposta.find(x => x && x.error) || {}).error : risposta && risposta.error;
+    if (stato === 429 || (errore && errore.status === 'RESOURCE_EXHAUSTED')) throw new Fermo('quota', 'limite di letture');
     if (stato !== 200 || !Array.isArray(risposta)) throw new Fermo('rete', 'HTTP ' + stato);
     return risposta.filter(x => x && x.document).map(x => {
         const f = x.document.fields || {};
@@ -230,7 +294,7 @@ async function interroga(codice, collezione, filtri, token) {
 
 const filtro = (campo, op, testo) => ({ field: { fieldPath: campo }, op, value: { stringValue: testo } });
 
-async function leggiDalCloud(codice, ora) {
+async function leggiDalCloud(codice, ora, forza) {
     let token = await gettone(codice, false);
     const prova = async (fn) => {
         try { return await fn(token); }
@@ -245,11 +309,31 @@ async function leggiDalCloud(codice, ora) {
     const turni = await prova(t => interroga(codice, 'taxi_shifts', [filtro('data', 'GREATER_THAN_OR_EQUAL', ieri)], t));
     const giorno = giornoDiLavoro(turni, ora);
     const lunedi = lunediDi(giorno);
-    const movimenti = await prova(t => interroga(codice, 'taxi_records', [
-        filtro('data', 'GREATER_THAN_OR_EQUAL', lunedi),
-        filtro('data', 'LESS_THAN_OR_EQUAL', giorno)
-    ], t));
-    return riepilogo(movimenti, giorno);
+    const vivo = turnoVivo(turni, ora) !== null;
+    const finoA = spostaGiorno(giorno, -1);
+    const salvati = giorno === lunedi ? null : leggiFile(FILE_PASSATI);
+    const stessi = salvati && salvati.uid === codice.uid && salvati.lunedi === lunedi && salvati.finoA === finoA
+        && salvati.somma && Number.isFinite(salvati.somma.corse) && Number.isFinite(salvati.somma.incasso) ? salvati : null;
+    const adesso = Date.now();
+    // «nato»: quando si sono sommati per la prima volta questi giorni passati.
+    const nato = stessi && Number.isFinite(stessi.nato) ? stessi.nato : adesso;
+    const p = forza ? null : stessi;
+    const durata = p && p.quando - (Number.isFinite(p.nato) ? p.nato : p.quando) < PRIME_ORE_MS ? PASSATI_VALIDI_PRESTO_MS : PASSATI_VALIDI_MS;
+    let r;
+    if (giorno === lunedi || (p && adesso >= p.quando && adesso - p.quando < durata)) {
+        // Solo le righe della giornata; il lunedi' la settimana e' la giornata.
+        const oggi = await prova(t => interroga(codice, 'taxi_records', [filtro('data', 'EQUAL', giorno)], t));
+        r = riepilogo(oggi, giorno, giorno === lunedi ? { corse: 0, incasso: 0 } : p.somma);
+    } else {
+        const movimenti = await prova(t => interroga(codice, 'taxi_records', [
+            filtro('data', 'GREATER_THAN_OR_EQUAL', lunedi),
+            filtro('data', 'LESS_THAN_OR_EQUAL', giorno)
+        ], t));
+        scriviFile(FILE_PASSATI, { uid: codice.uid, lunedi, finoA, somma: sommaPassati(movimenti, giorno), quando: adesso, nato });
+        r = riepilogo(movimenti, giorno);
+    }
+    r.vivo = vivo;
+    return r;
 }
 
 // ---------- la memoria sul telefono ----------
@@ -261,9 +345,17 @@ function leggiCopia() {
     catch (e) { return null; }
 }
 function salvaCopia(r, uid) { fm().writeString(percorsoCopia(), JSON.stringify({ r, uid, quando: Date.now() })); }
+const percorsoDi = (nome) => fm().joinPath(fm().documentsDirectory(), nome);
+function leggiFile(nome) {
+    try { return fm().fileExists(percorsoDi(nome)) ? JSON.parse(fm().readString(percorsoDi(nome))) : null; }
+    catch (e) { return null; }
+}
+function scriviFile(nome, o) { try { fm().writeString(percorsoDi(nome), JSON.stringify(o)); } catch (e) { /* si rilegge */ } }
 function dimenticaTutto() {
     for (const k of [CHIAVE_CODICE, CHIAVE_TOKEN]) if (Keychain.contains(k)) Keychain.remove(k);
-    try { if (fm().fileExists(percorsoCopia())) fm().remove(percorsoCopia()); } catch (e) { /* pazienza */ }
+    for (const nome of [FILE_COPIA, FILE_PASSATI, FILE_QUOTA]) {
+        try { if (fm().fileExists(percorsoDi(nome))) fm().remove(percorsoDi(nome)); } catch (e) { /* pazienza */ }
+    }
 }
 function codiceSalvato() {
     return Keychain.contains(CHIAVE_CODICE) ? leggiCodice(Keychain.get(CHIAVE_CODICE)) : null;
@@ -291,14 +383,21 @@ function oraBreve(ms, ora) {
     return isoDi(d) === isoDi(ora) ? hm : `${due(d.getDate())}/${due(d.getMonth() + 1)} ${hm}`;
 }
 
-function disegna({ r, quando, stato, nascosti, famiglia, ora }) {
+function disegna({ r, quando, stato, nascosti, famiglia, ora, riparte }) {
     const w = new ListWidget();
     w.url = SITO;
-    // iOS decide quando ridisegnare: si chiede ogni quarto d'ora.
-    w.refreshAfterDate = new Date(ora.getTime() + 15 * 60000);
+    // iOS decide quando ridisegnare (e spesso aspetta di piu'): si chiede
+    // ogni quarto d'ora a turno in corso, ogni ora fuori turno, alla
+    // ripartenza con il Cloud al limite.
+    const fra = stato === 'quota' && riparte ? Math.max(riparte - ora.getTime(), 0) + 2 * 60000
+        : stato === 'ok' && r && !r.vivo ? OGNI_FUORI_TURNO_MS : OGNI_IN_TURNO_MS;
+    w.refreshAfterDate = new Date(ora.getTime() + fra);
     const imp = (x) => nascosti ? '€ ****' : euro(x);
+    const alle = riparte ? `${due(new Date(riparte).getHours())}:${due(new Date(riparte).getMinutes())}` : '';
     const nota = stato === 'ok' ? `agg. ${oraBreve(quando, ora)}`
         : stato === 'rete' && r ? `agg. ${oraBreve(quando, ora)} · senza rete`
+        : stato === 'quota' && r ? `agg. ${oraBreve(quando, ora)} · Cloud fermo fino alle ${alle}`
+        : stato === 'quota' ? `Cloud al limite di oggi: riparte alle ${alle}`
         : stato === 'codice' ? 'Codice da rifare: apri Scriptable'
         : stato === 'rifiutato' ? 'Il Cloud rifiuta il codice: rifallo'
         : stato === 'chiave' ? 'Chiave del progetto limitata'
@@ -356,30 +455,53 @@ function disegna({ r, quando, stato, nascosti, famiglia, ora }) {
     }
     w.addSpacer();
     const n = w.addText(nota);
-    n.font = Font.systemFont(10); n.textColor = stato === 'ok' || stato === 'rete' ? C.tenue : C.rosso;
+    n.font = Font.systemFont(10); n.textColor = stato === 'ok' || stato === 'rete' || (stato === 'quota' && r) ? C.tenue : C.rosso;
+    n.lineLimit = 2; n.minimumScaleFactor = 0.8;
     n.rightAlignText();
     return w;
 }
 
 // ---------- il giro ----------
 
-async function preparaWidget(ora) {
+// «forza»: aperto a mano in Scriptable. Si rilegge tutto, anche i giorni
+// passati (una correzione di ieri si vede subito) e anche col Cloud al limite.
+async function preparaWidget(ora, forza) {
     const codice = codiceSalvato();
     const famiglia = (typeof config !== 'undefined' && config.widgetFamily) || 'medium';
     const nascosti = nascostiScelti(famiglia);
     if (!codice) return disegna({ r: null, stato: 'manca', nascosti, famiglia, ora });
     const copia = leggiCopia();
     const copiaMia = copia && copia.uid === codice.uid ? copia : null;
+    const adesso = Date.now();
+    if (!forza) {
+        // Il Cloud e' al limite: fino alla ripartenza non si chiede niente.
+        const limite = leggiFile(FILE_QUOTA);
+        if (limite && limite.uid === codice.uid && ora.getTime() < limite.fino && limite.fino - ora.getTime() <= LIMITE_MAX_MS)
+            return disegna({ r: copiaMia ? copiaMia.r : null, quando: copiaMia ? copiaMia.quando : 0, stato: 'quota', riparte: limite.fino, nascosti, famiglia, ora });
+        // Letto da poco (iOS a volte ridisegna di fila): bastano i numeri di
+        // prima, ma non a cavallo di mezzanotte (la giornata puo' cambiare).
+        if (copiaMia && adesso >= copiaMia.quando && adesso - copiaMia.quando < RIPOSO_MS
+            && isoDi(new Date(copiaMia.quando)) === isoDi(new Date(adesso)))
+            return disegna({ r: copiaMia.r, quando: copiaMia.quando, stato: 'ok', nascosti, famiglia, ora });
+    }
     try {
-        const r = await leggiDalCloud(codice, ora);
+        const r = await leggiDalCloud(codice, ora, forza);
         salvaCopia(r, codice.uid);
+        // Il Cloud risponde: il limite, se c'era, e' passato.
+        try { if (fm().fileExists(percorsoDi(FILE_QUOTA))) fm().remove(percorsoDi(FILE_QUOTA)); } catch (e) { /* pazienza */ }
         return disegna({ r, quando: Date.now(), stato: 'ok', nascosti, famiglia, ora });
     } catch (e) {
         const motivo = e && e.motivo || 'rete';
-        // Senza rete restano i numeri dell'ultima lettura, con la loro ora.
-        // Con il codice rifiutato no: potrebbero essere di un altro account.
-        const tieni = motivo === 'rete' && copiaMia;
-        return disegna({ r: tieni ? copiaMia.r : null, quando: tieni ? copiaMia.quando : 0, stato: motivo, nascosti, famiglia, ora });
+        // Senza rete o col Cloud al limite restano i numeri dell'ultima
+        // lettura, con la loro ora. Con il codice rifiutato no: potrebbero
+        // essere di un altro account.
+        const tieni = (motivo === 'rete' || motivo === 'quota') && copiaMia;
+        let riparte = 0;
+        if (motivo === 'quota') {
+            riparte = ripartenzaLimite(ora.getTime());
+            scriviFile(FILE_QUOTA, { uid: codice.uid, fino: riparte });
+        }
+        return disegna({ r: tieni ? copiaMia.r : null, quando: tieni ? copiaMia.quando : 0, stato: motivo, riparte, nascosti, famiglia, ora });
     }
 }
 
@@ -404,13 +526,13 @@ async function menu() {
         if (Keychain.contains(CHIAVE_TOKEN)) Keychain.remove(CHIAVE_TOKEN);
         // Gli appunti si svuotano: il codice non resta in giro.
         Pasteboard.copyString('');
-        await (await preparaWidget(new Date())).presentMedium();
+        await (await preparaWidget(new Date(), true)).presentMedium();
         return;
     }
     const nascosti = Keychain.contains(CHIAVE_NASCOSTI) && Keychain.get(CHIAVE_NASCOSTI) === 'si';
     const scelta = await avviso('TaxiManager widget', 'Il widget è collegato.',
         ['Vedi il widget', nascosti ? 'Mostra gli importi' : 'Nascondi gli importi', 'Scollega']);
-    if (scelta === 0) await (await preparaWidget(new Date())).presentMedium();
+    if (scelta === 0) await (await preparaWidget(new Date(), true)).presentMedium();
     if (scelta === 1) Keychain.set(CHIAVE_NASCOSTI, nascosti ? 'no' : 'si');
     if (scelta === 2) {
         const ok = await avviso('Scollegare il widget?', 'Il codice si cancella da questo telefono (ma non si revoca: vedi le istruzioni). Per ricollegarlo servirà un codice nuovo dall\'app.', ['Scollega']);
@@ -420,7 +542,7 @@ async function menu() {
 
 // Per la prova automatica (prove/testWidgetIphone.mjs): i conti si
 // possono chiamare da fuori. Dentro Scriptable non cambia niente.
-globalThis.__taximanagerWidget = { importoDi, oreFinora, giornoDiLavoro, lunediDi, riepilogo, euro, leggiCodice, preparaWidget };
+globalThis.__taximanagerWidget = { importoDi, oreFinora, giornoDiLavoro, turnoVivo, lunediDi, riepilogo, sommaPassati, ripartenzaLimite, euro, leggiCodice, preparaWidget, disegna };
 
 if (!globalThis.__taximanagerProva) {
     if (config.runsInWidget || config.runsInAccessoryWidget) {

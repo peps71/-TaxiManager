@@ -182,11 +182,31 @@ function cloud(S, { turni = [], movimenti = [], token = 200, query = 200 } = {})
       if (query === 'giu') return 'giu';
       const q = typeof query === 'function' ? query(req) : query;
       if (q !== 200) return { stato: q, json: { error: { message: 'x' } } };
-      const col = JSON.parse(req.body).structuredQuery.from[0].collectionId;
-      return { stato: 200, json: (col === 'taxi_shifts' ? turni : movimenti).map(doc).concat([{ readTime: 'x' }]) };
+      const sq = JSON.parse(req.body).structuredQuery;
+      const col = sq.from[0].collectionId;
+      // i filtri si applicano come fa Firestore: ogni documento restituito e' una lettura
+      const filtri = sq.where.fieldFilter ? [sq.where.fieldFilter] : sq.where.compositeFilter.filters.map(f => f.fieldFilter);
+      const passa = (o) => filtri.every(f => {
+        const v = o[f.field.fieldPath], w = f.value.stringValue;
+        return f.op === 'EQUAL' ? v === w : f.op === 'GREATER_THAN_OR_EQUAL' ? v >= w : f.op === 'LESS_THAN_OR_EQUAL' ? v <= w : false;
+      });
+      const docs = (col === 'taxi_shifts' ? turni : movimenti).filter(passa);
+      S.letti = (S.letti || 0) + Math.max(docs.length, 1);
+      return { stato: 200, json: docs.map(doc).concat([{ readTime: 'x' }]) };
     }
     return { stato: 404, json: {} };
   };
+}
+// Le letture fatte «tanto tempo fa»: si spostano indietro le ore salvate
+// nei file del widget (copia, giorni passati, limite).
+function invecchia(S, ms) {
+  for (const [k, v] of S.file) {
+    const o = JSON.parse(v);
+    if (typeof o.quando === 'number') o.quando -= ms;
+    if (typeof o.fino === 'number') o.fino -= ms;
+    if (typeof o.nato === 'number') o.nato -= ms;
+    S.file.set(k, JSON.stringify(o));
+  }
 }
 const ORA = new Date('2026-12-23T03:00:00'); // mercoledi', di notte
 const TURNI = [{ data: '2026-12-22', inizio: '22:00', fine: '06:00', ore: 8, lavorato: true, turno: 'Personalizzato' }];
@@ -232,7 +252,7 @@ await caso('nascondi, rete giu\', codice rifiutato, gettone scaduto', async () =
   c('«nascondi»: asterischi, le corse restano', t.includes('€ ****') && !t.includes('29,50') && t.includes('2 corse'), t);
 
   // senza rete: i numeri di prima, con «senza rete»
-  S.args.widgetParameter = null; S.testi.length = 0;
+  S.args.widgetParameter = null; S.testi.length = 0; invecchia(S, 11 * 60000);
   S.chiavi.delete('taximanager_widget_token');
   cloud(S, { token: 'giu' });
   W = await carica(S);
@@ -241,14 +261,14 @@ await caso('nascondi, rete giu\', codice rifiutato, gettone scaduto', async () =
   c('senza rete restano i numeri con «senza rete»', t.includes('29,50 €') && t.includes('senza rete'), t);
 
   // codice rifiutato: niente numeri vecchi
-  S.testi.length = 0; cloud(S, { token: 400 });
+  S.testi.length = 0; cloud(S, { token: 400 }); invecchia(S, 11 * 60000);
   W = await carica(S);
   await W.preparaWidget(ORA);
   t = S.testi.join(' | ');
   c('codice rifiutato: niente numeri, «Codice da rifare»', !t.includes('29,50') && t.includes('Codice da rifare'), t);
 
   // Firestore dice 403: niente numeri
-  S.testi.length = 0; cloud(S, { query: 403 });
+  S.testi.length = 0; cloud(S, { query: 403 }); invecchia(S, 11 * 60000);
   W = await carica(S);
   await W.preparaWidget(ORA);
   t = S.testi.join(' | ');
@@ -303,6 +323,113 @@ await caso('nascondi, rete giu\', codice rifiutato, gettone scaduto', async () =
   W = await carica(S);
   await W.preparaWidget(ORA);
   c('senza codice: «Da collegare»', S.testi.join().includes('Da collegare') && S.richieste.length === 0);
+});
+
+await caso('poche letture: giorni passati ricordati, riposo, Cloud al limite', async () => {
+  const MOV2 = MOV.slice();
+  const S = scriptable(); S.chiavi.set('taximanager_widget_codice', CODICE);
+  cloud(S, { turni: TURNI, movimenti: MOV2 });
+  const W = await carica(S);
+  const corpiMov = () => S.richieste.filter(r => r.url.endsWith(':runQuery') && r.body.includes('taxi_records')).map(r => r.body);
+  const testo = () => S.testi.join(' | ');
+
+  let w = await W.preparaWidget(ORA);
+  c('prima lettura: tutta la settimana', corpiMov().length === 1 && corpiMov()[0].includes('GREATER_THAN_OR_EQUAL') && testo().includes('129,50 €'), corpiMov());
+  c('turno in corso: ridisegno fra 15 minuti', Math.round((w.refreshAfterDate - ORA) / 60000) === 15, w.refreshAfterDate);
+
+  // subito dopo: nessuna domanda, gli stessi numeri
+  S.richieste.length = 0; S.testi.length = 0;
+  await W.preparaWidget(ORA);
+  c('letto da meno di 10 minuti: nessuna domanda al Cloud', S.richieste.length === 0 && testo().includes('129,50 €'), S.richieste.length);
+
+  // dopo 11 minuti: solo la giornata
+  invecchia(S, 11 * 60000); S.richieste.length = 0; S.testi.length = 0; S.letti = 0;
+  await W.preparaWidget(ORA);
+  const b = corpiMov();
+  c('dopo 11 minuti: solo le corse della giornata (EQUAL 22/12)', b.length === 1 && b[0].includes('"EQUAL"') && b[0].includes('"2026-12-22"') && !b[0].includes('GREATER'), b);
+  c('...e la settimana e\' la stessa: 3 corse, 129,50 €', testo().includes('3 corse') && testo().includes('129,50 €') && testo().includes('2 corse') && testo().includes('29,50 €'), testo());
+  c('...con poche letture (turni + corse della giornata): ' + S.letti, S.letti <= 4, S.letti);
+
+  // nelle prime ore i giorni passati valgono un'ora (corse di ieri sincronizzate tardi)
+  invecchia(S, 61 * 60000); S.richieste.length = 0;
+  await W.preparaWidget(ORA);
+  c('nelle prime 3 ore: dopo un\'ora i giorni passati si rileggono', corpiMov().some(x => x.includes('GREATER_THAN_OR_EQUAL')), corpiMov());
+  invecchia(S, 61 * 60000); invecchia(S, 61 * 60000); invecchia(S, 61 * 60000);
+  const nato0 = JSON.parse(S.file.get('/doc/taximanager-widget-settimana.json'));
+  c('...«nato» resta quello della prima somma', nato0.quando - nato0.nato >= 61 * 60000, nato0);
+  S.richieste.length = 0;
+  await W.preparaWidget(ORA);   // oltre le 6 ore dal «nato»+1h: rilegge, poi vale 6 ore
+  invecchia(S, 61 * 60000); S.richieste.length = 0;
+  await W.preparaWidget(ORA);
+  c('...passate le prime 3 ore valgono 6 ore: dopo un\'ora solo la giornata', corpiMov().length === 1 && corpiMov()[0].includes('"EQUAL"'), corpiMov());
+
+  // una corsa nuova oggi si vede al giro dopo
+  MOV2.push({ data: '2026-12-22', tipo: 'ENTRATA', importo: 10 });
+  invecchia(S, 11 * 60000); S.testi.length = 0;
+  await W.preparaWidget(ORA);
+  c('corsa nuova nella giornata: si vede subito (3 corse, 39,50 €; settimana 139,50 €)', testo().includes('39,50 €') && testo().includes('139,50 €'), testo());
+
+  // una correzione di lunedi': si vede dopo 6 ore, o subito aprendo Scriptable
+  MOV2.push({ data: '2026-12-21', tipo: 'ENTRATA', importo: 5 });
+  invecchia(S, 11 * 60000); S.testi.length = 0;
+  await W.preparaWidget(ORA);
+  c('correzione di un giorno passato: entro 6 ore resta il conto di prima', testo().includes('139,50 €'), testo());
+  S.testi.length = 0; S.richieste.length = 0;
+  await W.preparaWidget(ORA, true);
+  c('aperto a mano in Scriptable: rilegge tutta la settimana (144,50 €)', testo().includes('144,50 €') && corpiMov().some(x => x.includes('GREATER_THAN_OR_EQUAL')), testo());
+  MOV2.push({ data: '2026-12-21', tipo: 'ENTRATA', importo: 1 });
+  invecchia(S, 7 * 3600000); S.testi.length = 0; S.richieste.length = 0;
+  await W.preparaWidget(ORA);
+  c('dopo 6 ore la settimana si rilegge da sola (145,50 €)', testo().includes('145,50 €') && corpiMov().some(x => x.includes('GREATER_THAN_OR_EQUAL')), testo());
+
+  // il lunedi' la settimana e' la giornata: una domanda sola sulla giornata
+  const S2 = scriptable(); S2.chiavi.set('taximanager_widget_codice', CODICE);
+  cloud(S2, { turni: [], movimenti: MOV });
+  const W2 = await carica(S2);
+  w = await W2.preparaWidget(new Date('2026-12-21T12:00:00'));
+  const b2 = S2.richieste.filter(r => r.url.endsWith(':runQuery') && r.body.includes('taxi_records')).map(r => r.body);
+  c('lunedi\': solo la giornata, settimana = oggi (100,00 €)', b2.length === 1 && b2[0].includes('"EQUAL"') && (S2.testi.join().match(/100,00 €/g) || []).length === 2, { b2, t: S2.testi });
+  c('fuori turno: ridisegno fra un\'ora', Math.round((w.refreshAfterDate - new Date('2026-12-21T12:00:00')) / 60000) === 60, w.refreshAfterDate);
+
+  // Cloud al limite (429): numeri di prima, ora di ripartenza, nessuna domanda fino ad allora
+  cloud(S, { turni: TURNI, movimenti: MOV2, query: 429 });
+  invecchia(S, 11 * 60000); S.testi.length = 0; S.richieste.length = 0;
+  w = await W.preparaWidget(ORA);
+  c('Cloud al limite: restano i numeri, «Cloud fermo fino alle 09:00»', testo().includes('145,50 €') && testo().includes('Cloud fermo fino alle 09:00') && !testo().includes('non raggiungibile'), testo());
+  const ripartenza = new Date('2026-12-23T09:00:00').getTime();
+  c('...ridisegno chiesto alla ripartenza (09:02)', w.refreshAfterDate.getTime() === ripartenza + 2 * 60000, w.refreshAfterDate);
+  invecchia(S, 11 * 60000); S.testi.length = 0; S.richieste.length = 0;
+  await W.preparaWidget(ORA);
+  c('...fino alla ripartenza nessuna domanda al Cloud', S.richieste.length === 0 && testo().includes('Cloud fermo'), S.richieste.length);
+  S.richieste.length = 0;
+  cloud(S, { turni: TURNI, movimenti: MOV2 });
+  await W.preparaWidget(ORA, true);
+  c('...aperto a mano si riprova lo stesso', S.richieste.length > 0, S.richieste.length);
+  invecchia(S, 11 * 60000); S.testi.length = 0; S.richieste.length = 0;
+  await W.preparaWidget(ORA);
+  c('...e se riesce il limite sparisce: il giro dopo rilegge, niente «Cloud fermo»', S.richieste.length > 0 && !testo().includes('Cloud fermo') && ![...S.file.keys()].some(k => k.includes('limite')), testo());
+  // un limite lontano piu' di un giorno (orologio sbagliato) non si prende per buono
+  S.file.set('/doc/taximanager-widget-limite.json', JSON.stringify({ uid: 'uid-prova', fino: ORA.getTime() + 3 * 86400000 }));
+  invecchia(S, 11 * 60000); S.richieste.length = 0;
+  await W.preparaWidget(ORA);
+  c('limite assurdo (fra 3 giorni): si legge lo stesso', S.richieste.length > 0, S.richieste.length);
+
+  // al limite senza numeri di prima, e il limite sul gettone
+  const S3 = scriptable(); S3.chiavi.set('taximanager_widget_codice', CODICE);
+  S3.rete = (req) => req.url.includes('securetoken') ? { stato: 429, json: { error: { message: 'QUOTA_EXCEEDED' } } } : { stato: 200, json: [] };
+  const W3 = await carica(S3); await W3.preparaWidget(ORA);
+  const t3 = S3.testi.join(' | ');
+  c('limite anche sul gettone: non e\' «Codice da rifare»', t3.includes('Cloud al limite di oggi: riparte alle') && !t3.includes('Codice da rifare'), t3);
+
+  // la ripartenza: mezzanotte in California
+  const rip = (iso) => { const d = new Date(W.ripartenzaLimite(new Date(iso).getTime())); return `${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  c('ripartenza d\'inverno: alle 9 del giorno dopo', rip('2026-12-21T21:00:00') === '22/12 9:00', rip('2026-12-21T21:00:00'));
+  c('ripartenza la mattina presto: alle 9 dello stesso giorno', rip('2026-12-22T03:00:00') === '22/12 9:00', rip('2026-12-22T03:00:00'));
+  c('ripartenza d\'estate: alle 9', rip('2027-07-01T10:00:00') === '2/7 9:00', rip('2027-07-01T10:00:00'));
+  c('ripartenza a marzo, ora legale americana gia\' cambiata: alle 8', rip('2027-03-20T12:00:00') === '21/3 8:00', rip('2027-03-20T12:00:00'));
+
+  // scollegando si cancellano anche i giorni passati e il limite
+  c('i file del widget sono tre, tutti noti', [...S.file.keys()].every(k => /taximanager-widget-(ultimo|settimana|limite)\.json$/.test(k)), [...S.file.keys()]);
 });
 
 // ---------- il tasto in TaxiManager ----------

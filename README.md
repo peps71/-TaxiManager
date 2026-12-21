@@ -149,6 +149,53 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## I widget leggono poco (versione 198)
+
+La sera stessa della 197 il widget sull'iPhone diceva «Cloud non raggiungibile». Non era il
+widget: Firestore rispondeva `429 Quota exceeded` a tutto il progetto. Il piano gratuito di
+Firebase dà **50.000 letture al giorno** per tutto il progetto, cioè app su iPhone, Android e
+Mac più i widget, e ogni documento letto è una lettura. Il conteggio riparte a mezzanotte
+della California, le 9 in Italia. Quel giorno l'app era stata aperta e riaperta molte volte
+per le prove di Android, e ogni apertura rilegge tutti gli archivi. In più i due widget
+rileggevano a ogni giro tutte le corse della settimana: ogni 15 minuti quello dell'iPhone,
+ogni 30 quello di Android. A fine settimana fanno circa 15.000 letture al giorno insieme.
+
+I widget ora leggono poco: sotto le 2.000 letture al giorno in due.
+- **I giorni passati della settimana** si sommano una volta e si ricordano sul telefono.
+  A ogni giro si legge solo la giornata (`data == giornata`); il lunedì la settimana è la
+  giornata. I giorni passati si rileggono dopo 6 ore, quando cambia la giornata, aprendo lo
+  script in Scriptable o toccando ↻ su Android. Nelle prime 3 ore della giornata si
+  rileggono ogni ora, perché le ultime corse di ieri possono arrivare sul Cloud più tardi
+  (telefono senza campo in taxi).
+- **Meno giri:** ogni quarto d'ora a turno in corso, ogni ora fuori turno. L'iPhone non
+  rilegge se l'ultima lettura ha meno di 10 minuti.
+- **Con il Cloud al limite** (429 / `RESOURCE_EXHAUSTED`) restano i numeri di prima con
+  «Cloud fermo fino alle 09:00», e fino alla ripartenza non si chiede niente. Appena una
+  lettura riesce il limite si dimentica; un limite lontano più di 25 ore (orologio
+  sbagliato) non si prende per buono. Senza numeri
+  il widget dice «Cloud al limite di oggi: riparte alle 09:00». Un 429 sul gettone non fa più
+  dire «Codice da rifare».
+- Android 1.0.5 fa lo stesso (repository `TaxiManager-Android`).
+
+L'app non cambia (solo il numero di versione): il modo in cui rilegge gli archivi è un
+lavoro a parte, che tocca la sincronizzazione e va deciso con il titolare. Per chi vuole che
+il Cloud non si fermi mai c'è anche il piano a consumo di Firebase, che si sceglie dalla
+console.
+
+`prove/testWidgetIphone.mjs` ora ha 97 controlli. Il Cloud imitato applica i filtri come
+Firestore e conta le letture. Si prova:
+- la prima lettura della settimana intera, poi solo la giornata con gli stessi numeri;
+- il riposo di 10 minuti;
+- la corsa nuova vista subito e la correzione di un giorno passato vista dopo 6 ore o
+  aprendo a mano;
+- il lunedì;
+- il ridisegno a 15 o 60 minuti;
+- il limite con ripartenza alle 09:02 e nessuna domanda fino ad allora, e il limite sul
+  gettone;
+- l'ora di ripartenza d'inverno, d'estate e a marzo (alle 8).
+
+Su Android, `ContiTest` e la nuova `AggiornatoreTest` (24 prove in tutto).
+
 ## Il widget per iPhone, con Scriptable (versione 197)
 
 Il titolare voleva corse e incasso sulla schermata Home anche dell'iPhone. Un'app vera per
