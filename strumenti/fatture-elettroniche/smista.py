@@ -602,20 +602,53 @@ def categoria_di(testo_riga):
     return None
 
 
-def classifica(doc):
-    """Sceglie la categoria della fattura ricevuta: quella che pesa di più fra le righe."""
+def leggi_scelte(percorso):
+    """Le categorie già decise dal tassista per i suoi fornitori: un file di testo
+    con righe «partita IVA o pezzo del nome;Categoria». Sta in messaggi/, mai nel
+    repository: dice da chi si serve. Rende (scelte, problemi)."""
+    scelte, problemi = [], []
+    note = {c.lower(): c for c, _ in CATEGORIE}
+    note[ALTRO.lower()] = ALTRO
+    with open(percorso, encoding='utf-8-sig') as f:
+        for n, riga in enumerate(f, 1):
+            riga = riga.strip()
+            if not riga or riga.startswith('#'):
+                continue
+            chiave, _, cat = riga.partition(';')
+            chiave, cat = chiave.strip(), note.get(cat.strip().lower())
+            if not chiave or not cat:
+                problemi.append('riga %d: serve «fornitore;Categoria» con una categoria del foglio' % n)
+                continue
+            piva = re.sub(r'^IT', '', chiave.replace(' ', ''), flags=re.I)
+            scelte.append((piva if re.fullmatch(r'\d{11}', piva) else None, chiave.lower(), cat))
+    return scelte, problemi
+
+
+def scelta_di(doc, scelte):
+    for piva, nome, cat in scelte or ():
+        if (piva and doc['cedente']['piva'] == piva) or (not piva and nome in doc['cedente']['nome'].lower()):
+            return cat
+    return None
+
+
+def classifica(doc, scelte=None):
+    """Sceglie la categoria della fattura ricevuta: quella decisa dal tassista per
+    quel fornitore, se c'è; se no quella che pesa di più fra le righe."""
     fornitore = doc['cedente']['nome']
     pesi = defaultdict(Decimal)
-    for r in doc['righe']:
+    decisa = scelta_di(doc, scelte)
+    if decisa:
+        pesi[decisa] += abs(doc['totale']) or Decimal(1)
+    for r in ([] if decisa else doc['righe']):
         c = categoria_di(r['descrizione']) or categoria_di(fornitore)
         pesi[c or ALTRO] += abs(r['importo'])
-    if not doc['righe']:
+    if not decisa and not doc['righe']:
         pesi[categoria_di(fornitore) or ALTRO] += abs(doc['totale'])
     scelta = max(pesi.items(), key=lambda kv: (kv[1], kv[0] != ALTRO))[0]
     motivi = list(doc['avvisi'])
     if scelta == ALTRO:
         motivi.append('categoria non riconosciuta: sceglierla a mano')
-    if GENERICI_RE.search(fornitore) and categoria_di(fornitore) != 'Radio taxi':
+    if not decisa and GENERICI_RE.search(fornitore) and categoria_di(fornitore) != 'Radio taxi':
         motivi.append('fornitore generico: può non essere una spesa di lavoro')
     if scelta in DA_GUARDARE:
         motivi.append(DA_GUARDARE[scelta])
@@ -814,7 +847,16 @@ def main(argv=None):
     ap.add_argument('--cf', help='codice fiscale del tassista, per le fatture intestate solo a quello')
     ap.add_argument('--anno', type=int, help='tiene solo le fatture di questo anno')
     ap.add_argument('--uscita', default=os.path.join(CARTELLA_PRIVATA, 'fatture.xlsx'), help='il foglio da scrivere')
+    ap.add_argument('--fornitori', help='categorie già decise per fornitore (righe «P.IVA o nome;Categoria»); '
+                    'se manca si usa messaggi/fornitori.txt, se c\'è')
     a = ap.parse_args(argv)
+    scelte, problemi_scelte = [], []
+    file_scelte = a.fornitori or os.path.join(CARTELLA_PRIVATA, 'fornitori.txt')
+    if a.fornitori or os.path.isfile(file_scelte):
+        try:
+            scelte, problemi_scelte = leggi_scelte(file_scelte)
+        except OSError as e:
+            problemi_scelte = ['non si apre (%s)' % e.__class__.__name__]
 
     lettore = leggi_percorsi(a.percorsi)
     documenti, non_fatture = [], 0
@@ -877,7 +919,7 @@ def main(argv=None):
     ricevute, emesse, controllare = [], [], []
     for d in sorted(documenti, key=lambda d: (d['data'] or dt.date.min, d['numero'])):
         if io_sono(d['cessionario']) and not io_sono(d['cedente']):
-            cat, motivi = classifica(d)
+            cat, motivi = classifica(d, scelte)
             d['categoria'] = cat
             ricevute.append(d)
             for m in motivi:
@@ -932,6 +974,10 @@ def main(argv=None):
     if not (uscita + os.sep).startswith(CARTELLA_PRIVATA + os.sep):
         print('ATTENZIONE: il foglio è fuori da %s, la cartella che git ignora: non va committato.' % CARTELLA_PRIVATA)
     print('Partita IVA del tassista: %s' % (piva or '-'))
+    if scelte or problemi_scelte:
+        print('Categorie decise per fornitore: %d, da %s' % (len(scelte), file_scelte))
+        for pr in problemi_scelte:
+            print('  ATTENZIONE, file dei fornitori: ' + pr)
     if piu_anni:
         print('ATTENZIONE: fatture di più anni (%s) messe insieme: rilancia con --anno.' % ', '.join(map(str, anni)))
     print('Fatture ricevute: %d, totale %s' % (len(ricevute), euro(sum((d['totale'] for d in ricevute), Decimal(0)))))

@@ -526,6 +526,21 @@ try:
     ok(e5[8] == 102, 'bollo sia in DatiBollo sia come riga: contato una volta (102, non 104)', e5)
     ok(any('spesa.csv' in str(x[7]) and 'non è l\'elenco' in str(x[6]) for x in dc7), 'un .csv qualunque si scarta e si dice', dc7)
 
+    caso('categorie decise dal tassista per fornitore (--fornitori)')
+    scelte_f = os.path.join(cartella, 'fornitori.txt')
+    with open(scelte_f, 'w', encoding='utf-8') as f:
+        f.write('# commento\nIT21212121212;manutenzione\nfornitore finto due;Lavaggio\nsenza categoria\n27272727272;Inventata\n')
+    foglio8 = os.path.join(cartella, 'f8.xlsx')
+    r8 = subprocess.run([sys.executable, PROGRAMMA, cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio8, '--fornitori', scelte_f],
+                        capture_output=True, text=True)
+    f8, _ = leggi_xlsx(foglio8) if os.path.exists(foglio8) else ({'Ricevute': []}, {})
+    ric8 = {x[1]: x for x in f8['Ricevute'][1:] if x[0] != 'Totale'}
+    ok((ric8.get('TF1') or [None] * 6)[5] == 'Manutenzione', 'per partita IVA (anche con IT davanti) vince la scelta del tassista', ric8.get('TF1'))
+    ok((ric8.get('L18') or [None] * 6)[5] == 'Lavaggio', 'per pezzo del nome, maiuscole o no', ric8.get('L18'))
+    ok((ric8.get('D/7') or [None] * 6)[5] == 'Altro', 'gli altri fornitori restano come prima', ric8.get('D/7'))
+    ok('Categorie decise per fornitore: 2' in r8.stdout and r8.stdout.count('ATTENZIONE, file dei fornitori') == 2,
+       'righe senza categoria o con una categoria inventata: si dice, non si usano', r8.stdout[:600])
+
     caso('più anni senza --anno: lo si dice')
     r6 = subprocess.run([sys.executable, PROGRAMMA, ingresso, '--piva', TASSISTA[0], '--uscita', os.path.join(cartella, 'f6.xlsx')], capture_output=True, text=True)
     ok('più anni (2025, 2026)' in r6.stdout, 'avviso nel riassunto', r6.stdout[:400])

@@ -27,6 +27,10 @@ danno a nessuno, nemmeno a Claude.
   arrivato per mail è una copia di cortesia;
 - `.zip`, anche uno dentro l'altro (fino a 4 livelli, 10.000 file, 500 MB in tutto; una
   fattura al massimo 10 MB);
+- le **categorie che hai già deciso** per un fornitore, in `messaggi/fornitori.txt` (o col
+  file dato con `--fornitori`): una riga per fornitore, «partita IVA o pezzo del nome;Categoria»,
+  per esempio `01234567890;Carburante`. Vincono sulle parole del programma. Il file resta in
+  `messaggi/` perché dice da chi ti servi;
 - l'**elenco `.csv`** che il portale «Fatture e Corrispettivi» esporta (Consultazione →
   Fatture emesse / ricevute → Esporta). Va bene per un primo conto, ma è più povero dei file:
   non ha le righe delle fatture, quindi la **categoria si indovina solo dal nome del
