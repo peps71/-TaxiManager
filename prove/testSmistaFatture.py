@@ -475,6 +475,9 @@ try:
         "'Fattura tra privati';Fattura;'COL';17/10/2026;17/10/2026;'Non presente';'26262626262';'ROSSI; FIGLI';'Non presente';'%s';'TASSISTA FINTO';000000000010,00;000000000002,20;7;Consegnata;17/10/2026;" % TASSISTA[0],
         "'Fattura tra privati';Fattura;'B1';18/10/2026;18/10/2026;'Non presente';'27272727272';\"APERTA;'Non presente';'%s';'TASSISTA FINTO';000000000001,00;000000000000,22;8;Consegnata;18/10/2026;" % TASSISTA[0],
         "'Fattura tra privati';Fattura;'B2';19/10/2026;19/10/2026;'Non presente';'27272727272';'Fornitore Finto';'Non presente';'%s';'TASSISTA FINTO';000000000500,00;000000000110,00;9;Consegnata;19/10/2026;" % TASSISTA[0],
+        # Stessa riga con un «;» in più in fondo e con l'ultimo campo vuoto senza «;»: vanno bene.
+        "'Fattura tra privati';Fattura;'L18';21/10/2026;21/10/2026;'Non presente';'28282828282';'Fornitore Finto Due';'Non presente';'%s';'TASSISTA FINTO';000000000010,00;000000000002,20;11;Consegnata;21/10/2026;;" % TASSISTA[0],
+        "'Fattura tra privati';Fattura;'L16';22/10/2026;22/10/2026;'Non presente';'28282828282';'Fornitore Finto Due';'Non presente';'%s';'TASSISTA FINTO';000000000010,00;000000000002,20;12;Consegnata;22/10/2026" % TASSISTA[0],
         "'Fattura tra privati';Fattura semplificata;'S7';20/10/2026;20/10/2026;'Non presente';'14141414143';'Parcheggi Finti Srl';'Non presente';'%s';'TASSISTA FINTO';000000000012,20;000000000002,20;10;Consegnata;20/10/2026;" % TASSISTA[0],
     ]
     with open(os.path.join(cartella_csv, 'storte.csv'), 'w', encoding='utf-8') as f:
@@ -513,6 +516,9 @@ try:
     co = [x for x in dc7 if x[2] == 'COL']
     ok(co and all(x[5] in (0, None) for x in co) and 'storta' in ' '.join(str(x[6]) for x in co) and 'COL' not in ric7,
        'un «;» nel nome: riga storta, a zero, da guardare', co)
+    ok((ric7.get('L18') or [0] * 12)[9] == 12.2 and (ric7.get('L16') or [0] * 12)[9] == 12.2
+       and not any(x[2] in ('L18', 'L16') for x in dc7 if 'storta' in str(x[6])),
+       'un «;» in più o in meno in fondo alla riga non la rende storta', (ric7.get('L18'), ric7.get('L16')))
     ok('B2' in ric7 and (ric7['B2'][9] == 610), 'un «"» in un nome non si mangia le righe dopo', sorted(ric7))
     s7 = ric7.get('S7') or [None] * 12
     ok(s7[9] == 12.2 and s7[7] == 10 and s7[8] == 2.2, 'semplificata dal .csv: importo IVA compresa', s7)

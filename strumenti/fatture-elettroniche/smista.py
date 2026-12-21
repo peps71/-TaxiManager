@@ -397,7 +397,7 @@ def _campo_csv(v):
 # Il portale scrive 000000000083,84. Un file risalvato da Numbers o Excel può
 # avere 83.84: col punto come decimale diventerebbe 8384 senza dirlo, quindi
 # si accetta solo la virgola (coi punti delle migliaia) e il resto si segnala.
-IMPORTO_CSV = re.compile(r'-?\d+(\.\d{3})*(,\d+)?')
+IMPORTO_CSV = re.compile(r'-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?')
 
 
 def _importo_csv(v):
@@ -436,6 +436,8 @@ def analizza_csv(nome_file, dati):
     if len(righe) - 1 > MAX_VOCI:
         return [], 'elenco .csv con più di %d righe: dividerlo' % MAX_VOCI
 
+    ultima_utile = max(col[c] for c in serve)
+
     def campo(r, nome):
         i = col.get(nome)
         return _campo_csv(r[i]) if i is not None and i < len(r) else ''
@@ -454,7 +456,11 @@ def analizza_csv(nome_file, dati):
         avvisi = []
         # Colonne in più o in meno (un «;» dentro un nome): i numeri sarebbero
         # presi dal posto sbagliato. La riga resta, a zero, da guardare.
-        storta = len(r) != len(righe[0])
+        # Un «;» dentro un nome spezza il campo: «'ROSSI» e « FIGLI'», ciascuno
+        # con un apostrofo solo. Un «;» in più o in meno in fondo invece non sposta niente.
+        storta = (len(r) <= ultima_utile
+                  or any(x.strip() for x in r[len(righe[0]):])
+                  or any(x.strip() == "'" or x.strip().startswith("'") != x.strip().endswith("'") for x in r))
         imponibile = _importo_csv(campo(r, 'Imponibile/Importo (totale in euro)'))
         iva = _importo_csv(campo(r, 'Imposta (totale in euro)'))
         if storta:
