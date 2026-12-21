@@ -22,6 +22,14 @@ scrive, non cambia e non cancella niente.
    › **Scriptable** › scegli la misura media › **Aggiungi widget**. Poi tienilo premuto ›
    **Modifica widget** › **Script: TaxiManager**.
 
+## Aggiornare il programma
+
+Quando esce una versione nuova del widget, il programma in Scriptable va sostituito:
+riapri l'indirizzo del punto 2 e copia tutto; in Scriptable tocca **⋯** sulla scheda dello
+script **TaxiManager** (si apre il testo), tieni premuto › **Seleziona tutto**, incolla al
+posto del vecchio e tocca **Fine**.
+Il codice incollato resta: non serve rifarlo.
+
 ## Nascondere gli importi
 
 - Per tutti i widget: in Scriptable tocca lo script › **Nascondi gli importi**.
@@ -46,8 +54,20 @@ Le corse restano visibili; al posto dell'incasso compare `€ ****`.
   l'accesso *su quel dispositivo*, ma **non revocano** il codice: vedi sotto.
 - Sulla **schermata di blocco** gli importi sono nascosti di serie (si leggono senza
   sbloccare). Per vederli: parametro `mostra`.
-- L'aggiornamento lo decide iOS: di solito ogni 15-30 minuti. In basso c'è l'ora dell'ultima
-  lettura; senza campo restano i numeri di prima con «senza rete».
+- L'aggiornamento lo decide iOS. Il widget chiede di essere ridisegnato ogni **15 minuti
+  a turno in corso** (se il turno è segnato nell'app) e **ogni ora fuori turno**; iOS
+  spesso aspetta un po' di più. In basso c'è l'ora dell'ultima lettura; senza campo restano
+  i numeri di prima con «senza rete».
+- **Il widget legge poco** (dalla versione 198). Il piano gratuito di Firebase dà
+  50.000 letture al giorno per tutto il progetto (app su tutti i dispositivi e widget
+  insieme) e ogni corsa letta è una lettura. Per questo il widget si ricorda i giorni passati
+  della settimana già sommati e a ogni giro legge solo le corse della giornata. Una
+  correzione a un giorno passato si vede entro 6 ore (entro un'ora nelle prime 3 ore della
+  giornata, quando arrivano le ultime corse di ieri), oppure subito aprendo lo script in
+  Scriptable › **Vedi il widget**.
+- Se le letture del giorno sono finite, il widget scrive **«Cloud fermo fino alle 09:00»**
+  (l'ora in cui il conteggio riparte) e tiene i numeri di prima. Non c'è niente da rifare:
+  alla ripartenza torna da solo.
 - Il widget vede le corse **già arrivate sul Cloud**.
 - Toccando il widget si apre TaxiManager in **Safari** (iOS non lascia aprire direttamente
   l'app della schermata Home).
