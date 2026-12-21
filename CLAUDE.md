@@ -116,6 +116,12 @@ I file vanno in `messaggi/`, che è in `.gitignore`: **dati dei clienti mai nei 
 PR o nel README**, perché il ramo `main` è pubblico su GitHub Pages. L'agente non invia, non
 cancella e non archivia niente; le risposte le manda il tassista.
 
+`strumenti/telegram/` è un bot Telegram che inoltra in Gmail i messaggi che riceve (oggetto
+`[Telegram] …`). Gira in Google Apps Script nell'account del tassista, non qui: la chiave
+del bot sta solo nelle sue «Proprietà script», mai nel repository; `appsscript.json` gli dà
+solo il permesso di spedire mail. Prova:
+`prove/testBotTelegram.mjs` (niente browser, niente rete).
+
 ### Il giro di lavoro tipico
 
 1. **Capire** — il PM rilegge la richiesta e la sezione pertinente del README.

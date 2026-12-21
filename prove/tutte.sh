@@ -112,6 +112,7 @@ titolo "disegni accodati";        giro testDisegni.mjs
 titolo "si installa come app";    giro installabile.mjs
 titolo "service worker";          giro testSW.mjs
 titolo "arrivo degli aggiornamenti"; giro testAggiorna.mjs
+titolo "bot Telegram → Gmail";  giro testBotTelegram.mjs
 titolo "prestazioni";             giro avvio.mjs
 titolo "profilo delle schermate"; giro profilo2.mjs
 echo

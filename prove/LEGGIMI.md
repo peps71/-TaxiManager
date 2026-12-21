@@ -108,6 +108,7 @@ se sta altrove: `PLAYWRIGHT=/percorso/playwright/index.mjs sh prove/tutte.sh`.
 | `installabile.mjs` | si installa come una vera app: manifesto giudicato dal browser, icone misurate davvero, zona sicura dell'icona ritagliabile, colore della barra, schermata di apertura, spazio per la barra di casa dell'iPhone, apertura senza campo |
 | `testSW.mjs` | il service worker su HTTP: apertura dalla copia salvata, versione nuova in attesa |
 | `avvio.mjs`, `profilo2.mjs` | quanto costa avviare l'app e disegnare ogni schermata |
+| `testBotTelegram.mjs` | il bot Telegram → Gmail di `strumenti/telegram/Codice.gs`, senza browser né rete: Telegram, Gmail e Apps Script finti. Permessi minimi (MailApp, mai GmailApp), proprietario solo col link col codice, inoltri dello stesso minuto in una mail sola, offset che avanza solo a mail spedita, un allegato rifiutato che non blocca la coda, risposte che non si ripetono con Gmail guasto, finte intestazioni citate con «> », estranei senza allegati e al massimo 20 al giorno, gruppi solo se scelti, la chiave mai negli errori di rete |
 
 ## Il Firebase finto
 
