@@ -106,6 +106,15 @@ Gli specialisti in `.claude/agents/` **non delegano ad altri agenti** (lo strume
 | `code-reviewer` | Dopo ogni modifica, prima della PR | No |
 | `security-engineer` | Autenticazione, regole, CSP, input esterni, backup importati, segreti | No |
 | `performance-engineer` | Avvio, disegno delle schermate, dimensione del file, cache | No (misura e propone) |
+| `segretario-messaggi` | Fuori dal giro del codice: e-mail e chat di lavoro (prenotazioni, fatture, cooperativa, commercialista e scadenze) da riassumere, con bozze di risposta | No (solo in `messaggi/`) |
+
+### I messaggi di lavoro
+
+`segretario-messaggi` non tocca l'app: legge e-mail (con un connettore Gmail, se c'è) e chat
+WhatsApp/Telegram esportate, incollate o fotografate, e consegna un riepilogo con le bozze.
+I file vanno in `messaggi/`, che è in `.gitignore`: **dati dei clienti mai nei commit, nelle
+PR o nel README**, perché il ramo `main` è pubblico su GitHub Pages. L'agente non invia, non
+cancella e non archivia niente; le risposte le manda il tassista.
 
 ### Il giro di lavoro tipico
 
