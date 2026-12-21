@@ -17,6 +17,7 @@ tramite Firebase/Firestore.
 | `icon-*.png`, `favicon*`, `apple-touch-icon-180.png` | Icone dell'app |
 | `icona-sorgente.jpg` | L'immagine da cui nascono tutte le icone |
 | `strumenti/icone.mjs` | Ritaglia `icona-sorgente.jpg` e rigenera le icone |
+| `widget-iphone/` | Il widget per iPhone con l'app Scriptable: il programma e come si installa (v197) |
 | `prove/` | Le prove automatiche: `sh prove/tutte.sh` le lancia tutte (vedi `prove/LEGGIMI.md`) |
 | `TaxiManager_2026_iPhone.html` | Prima versione, tenuta come riferimento |
 
@@ -147,6 +148,45 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
+
+## Il widget per iPhone, con Scriptable (versione 197)
+
+Il titolare voleva corse e incasso sulla schermata Home anche dell'iPhone. Un'app vera per
+iPhone chiede l'account sviluppatore di Apple (99 € l'anno); la strada gratuita è l'app
+**Scriptable**, che fa widget con un programma JavaScript. Il programma è
+`widget-iphone/TaxiManager.js`, le istruzioni sono in `widget-iphone/LEGGIMI.md`.
+
+- **Il collegamento.** Scriptable non può fare l'accesso con Google (Google blocca le finestre
+  dentro le app). In TaxiManager, scheda Cloud, da entrati e **solo su iPhone**, c'è un
+  blocco «Widget per la schermata Home». Il tasto «Copia il codice per il widget iPhone» mette
+  negli appunti un codice `TMW1.…`, che contiene la chiave pubblica del progetto,
+  l'identificativo e il gettone di rinnovo dell'accesso. Se il telefono rifiuta gli appunti,
+  il codice compare in un campo da copiare a mano. Il codice non si salva da nessuna parte
+  nell'app.
+- **Il widget legge soltanto.** Con il gettone chiede a Firebase un permesso di un'ora e fa
+  due «runQuery» (turni da ieri, movimenti della settimana) sullo stesso percorso dell'app.
+  Valgono le regole di Firestore di sempre. Nessuna scrittura.
+- **I conti sono quelli dell'app, ricopiati:** corse = righe ENTRATA, importi come
+  `parseFloat`, giornata di lavoro (notte, Capodanno, pausa dello Spezzato, ore scritte a
+  mano, cambio d'ora), settimana da lunedì.
+- **Il widget:** misura piccola, media e schermata di blocco. Si aggiorna ogni 15-30 minuti
+  circa e mostra l'ora dell'ultima lettura. Senza rete tiene i numeri di prima; con il codice
+  rifiutato li toglie. Gli importi si nascondono con gli asterischi, per tutti o per un widget
+  solo.
+
+Il codice è una chiave dell'account: lo dice il blocco in rosso, lo ripetono il widget e le
+istruzioni. Il percorso dei dati, le regole di Firestore, Firebase e i dati non cambiano.
+`prove/testWidgetIphone.mjs` (nuova, 70 controlli):
+- la giornata del widget confrontata con `giornoDiLavoroAdesso()` della pagina vera in 9 casi
+  (anche con i turni nell'ordine in cui li manda Firestore), e corse e incasso con la scheda
+  «Oggi»;
+- il widget con Scriptable e il Cloud imitati: solo letture, gettone riusato e rinnovato,
+  rete giù, codice e accesso rifiutati, chiave limitata, «nascondi», misura piccola e media,
+  schermata di blocco;
+- il tasto, che c'è solo su iPhone e da entrati, con appunti e campo a mano, a 320 e 390
+  punti, chiaro e scuro.
+
+Scriptable vero non gira qui: il widget va guardato sul telefono.
 
 ## L'app per Android un po' più stretta (versione 196)
 

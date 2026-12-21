@@ -119,6 +119,7 @@
                 var ua = navigator.userAgent || '';
                 var iOS = /iPad|iPhone|iPod/.test(ua)
                     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+                window.suIphoneAllAvvio = iOS;
                 if (iOS) { window.manifestoAgganciato = false; return; }
                 var l = document.createElement('link');
                 l.rel = 'manifest';
@@ -1787,6 +1788,29 @@
             }
         };
 
+        // ============================================================
+        //  IL CODICE PER IL WIDGET IPHONE (v197)
+        //  Il widget dell'iPhone gira dentro l'app Scriptable, che non puo'
+        //  fare l'accesso con Google (Google blocca le finestre dentro le
+        //  app). Gli si passa allora il «gettone di rinnovo» di questo
+        //  accesso: con quello chiede a Firebase un permesso di un'ora e
+        //  LEGGE corse e turni, con le stesse regole di Firestore (solo la
+        //  cartella di questo account). Il codice e' una chiave dell'account:
+        //  si mostra solo a chi lo chiede, toccando il tasto, e non si salva
+        //  da nessuna parte. «TMW1.» dice che codice e'; dentro, in base64,
+        //  la chiave pubblica del progetto (la stessa scritta qui sopra),
+        //  l'identificativo e il gettone.
+        // ============================================================
+        window.codiceWidgetIphone = function() {
+            const u = auth && auth.currentUser;
+            if (!isCloudActive || !u || !u.refreshToken) return null;
+            // Attenzione: il gettone e' quello dell'accesso intero, non uno di
+            // sola lettura. Chi lo ha puo' scrivere come l'app (le regole non
+            // distinguono). Per questo l'avviso in rosso e la revoca in
+            // widget-iphone/LEGGIMI.md.
+            return 'TMW1.' + btoa(JSON.stringify({ k: firebaseConfig.apiKey, u: u.uid, r: u.refreshToken }));
+        };
+
         function fermaAscolti() {
             annullaAscolti.forEach(f => { try { f(); } catch (err) { /* pazienza */ } });
             annullaAscolti = [];
@@ -2824,7 +2848,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 196;
+        const VERSIONE_APP = 197;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -3466,6 +3490,39 @@
             return pezzi.join(' · ');
         }
 
+        // iPhone o iPad (anche l'iPad che si presenta come Mac): la stessa prova
+        // del copione del manifesto, in testa alla pagina.
+        function suIphone() {
+            if (typeof window.suIphoneAllAvvio === 'boolean') return window.suIphoneAllAvvio;
+            const ua = navigator.userAgent || '';
+            return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        }
+
+        // IL WIDGET PER IPHONE (v197): come collegarlo, nella scheda Cloud.
+        // Si vede solo da entrati e solo sull'iPhone, dove serve.
+        function bloccoWidgetIphone() {
+            return `
+                <div id="blocco-widget-iphone" class="pt-3 border-t border-gray-100 space-y-2">
+                    <p class="text-sm font-bold text-gray-900">Widget per la schermata Home</p>
+                    <p class="text-xs text-gray-600 leading-relaxed">
+                        Corse e incasso di oggi e della settimana fuori dall'app, con l'app gratuita
+                        <strong>Scriptable</strong>. Il widget legge soltanto: non scrive e non cambia niente.
+                    </p>
+                    <button onclick="copiaCodiceWidgetIphone()" class="bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-2.5 px-5 rounded-xl text-sm">
+                        Copia il codice per il widget iPhone
+                    </button>
+                    <textarea id="codice-widget-iphone" readonly rows="3" aria-label="Codice per il widget iPhone"
+                              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                              class="hidden w-full p-2.5 border rounded-lg text-xs text-gray-700 bg-gray-50" style="font-family: ui-monospace, Menlo, monospace; font-size: 16px;"></textarea>
+                    <p class="text-xs font-bold text-red-700 leading-relaxed">
+                        Il codice è una chiave del tuo account. Chi lo ha può leggere, cambiare e cancellare i tuoi
+                        dati sul Cloud come se fosse entrato con il tuo account, finché non lo revochi: uscire dal
+                        Cloud o scollegare il widget non basta. Incollalo subito in Scriptable e non mandarlo a nessuno.
+                    </p>
+                </div>`;
+        }
+
+
         Object.assign(window, {
             testoSospesi, leggiSospesi, contaSospesi, segnoRifiutato, segnaSospeso, segnaSospesi, togliSospesi, segnaCampiCambiati,
             mappaLocaleSospesi, valoriLocaliCampi, unisciConSospesi, unisciCampiSospesi, decidiAccount, adottaAccount,
@@ -3744,6 +3801,48 @@
             if (window.showToast) window.showToast('Cloud non raggiungibile: senza rete l\'app funziona in locale.');
         };
         window.esciDalCloud = function() {};
+        // Senza il codice di Firebase non c'e' accesso, quindi nemmeno codice.
+        window.codiceWidgetIphone = function() { return null; };
+
+        // Il tasto «Copia il codice per il widget iPhone» (v197). Gli appunti
+        // dell'iPhone vogliono il tocco: si scrive subito, dentro il tocco.
+        // Se il telefono rifiuta, il codice compare in un campo da copiare a
+        // mano, e solo li'.
+        window.copiaCodiceWidgetIphone = function() {
+            const codice = window.codiceWidgetIphone();
+            if (!codice) { window.showToast('Per il widget serve l\'accesso al Cloud: entra con Google e riprova.'); return; }
+            const aMano = () => {
+                const campo = document.getElementById('codice-widget-iphone');
+                if (!campo) return;
+                campo.value = codice;
+                campo.classList.remove('hidden');
+                // Su Safari iOS select() da solo su un campo readonly spesso non
+                // seleziona: si dice anche da dove a dove. Siamo fuori dal tocco
+                // (dentro il rifiuto degli appunti), quindi il fuoco puo' non
+                // arrivare: il campo comunque si vede, e si seleziona a mano.
+                campo.focus(); campo.select(); campo.setSelectionRange(0, codice.length);
+                // Il codice a vista non deve restare li': si toglie appena si
+                // esce dal campo, se l'app va in secondo piano (le anteprime
+                // del selettore delle app e le schermate catturate) e dopo un
+                // minuto comunque.
+                const via = () => {
+                    campo.value = ''; campo.classList.add('hidden');
+                    campo.removeEventListener('blur', via);
+                    document.removeEventListener('visibilitychange', via);
+                    clearTimeout(window.timerCodiceWidget);
+                };
+                campo.addEventListener('blur', via);
+                document.addEventListener('visibilitychange', via);
+                clearTimeout(window.timerCodiceWidget);
+                window.timerCodiceWidget = setTimeout(via, 60000);
+                window.showToast('Copia il codice dal campo qui sotto e incollalo in Scriptable.');
+            };
+            try {
+                navigator.clipboard.writeText(codice).then(
+                    () => window.showToast('Codice copiato. Apri Scriptable e scegli «Incolla il codice».'),
+                    aMano);
+            } catch (e) { aMano(); }
+        };
 
         // Anche qui ogni modifica lascia il suo segno nel registro delle
         // modifiche in attesa (vedi LE MODIFICHE NON ANCORA CONFERMATE): un
@@ -14866,6 +14965,7 @@
                                 Esci dal Cloud
                             </button>
                             <p class="text-xs text-gray-400">Uscendo non si cancella niente: i dati restano su questo dispositivo e ritornano appena rientri.</p>
+                            ${suIphone() ? bloccoWidgetIphone() : ''}
                         ` : `
                             <p class="text-xs text-gray-600 leading-relaxed">
                                 L'app funziona per intero anche così: tutto quello che registri è salvato su questo dispositivo.

@@ -105,6 +105,7 @@ titolo "due turni nello stesso giorno"; giro testTurniDoppi.mjs
 titolo "giornata migliore e peggiore"; giro testRecordGiornate.mjs
 titolo "giorno aperto nel calendario"; giro testGiornoAperto.mjs
 titolo "app Android piu' stretta";   giro testAppAndroid.mjs
+titolo "widget iPhone con Scriptable"; giro testWidgetIphone.mjs
 titolo "turno di notte e cambio d'ora"; giro testNotte.mjs
 titolo "ore del turno";           giro testOreTurno.mjs
 titolo "navigazione da tastiera"; giro testTastiera.mjs
