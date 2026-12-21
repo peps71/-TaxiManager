@@ -199,7 +199,7 @@ try:
             f.write(b'\x30\x80\x06\x09' + b'\x00' * 5)
 
     foglio = os.path.join(cartella, 'uscita', 'fatture_2026.xlsx')
-    r = subprocess.run([sys.executable, PROGRAMMA, ingresso, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio],
+    r = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', ingresso, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio],
                        capture_output=True, text=True)
 
     caso('il programma gira e scrive il foglio')
@@ -287,7 +287,7 @@ try:
 
     caso('senza --piva la si indovina; se non si può, lo si dice')
     foglio2 = os.path.join(cartella, 'f2.xlsx')
-    r2 = subprocess.run([sys.executable, PROGRAMMA, ingresso, '--anno', '2026', '--uscita', foglio2], capture_output=True, text=True)
+    r2 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', ingresso, '--anno', '2026', '--uscita', foglio2], capture_output=True, text=True)
     ok(r2.returncode == 0 and 'Partita IVA del tassista: ' + TASSISTA[0] in r2.stdout, 'indovinata', r2.stdout + r2.stderr)
     sola = os.path.join(cartella, 'sola')
     os.makedirs(sola)
@@ -295,7 +295,7 @@ try:
         f.write(file_['estranea.xml'])
     with open(os.path.join(sola, 'b.xml'), 'wb') as f:
         f.write(ricevuta(ENI, '2026-01-01', 'Z', [('Gasolio', '1.00', '22.00')]))
-    r3 = subprocess.run([sys.executable, PROGRAMMA, sola, '--uscita', os.path.join(cartella, 'f3.xlsx')], capture_output=True, text=True)
+    r3 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', sola, '--uscita', os.path.join(cartella, 'f3.xlsx')], capture_output=True, text=True)
     ok(r3.returncode == 2 and '--piva' in r3.stderr, 'ambigua: chiede --piva', r3.stderr)
 
     caso('archivio costruito male: si ferma con garbo')
@@ -309,7 +309,7 @@ try:
         zz = b.getvalue()
     with open(os.path.join(bomba, 'annidato.zip'), 'wb') as f:
         f.write(zz)
-    r4 = subprocess.run([sys.executable, PROGRAMMA, bomba, '--piva', TASSISTA[0], '--uscita', os.path.join(cartella, 'f4.xlsx')], capture_output=True, text=True)
+    r4 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', bomba, '--piva', TASSISTA[0], '--uscita', os.path.join(cartella, 'f4.xlsx')], capture_output=True, text=True)
     ok(r4.returncode == 0 and 'file non letti: 1' in r4.stdout, 'troppi archivi annidati: un file non letto, niente crash', r4.stdout + r4.stderr)
     # ------------------------------------------------------------------
     # I casi trovati dalle revisioni: ognuno con la sua fattura finta.
@@ -403,7 +403,7 @@ try:
             f.write(due)
 
     foglio5 = os.path.join(cartella, 'f5.xlsx')
-    r5 = subprocess.run([sys.executable, PROGRAMMA, ingresso2, '--piva', TASSISTA[0], '--cf', 'FNTTSS71A01L219X', '--anno', '2026', '--uscita', foglio5],
+    r5 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', ingresso2, '--piva', TASSISTA[0], '--cf', 'FNTTSS71A01L219X', '--anno', '2026', '--uscita', foglio5],
                         capture_output=True, text=True)
     caso('i casi delle revisioni: il programma non si ferma')
     ok(r5.returncode == 0 and os.path.exists(foglio5), 'esce senza errori e scrive il foglio', r5.stderr[-600:])
@@ -491,7 +491,7 @@ try:
     with open(os.path.join(cartella_csv, 'spesa.csv'), 'w', encoding='utf-8') as f:
         f.write('data;importo\n01/01/2026;5,00\n')
     foglio7 = os.path.join(cartella, 'f7.xlsx')
-    r7 = subprocess.run([sys.executable, PROGRAMMA, cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio7], capture_output=True, text=True)
+    r7 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio7], capture_output=True, text=True)
     ok(r7.returncode == 0 and os.path.exists(foglio7), 'esce senza errori e scrive il foglio', r7.stderr[-600:])
     f7, _ = leggi_xlsx(foglio7) if os.path.exists(foglio7) else ({'Ricevute': [], 'Emesse': [], 'Da controllare': []}, {})
     ric7 = {x[1]: x for x in f7['Ricevute'][1:] if x[0] != 'Totale'}
@@ -531,7 +531,7 @@ try:
     with open(scelte_f, 'w', encoding='utf-8') as f:
         f.write('# commento\nIT21212121212;manutenzione\nfornitore finto due;Lavaggio\nsenza categoria\n27272727272;Inventata\n')
     foglio8 = os.path.join(cartella, 'f8.xlsx')
-    r8 = subprocess.run([sys.executable, PROGRAMMA, cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio8, '--fornitori', scelte_f],
+    r8 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', cartella_csv, '--piva', TASSISTA[0], '--anno', '2026', '--uscita', foglio8, '--fornitori', scelte_f],
                         capture_output=True, text=True)
     f8, _ = leggi_xlsx(foglio8) if os.path.exists(foglio8) else ({'Ricevute': []}, {})
     ric8 = {x[1]: x for x in f8['Ricevute'][1:] if x[0] != 'Totale'}
@@ -541,8 +541,39 @@ try:
     ok('Categorie decise per fornitore: 2' in r8.stdout and r8.stdout.count('ATTENZIONE, file dei fornitori') == 2,
        'righe senza categoria o con una categoria inventata: si dice, non si usano', r8.stdout[:600])
 
+    caso('una scelta per fornitore non toglie gli avvisi')
+    cartella_sc = os.path.join(cartella, 'scelte')
+    os.makedirs(cartella_sc)
+    ACCESSO = ('29292929292', 'Accesso Rapido Srl')
+    for nome, dati in {
+        'gen.xml': ricevuta(ESSELUNGA, '2026-08-01', 'GEN1', [('Spesa varia', '50.00', '22.00')]),
+        'mix.xml': ricevuta(ENI, '2026-08-02', 'MIX1', [('Gasolio', '60.00', '22.00'), ('Lavaggio esterno', '40.00', '22.00')]),
+        'td17.xml': fattura(ESTERO, TASSISTA, [corpo('TD17', '2026-08-03', 'AF2', [('Servizi esteri', '30.00', '22.00')])]),
+        'acc.xml': ricevuta(ACCESSO, '2026-08-04', 'ACC1', [('Servizio', '10.00', '22.00')]),
+    }.items():
+        with open(os.path.join(cartella_sc, nome), 'wb') as f:
+            f.write(dati)
+    scelte9 = os.path.join(cartella, 'fornitori9.txt')
+    with open(scelte9, 'wb') as f:  # salvato in Latin-1, come fa TextEdit a volte
+        f.write(('esselunga;Manutenzione\nstazione carburanti;Ristoro\n%s;Carburante\n%s;Telefono\nesso;Carburante\nip;Carburante\n'
+                 'caffè;Ristoro\n' % (ENI[0], ESTERO[0])).encode('latin-1'))
+    foglio9 = os.path.join(cartella, 'f9.xlsx')
+    r9 = subprocess.run([sys.executable, PROGRAMMA, cartella_sc, '--piva', TASSISTA[0], '--uscita', foglio9, '--fornitori', scelte9],
+                        capture_output=True, text=True)
+    ok(r9.returncode == 0 and os.path.exists(foglio9), 'file dei fornitori in Latin-1: non ferma niente', r9.stderr[-400:])
+    f9, _ = leggi_xlsx(foglio9) if os.path.exists(foglio9) else ({'Ricevute': [], 'Da controllare': []}, {})
+    ric9 = {x[1]: x for x in f9['Ricevute'][1:] if x[0] != 'Totale'}
+    dc9 = f9['Da controllare'][1:]
+    m9 = lambda num: ' | '.join(str(x[6]) for x in dc9 if x[2] == num)
+    ok((ric9.get('GEN1') or [None] * 6)[5] == 'Manutenzione' and 'fornitore generico' in m9('GEN1'), 'fornitore generico deciso: resta l\'avviso', m9('GEN1'))
+    ok((ric9.get('MIX1') or [None] * 6)[5] == 'Carburante' and 'anche Lavaggio' in m9('MIX1'),
+       'la partita IVA vince sul nome scritto prima, e le righe di un\'altra categoria si dicono', (ric9.get('MIX1'), m9('MIX1')))
+    ok('integrazione o autofattura' in m9('AF2'), 'un\'autofattura decisa resta da guardare', m9('AF2'))
+    ok((ric9.get('ACC1') or [None] * 6)[5] != 'Carburante', '«esso» non trova «Accesso» (parola intera)', ric9.get('ACC1'))
+    ok('«ip» è troppo corto' in r9.stdout, 'una chiave di due lettere si rifiuta e si dice', r9.stdout[:500])
+
     caso('più anni senza --anno: lo si dice')
-    r6 = subprocess.run([sys.executable, PROGRAMMA, ingresso, '--piva', TASSISTA[0], '--uscita', os.path.join(cartella, 'f6.xlsx')], capture_output=True, text=True)
+    r6 = subprocess.run([sys.executable, PROGRAMMA, '--fornitori', '', ingresso, '--piva', TASSISTA[0], '--uscita', os.path.join(cartella, 'f6.xlsx')], capture_output=True, text=True)
     ok('più anni (2025, 2026)' in r6.stdout, 'avviso nel riassunto', r6.stdout[:400])
     ok('ATTENZIONE' in r6.stdout and 'cartella che git ignora' in r6.stdout, 'e avvisa che il foglio è fuori da messaggi/', r6.stdout[:400])
 finally:

@@ -28,8 +28,10 @@ danno a nessuno, nemmeno a Claude.
 - `.zip`, anche uno dentro l'altro (fino a 4 livelli, 10.000 file, 500 MB in tutto; una
   fattura al massimo 10 MB);
 - le **categorie che hai già deciso** per un fornitore, in `messaggi/fornitori.txt` (o col
-  file dato con `--fornitori`): una riga per fornitore, «partita IVA o pezzo del nome;Categoria»,
-  per esempio `01234567890;Carburante`. Vincono sulle parole del programma. Il file resta in
+  file dato con `--fornitori`): una riga per fornitore, «partita IVA, codice fiscale o pezzo del
+  nome;Categoria», per esempio `01234567890;Carburante`. Vincono sulle parole del programma
+  (prima la partita IVA, poi il nome, cercato come parola intera); gli avvisi restano
+  (fornitore generico, righe di altre categorie, autofatture). `--fornitori ''` non legge niente. Il file resta in
   `messaggi/` perché dice da chi ti servi;
 - l'**elenco `.csv`** che il portale «Fatture e Corrispettivi» esporta (Consultazione →
   Fatture emesse / ricevute → Esporta). Va bene per un primo conto, ma è più povero dei file:

@@ -604,51 +604,70 @@ def categoria_di(testo_riga):
 
 def leggi_scelte(percorso):
     """Le categorie già decise dal tassista per i suoi fornitori: un file di testo
-    con righe «partita IVA o pezzo del nome;Categoria». Sta in messaggi/, mai nel
-    repository: dice da chi si serve. Rende (scelte, problemi)."""
+    con righe «partita IVA, codice fiscale o pezzo del nome;Categoria». Sta in
+    messaggi/, mai nel repository: dice da chi si serve. Rende (scelte, problemi)."""
     scelte, problemi = [], []
     note = {c.lower(): c for c, _ in CATEGORIE}
     note[ALTRO.lower()] = ALTRO
-    with open(percorso, encoding='utf-8-sig') as f:
-        for n, riga in enumerate(f, 1):
-            riga = riga.strip()
-            if not riga or riga.startswith('#'):
-                continue
-            chiave, _, cat = riga.partition(';')
-            chiave, cat = chiave.strip(), note.get(cat.strip().lower())
-            if not chiave or not cat:
-                problemi.append('riga %d: serve «fornitore;Categoria» con una categoria del foglio' % n)
-                continue
-            piva = re.sub(r'^IT', '', chiave.replace(' ', ''), flags=re.I)
-            scelte.append((piva if re.fullmatch(r'\d{11}', piva) else None, chiave.lower(), cat))
+    with open(percorso, 'rb') as f:
+        grezzo = f.read(1024 * 1024)
+    try:
+        testo_file = grezzo.decode('utf-8-sig')
+    except UnicodeDecodeError:  # salvato da TextEdit o in Latin-1
+        testo_file = grezzo.decode('cp1252', errors='replace')
+    for n, riga in enumerate(testo_file.splitlines(), 1):
+        riga = riga.strip()
+        if not riga or riga.startswith('#'):
+            continue
+        chiave, _, cat = riga.partition(';')
+        chiave, cat = chiave.strip(), note.get(cat.strip().lower())
+        if not chiave or not cat:
+            problemi.append('riga %d: serve «fornitore;Categoria» con una categoria del foglio' % n)
+            continue
+        compatta = chiave.replace(' ', '').upper()
+        piva = compatta[2:] if re.fullmatch(r'IT\d{11}', compatta) else compatta
+        if re.fullmatch(r'\d{11}', piva):
+            scelte.append(('piva', piva, cat))
+        elif re.fullmatch(r'[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]', compatta):
+            scelte.append(('cf', compatta, cat))
+        elif len(chiave) < 3 or re.fullmatch(r'[A-Z]{2}[0-9A-Z]{8,12}', compatta):
+            # «IT» o «ip» troverebbero mezzo mondo; una partita IVA estera non si confronta.
+            problemi.append('riga %d: «%s» è troppo corto o non è una partita IVA italiana: scrivere più nome' % (n, chiave[:20]))
+        else:
+            scelte.append(('nome', re.compile(r'(?<!\w)%s(?!\w)' % re.escape(chiave.lower())), cat))
     return scelte, problemi
 
 
 def scelta_di(doc, scelte):
-    for piva, nome, cat in scelte or ():
-        if (piva and doc['cedente']['piva'] == piva) or (not piva and nome in doc['cedente']['nome'].lower()):
-            return cat
+    """Prima la partita IVA o il codice fiscale, che non sbagliano; poi il nome."""
+    ced = doc['cedente']
+    for genere in ('piva', 'cf', 'nome'):
+        for g, chiave, cat in scelte or ():
+            if g != genere:
+                continue
+            if ((g == 'piva' and ced['piva'] == chiave) or (g == 'cf' and ced['cf'].upper() == chiave)
+                    or (g == 'nome' and chiave.search(ced['nome'].lower()))):
+                return cat
     return None
 
 
 def classifica(doc, scelte=None):
     """Sceglie la categoria della fattura ricevuta: quella decisa dal tassista per
-    quel fornitore, se c'è; se no quella che pesa di più fra le righe."""
+    quel fornitore, se c'è; se no quella che pesa di più fra le righe. Gli avvisi
+    (fornitore generico, righe di altre categorie, ristoranti…) restano lo stesso."""
     fornitore = doc['cedente']['nome']
-    pesi = defaultdict(Decimal)
     decisa = scelta_di(doc, scelte)
-    if decisa:
-        pesi[decisa] += abs(doc['totale']) or Decimal(1)
-    for r in ([] if decisa else doc['righe']):
-        c = categoria_di(r['descrizione']) or categoria_di(fornitore)
+    pesi = defaultdict(Decimal)
+    for r in doc['righe']:
+        c = categoria_di(r['descrizione']) or decisa or categoria_di(fornitore)
         pesi[c or ALTRO] += abs(r['importo'])
-    if not decisa and not doc['righe']:
-        pesi[categoria_di(fornitore) or ALTRO] += abs(doc['totale'])
-    scelta = max(pesi.items(), key=lambda kv: (kv[1], kv[0] != ALTRO))[0]
+    if not doc['righe']:
+        pesi[decisa or categoria_di(fornitore) or ALTRO] += abs(doc['totale'])
+    scelta = decisa or max(pesi.items(), key=lambda kv: (kv[1], kv[0] != ALTRO))[0]
     motivi = list(doc['avvisi'])
-    if scelta == ALTRO:
+    if scelta == ALTRO and not decisa:
         motivi.append('categoria non riconosciuta: sceglierla a mano')
-    if not decisa and GENERICI_RE.search(fornitore) and categoria_di(fornitore) != 'Radio taxi':
+    if GENERICI_RE.search(fornitore) and categoria_di(fornitore) != 'Radio taxi':
         motivi.append('fornitore generico: può non essere una spesa di lavoro')
     if scelta in DA_GUARDARE:
         motivi.append(DA_GUARDARE[scelta])
@@ -851,11 +870,12 @@ def main(argv=None):
                     'se manca si usa messaggi/fornitori.txt, se c\'è')
     a = ap.parse_args(argv)
     scelte, problemi_scelte = [], []
-    file_scelte = a.fornitori or os.path.join(CARTELLA_PRIVATA, 'fornitori.txt')
-    if a.fornitori or os.path.isfile(file_scelte):
+    # --fornitori '' vuol dire nessun file (le prove: non devono leggere quello vero).
+    file_scelte = os.path.join(CARTELLA_PRIVATA, 'fornitori.txt') if a.fornitori is None else a.fornitori
+    if file_scelte and (a.fornitori or os.path.isfile(file_scelte)):
         try:
             scelte, problemi_scelte = leggi_scelte(file_scelte)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             problemi_scelte = ['non si apre (%s)' % e.__class__.__name__]
 
     lettore = leggi_percorsi(a.percorsi)

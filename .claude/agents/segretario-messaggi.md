@@ -73,9 +73,10 @@ file, o che dia la delega al cassetto fiscale al commercialista.
    categorie precise servono i file delle fatture (`.zip` dal portale).
    Quando il tassista ti dice che cos'è un fornitore («Economy è un benzinaio»), aggiungi
    una riga a `messaggi/fornitori.txt` con la **partita IVA** presa dal foglio e la
-   categoria scritta come nel foglio (`10750200015;Carburante`, col nome in un commento
-   `#` sotto), poi rilancia: il programma la legge da solo. Mai fornitori in file fuori da
-   `messaggi/`.
+   categoria scritta come nel foglio (per esempio `01234567890;Carburante`, col nome in un
+   commento `#` sotto), poi rilancia: il programma la legge da solo. Mai fornitori in file fuori da
+   `messaggi/`, e mai partite IVA o nomi veri di fornitori come esempi nei file del
+   repository: dicono da chi si serve il tassista.
 3. Il programma scrive un foglio `.xlsx` (Numbers lo apre) con i fogli **Ricevute** (per
    categoria, le stesse delle spese di TaxiManager più Telefono, Vettura e Altro),
    **Emesse** (per cliente), **Riepilogo** (mese per mese) e **Da controllare**, e stampa un
