@@ -148,6 +148,38 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## L'app per Android un po' più stretta (versione 196)
+
+Da dicembre 2026 c'è anche **TaxiManager per Android** (repository `TaxiManager-Android`):
+un'app che apre questo sito a tutto schermo con Chrome (stessi dati, stessa versione) e
+aggiunge il widget con corse e incasso sulla schermata Home. Il file di verifica che toglie
+la barra dell'indirizzo sta nel repository `peps71.github.io`, ramo `sito`.
+
+Il titolare, guardando l'app sul Samsung: «si può compattare un po' la videata?». Solo su
+Android, un po' tutto.
+
+- In testa alla pagina un copione riconosce l'app: telefono **Android** e pagina aperta
+  **a tutto schermo** (`display-mode: standalone`) o arrivata dall'app (referrer
+  `android-app://io.github.peps71.taximanager`). Lo segna come `data-app="android"` e se
+  lo ricorda per la sessione (`sessionStorage`, chiave nuova `taxi_app_android`), perché
+  dopo un ricaricamento il referrer si perde.
+- Lì, sotto i 768 punti, si stringono **gli spazi**: margini dello schermo, spazio fra i
+  riquadri, imbottiture delle schede, tasti dei pagamenti (da 56 a 46 punti, sopra i 44 del
+  dito), la cifra dell'incasso. **Le scritte restano della stessa misura.** Sul Samsung la
+  schermata «Oggi» guadagna circa 100 punti: «Aggiungi spesa» sale e il registro comincia
+  prima.
+
+Sull'iPhone non cambia niente, nemmeno installato sulla Home, perché il copione guarda prima
+se il telefono è Android. Anche Chrome su Android usato come browser normale resta com'era.
+Vale solo a schermo: il foglio per il commercialista stampato dall'app resta quello di
+sempre (l'aveva notato la revisione: un A4 è largo meno di 768 punti). Nessun dato, archivio o
+impostazione cambia.
+`prove/testAppAndroid.mjs` (nuova, 43 controlli): iPhone, iPhone a tutto schermo, Android nel
+browser (anche ricaricato) e Android dall'app a 320 e 412 punti, chiaro e scuro, con le altre
+schede, il fondo della pagina sopra la barra e la stampa. Lo standalone dell'app è
+imitato, perché Chromium non è la Chrome della Trusted Web Activity: va guardato sul
+telefono.
+
 ## Nel calendario il giorno aperto si vede (versione 195)
 
 Il titolare: per segnare un turno tocca il giorno, ma non era chiaro se il giorno fosse
