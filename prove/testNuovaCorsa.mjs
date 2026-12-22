@@ -299,6 +299,44 @@ await caso('riposo, Cloud al limite, accesso', async () => {
     const g = await (await Q.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
     c(`${stato}: resta in attesa`, g.startsWith('In attesa') && g.includes(parola) && Q.attesa().length === 1, g);
   }
+  // Letture finite, scritture no: la corsa si registra lo stesso (22/12/2026)
+  const soloLetture = r => /runQuery|runAggregation/.test(r.url) ? 429 : null;
+  const L = telefono({ turni: TURNO }); L.guasto = soloLetture;
+  L.file.set('/doc/taximanager-corse-in-attesa.json', JSON.stringify([{ id: '7', uid: 'uid-prova', quando: new Date('2026-12-22T11:54:00').getTime(), importo: 5, metodo: 'POS', tratta: '' }]));
+  const WL = await L.avvia(true);
+  const fl = await WL.nuovaCorsa('15\nPOS\n', new Date('2026-12-22T12:30:00'));
+  c('letture finite: salvata lo stesso, sulla giornata di oggi', fl.startsWith('Salvata') && fl.includes('non controllati') && L.create().length === 2 && L.create().every(x => x.data === '2026-12-22') && L.attesa().length === 0, { fl, a: L.create() });
+  const notturno = [{ data: '2026-12-22', inizio: '19:00', fine: '07:00', ore: 12, lavorato: true, turno: 'La notte' }];
+  const Z = telefono({ turni: notturno }); const WZ = await Z.avvia(true);
+  await WZ.nuovaCorsa('10\nPOS\nA', new Date('2026-12-22T21:00:00')); Z.guasto = soloLetture;
+  await WZ.nuovaCorsa('11\nPOS\nB', new Date('2026-12-23T02:00:00'));
+  c('...di notte, coi turni ricordati: sulla giornata di ieri', Z.create().length === 2 && Z.create()[1].data === '2026-12-22', Z.create());
+  const Y = telefono({ turni: notturno }); Y.guasto = soloLetture;
+  const fy = await (await Y.avvia(true)).nuovaCorsa('11\nPOS\nB', new Date('2026-12-23T02:00:00'));
+  c('...di notte, senza saperli: aspetta', fy.startsWith('In attesa') && fy.includes('quale giornata') && Y.create().length === 0 && Y.attesa().length === 1, fy);
+  const V = telefono({ turni: [{ data: '2026-12-22', inizio: '', fine: '', ore: 0, lavorato: false, turno: 'Riposo' }] }); const WV = await V.avvia(true);
+  await WV.nuovaCorsa('11\nPOS\nB', ORA); V.guasto = soloLetture; const fv = await WV.nuovaCorsa('12\nPOS\nB', ORA);
+  c('...riposo ricordato: aspetta, non si butta', fv.startsWith('In attesa') && V.attesa().length === 1, fv);
+  // Quello che si ricorda di ieri puo' essere cambiato dopo l'ultima lettura
+  const letto = new Date('2026-12-22T10:00:00').getTime();
+  const mattina = { data: '2026-12-22', inizio: '05:00', fine: '13:00', ore: 8, lavorato: true, turno: 'La mattina' };
+  for (const [nome, ricordati, ora, atteso] of [
+    ['ieri la mattina, corsa alle 2', [mattina], '02:00', null],
+    ['ieri riposo, corsa alle 2', [{ data: '2026-12-22', inizio: '', fine: '', ore: 0, lavorato: false, turno: 'Riposo' }], '02:00', null],
+    ['ieri nessun turno, corsa alle 6:30', [], '06:30', null],
+    ['ieri notte finita alle 3, corsa alle 4', [{ ...notturno[0], fine: '03:00', ore: 8 }], '04:00', null],
+    ['ieri nessun turno, corsa alle 7:30', [], '07:30', '2026-12-23'],
+    ['ieri notte fino alle 7, corsa alle 6:30', notturno, '06:30', '2026-12-22']]) {
+    const K = telefono({ turni: notturno }); K.guasto = soloLetture;
+    K.file.set('/doc/taximanager-corse-turni.json', JSON.stringify({ uid: 'uid-prova', da: '2026-12-21', quando: letto, turni: ricordati }));
+    await (await K.avvia(true)).nuovaCorsa('11\nPOS\nB', new Date('2026-12-23T' + ora + ':00'));
+    c('...a memoria, ' + nome + ': ' + (atteso ? 'sul ' + atteso : 'aspetta'), atteso ? (K.create()[0] || {}).data === atteso : K.create().length === 0 && K.attesa().length === 1, K.create());
+  }
+  const U = telefono({ turni: notturno }); const WU = await U.avvia(true);
+  await WU.nuovaCorsa('10\nPOS\nA', new Date('2026-12-22T21:00:00')); U.chiavi.set('taximanager_widget_codice', CODICE);
+  const fileT = JSON.parse(U.file.get('/doc/taximanager-corse-turni.json')); fileT.uid = 'altro'; U.file.set('/doc/taximanager-corse-turni.json', JSON.stringify(fileT)); U.guasto = soloLetture;
+  await WU.nuovaCorsa('11\nPOS\nB', new Date('2026-12-23T02:00:00'));
+  c('...i turni di un altro account non valgono', U.create().length === 1 && U.attesa().length === 1);
   const G = telefono({ turni: TURNO }); let volte = 0;
   G.guasto = r => crea(r) && volte++ === 0 ? 401 : null;
   await (await G.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);

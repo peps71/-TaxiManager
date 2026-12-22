@@ -52,6 +52,8 @@
 //     arrivata o cambiata a ogni ascolto, una per documento chiesto, una ogni
 //     mille righe contate); window.__ascoltati: i filtri di ogni ascolto di
 //     collezione, 'taxi_records' o 'taxi_records data>=2026-11-01'.
+//   - localStorage.__sommaStorta = '5': le somme del server non tornano mai
+//     (per difetto di 5); window.__somme: quante se ne sono chieste.
 //   - localStorage.__getDocMuto = '1': getDoc fallisce come senza rete.
 //   - localStorage.__lento = '1200': getDoc risponde dopo tanti millisecondi.
 //   - localStorage.__muto = '1': il server tace, senza errori (letture del
@@ -139,6 +141,14 @@ export async function getCountFromServer(q) {
   const n = snap(q.path, q.filtri).size; window.__letture += Math.max(1, Math.ceil(n / 1000));
   return { data: () => ({ count: n }) };
 }
+export const sum = (campo) => ({ somma: campo });
+export async function getAggregateFromServer(q, voci) {
+  if (offline()) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+  window.__somme = (window.__somme || 0) + 1;
+  const s = snap(q.path, q.filtri); window.__letture += Math.max(1, Math.ceil(s.size / 1000)); const o = {};
+  Object.entries(voci).forEach(([k, v]) => { o[k] = s.docs.reduce((t, d) => t + (typeof d.data()[v.somma] === 'number' ? d.data()[v.somma] : 0), 0) + Number(localStorage.getItem('__sommaStorta') || 0); });
+  return { data: () => o };
+}
 function snap(path, filtri) {
   if (offline()) {
     // __cacheVera: dalla copia in memoria escono le scritture di questa pagina non ancora partite
@@ -156,18 +166,23 @@ function snap(path, filtri) {
 export async function getDocs(c) { const s = snap(c.path, c.filtri); window.__letture += s.size; return s; }
 const vive = [];
 export function onSnapshot(r, cb) {
-  const viste = new Map();
+  const viste = new Map(); let dallaMemoria = null; const testo = (docs) => docs.map(d => d.id + JSON.stringify(d.data())).sort().join();
   if (r.tipo === 'col') window.__ascoltati.push(r.path.split('/').pop() + (r.filtri || []).map(x => ' ' + x.campo + x.op + x.v).join(''));
   const v = { path: r.path, viste };
   if (r.tipo === 'col') {
     const m = new Map(); vive.filter(x => x.path === r.path).forEach(x => x.viste.forEach((j, id) => m.set(id, JSON.parse(j))));
     const docs = [...m].filter(([, d]) => passa(d, r.filtri)).map(([id, d]) => ({ id, data: () => d, ref: { path: r.path + '/' + id } }));
-    if (docs.length) setTimeout(() => { if (ascolti.includes(f)) cb({ empty: false, size: docs.length, docs, forEach: g => docs.forEach(g), metadata: { fromCache: true, hasPendingWrites: false }, docChanges: () => [] }); }, 1);
+    if (docs.length) setTimeout(() => { if (ascolti.includes(f)) dallaMemoria = testo(docs); if (ascolti.includes(f)) cb({ empty: false, size: docs.length, docs, forEach: g => docs.forEach(g), metadata: { fromCache: true, hasPendingWrites: false }, docChanges: () => [] }); }, 1);
     vive.push(v);
   }
   const f = () => { if (localStorage.getItem('__muto') === '1') return; if (r.tipo === 'col') {
     const s = snap(r.path, r.filtri);
-    if (!s.metadata.fromCache) s.docs.forEach(d => { const j = JSON.stringify(d.data()); if (viste.get(d.id) !== j) { viste.set(d.id, j); window.__letture++; } });
+    const nuove = [];
+    if (!s.metadata.fromCache) s.docs.forEach(d => { const j = JSON.stringify(d.data()); if (viste.get(d.id) !== j) { nuove.push({ type: viste.has(d.id) ? 'modified' : 'added', doc: d }); viste.set(d.id, j); window.__letture++; } });
+    s.docChanges = () => nuove;
+    // Come il vero: se il server conferma le righe gia' arrivate dalla
+    // memoria, non c'e' un secondo avviso.
+    if (!s.metadata.fromCache && dallaMemoria !== null) { const uguali = dallaMemoria === testo(s.docs); dallaMemoria = null; if (uguali) return; }
     cb(s);
   } else { const o = leggi(); const d = offline() ? undefined : o[r.path]; cb({ exists: () => d !== undefined, data: () => d, id: r.id, metadata: { fromCache: offline() } }); } };
   setTimeout(() => { if (ascolti.includes(f)) f(); }, 30); ascolti.push(f); return () => { const i = ascolti.indexOf(f); if (i >= 0) ascolti.splice(i, 1); const z = vive.indexOf(v); if (z >= 0) vive.splice(z, 1); };

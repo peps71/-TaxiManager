@@ -187,6 +187,7 @@ const filtro = (campo, op, testo) => ({ field: { fieldPath: campo }, op, value: 
 
 const FILE_ATTESA = 'taximanager-corse-in-attesa.json';
 const FILE_STRANA = 'taximanager-corsa-da-confermare.json';
+const FILE_TURNI = 'taximanager-corse-turni.json';
 const ILLEGGIBILI = 'taximanager-corse-illeggibili-';
 const SOGLIA_CORSA_STRANA = 300;          // la stessa dell'app
 const CONFERMA_VALIDA_MS = 5 * 60000;
@@ -493,6 +494,35 @@ async function creaCorsa(codice, record, token) {
     throw new Fermo('rete', 'HTTP ' + stato);
 }
 
+// LE LETTURE SONO FINITE, LE SCRITTURE NO
+// Il Cloud conta letture e scritture per conto loro. Il 22/12/2026 le corse
+// restavano in attesa perche' il primo passo, leggere i turni, prendeva un
+// 429, e la scrittura non si provava nemmeno. Adesso si usano i turni letti
+// l'ultima volta. Servono solo a scegliere la giornata: nel dubbio (di notte,
+// senza sapere se il turno di ieri e' ancora aperto) la corsa aspetta, perche'
+// una corsa sul giorno sbagliato e' un errore nei conti.
+function ricordaTurni(codice, da, turni) {
+    const l = turni.map(({ data, turno, inizio, fine, ore, lavorato, pausaInizio, pausaFine }) =>
+        ({ data, turno, inizio, fine, ore, lavorato, pausaInizio, pausaFine }));
+    try { fm().writeString(percorsoDi(FILE_TURNI), JSON.stringify({ uid: codice.uid, da, quando: Date.now(), turni: l })); } catch (e) { /* si rilegge */ }
+}
+function turniRicordati(codice, ora) {
+    let f = null;
+    try { f = fm().fileExists(percorsoDi(FILE_TURNI)) ? JSON.parse(fm().readString(percorsoDi(FILE_TURNI))) : null; } catch (e) { /* come se non ci fosse */ }
+    if (!f || f.uid !== codice.uid || !Array.isArray(f.turni)) f = { da: '9999', quando: 0, turni: [] };
+    const oggi = isoDi(ora), ieri = spostaGiorno(oggi, -1);
+    const turni = f.turni.filter(t => t && String(t.data) >= ieri);
+    const letti = f.da <= ieri ? isoDi(new Date(f.quando)) : '';
+    // Si sa se i turni si sono letti oggi, o se uno e' ancora aperto adesso.
+    // Un turno di ieri gia' finito, o un riposo, non bastano: dopo l'ultima
+    // lettura puo' essere stato allungato, o cambiato nella notte.
+    const siSa = letti >= oggi || turnoVivo(turni, ora) !== null;
+    // «La notte» dell'app finisce alle 7: dopo, basta averli letti ieri. Se
+    // non si sa niente si aspettano le 10.
+    if (!siSa && ora.getHours() < (letti === ieri ? 7 : 10)) return null;
+    return turni;
+}
+
 // Spedisce una corsa. La giornata si decide sull'ora in cui e' stata
 // scritta, non su quella in cui parte: una corsa di ieri sera senza campo
 // resta di ieri sera.
@@ -509,16 +539,26 @@ async function spedisci(codice, voce) {
     };
     const ora = new Date(voce.quando);
     const ieri = spostaGiorno(isoDi(ora), -1);
-    const turni = await prova(t => interroga(codice, 'taxi_shifts', [filtro('data', 'GREATER_THAN_OR_EQUAL', ieri)], t));
+    let turni, aMemoria = false;
+    try {
+        turni = await prova(t => interroga(codice, 'taxi_shifts', [filtro('data', 'GREATER_THAN_OR_EQUAL', ieri)], t));
+        ricordaTurni(codice, ieri, turni);
+    } catch (e) {
+        if (e.motivo !== 'quota') throw e;
+        turni = turniRicordati(codice, ora); aMemoria = true;
+        if (!turni) throw new Fermo('turni', 'giornata incerta');
+    }
     const giorno = giornoDiLavoro(turni, ora);
     const turno = turni.find(t => String(t.data) === giorno);
+    // Un riposo ricordato puo' essere stato cambiato intanto: si aspetta.
+    if (isRiposo(turno) && aMemoria) throw new Fermo('turni', 'giornata incerta');
     if (isRiposo(turno)) throw Object.assign(new Fermo('riposo', String(turno.turno || 'riposo')), { giorno });
     const categoria = voce.tratta || await prova(t => nomeAutomatico(codice, giorno, t));
     await prova(t => creaCorsa(codice, {
         id: voce.id, data: giorno, tipo: 'ENTRATA', categoria, metodo: voce.metodo, importo: voce.importo,
         ora: `${due(ora.getHours())}:${due(ora.getMinutes())}`
     }, t));
-    return { giorno, categoria, inTurno: turnoVivo(turni, ora) !== null };
+    return { giorno, categoria, inTurno: turnoVivo(turni, ora) !== null, aMemoria };
 }
 
 // ---------- le risposte ----------
@@ -529,6 +569,7 @@ const inBreve = (v) => `${euro(v.importo)} · ${nomeMetodo(v.metodo)}`;
 function perche(e, ora) {
     const m = e && e.motivo;
     if (m === 'quota') { const d = new Date(ripartenzaLimite(ora.getTime())); return `Il Cloud è occupato o al limite (riparte al più tardi alle ${due(d.getHours())}:${due(d.getMinutes())})`; }
+    if (m === 'turni') return 'Le letture del Cloud sono finite e non so su quale giornata metterla';
     if (m === 'codice') return 'Il codice di accesso va rifatto (Scriptable › TaxiManager)';
     if (m === 'rifiutato') return 'Il Cloud rifiuta il codice di accesso';
     if (m === 'chiave') return 'La chiave del progetto è limitata';
@@ -545,7 +586,7 @@ async function spedisciArretrate(codice) {
     const fatte = []; let errore = null;
     for (const v of leggiAttesa().filter(x => x.uid === codice.uid)) {
         try { const { giorno } = await spedisci(codice, v); togliDaAttesa(v.id); fatte.push(`${inBreve(v)} (${ggMm(giorno)})`); }
-        catch (e) { errore = e; if (e.motivo !== 'riposo' && e.motivo !== 'dato') break; }
+        catch (e) { errore = e; if (!['riposo', 'dato', 'turni'].includes(e.motivo)) break; }
     }
     return { fatte, errore, restano: leggiAttesa().filter(x => x.uid === codice.uid) };
 }
@@ -592,7 +633,8 @@ async function nuovaCorsa(testo, ora) {
     // Fuori turno si dice sempre il giorno: di notte, se il turno non e' ancora
     // arrivato sul Cloud, la corsa va su oggi e bisogna accorgersene.
     if (fatta.giorno !== isoDi(ora) || !fatta.inTurno) frase += ` · giornata del ${ggMm(fatta.giorno)}`;
-    if (!fatta.inTurno) frase += ' · fuori turno';
+    if (fatta.aMemoria) frase += ' · turni non controllati (letture del Cloud finite)';
+    else if (!fatta.inTurno) frase += ' · fuori turno';
     let a = { fatte: [], errore: null, restano: leggiAttesa().filter(x => x.uid === codice.uid) };
     if (a.restano.length && Date.now() - inizio < SVELTA_MS) {
         scadenza = inizio + TEMPO_ARRETRATE_MS;

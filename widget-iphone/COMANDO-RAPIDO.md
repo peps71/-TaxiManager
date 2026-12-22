@@ -1,4 +1,4 @@
-# «Nuova corsa» da Comandi Rapidi di Apple
+# «Tassametro»: la corsa da Comandi Rapidi di Apple
 
 Con una frase sola (**incasso**, **pagamento** e, se serve, **tratta**) si registra la corsa in
 TaxiManager senza aprirlo. Il lavoro lo fa il programma `NuovaCorsa.js` dentro l'app gratuita
@@ -23,13 +23,15 @@ accesso è lo stesso e non si incolla di nuovo.
 Una domanda sola: si dice tutto in una frase, in quest'ordine: **incasso, subito dopo il
 pagamento** e, se serve, la tratta.
 
-Nell'app **Comandi Rapidi** tocca **+** e chiama il comando **Nuova corsa**. Le azioni si
+Nell'app **Comandi Rapidi** tocca **+** e chiama il comando **Tassametro** («Nuova corsa» Siri non
+la capisce). Le azioni si
 trovano scrivendo il nome nella ricerca; secondo la versione di iOS il nome può cambiare di poco.
 
 1. **Richiedi input**: tipo **Testo**, domanda `Dimmi la corsa`.
 2. **Run Script** (di Scriptable): script `NuovaCorsa`. Apri i dettagli con la freccetta: in
    **Input Type** scegli **Text** e nella riga che compare metti la variabile **Richiedi input**
-   del passo 1. **Apri quando viene eseguita** va spento. Nelle versioni vecchie di Scriptable
+   del passo 1. **Apri quando viene eseguita** va spento, se no a ogni
+   corsa si apre Scriptable. Nelle versioni vecchie di Scriptable
    le voci si chiamano **Parameter** e **Run In App**.
 3. **Mostra risultato**: il risultato di Run Script (**Script Result**). Con Siri lo legge a voce.
 
@@ -37,10 +39,11 @@ Così funziona già: se risponde «Ripeti», si richiama il comando. Per farsi r
 da solo, al posto del passo 3:
 
 3. **Se**: **Script Result** · **inizia con** · `Ripeti`.
-4. Dentro il «Se»: **Richiedi input**, tipo **Testo**, domanda = variabile **Script Result**; poi
-   un altro **Run Script** come il passo 2, con la variabile di *questo* Richiedi input; poi
-   **Mostra risultato** con il risultato di *questo* Run Script.
-5. Sotto **Altrimenti**: **Mostra risultato** con lo Script Result del passo 2.
+4. Dentro il «Se»: **Mostra risultato** con lo Script Result, poi **Esegui comando rapido** ›
+   **Tassametro** (sé stesso): rifà la domanda finché la frase è giusta.
+5. Sotto **Altrimenti**: **Mostra risultato** con lo Script Result.
+
+Non aggiungere qui «Refresh All Widgets»: per aggiornare i widget apre Scriptable.
 
 ### Cosa si può dire
 
@@ -65,7 +68,7 @@ La prima volta iOS chiede il permesso di usare Scriptable: **Consenti sempre**.
 
 **Dove metterlo:** schermata Home (Condividi › Aggiungi alla schermata Home), tasto Azione,
 tocco sul retro (Impostazioni › Accessibilità › Tocco › Tocco posteriore), oppure «Ehi Siri,
-Nuova corsa».
+Tassametro».
 
 ## 3. La prova
 
@@ -77,7 +80,8 @@ data giusta e poi **cancellala dall'app**.
 | Risposta | Cosa vuol dire |
 | --- | --- |
 | **Salvata: 23,50 € · POS · Corsa #5** | È sul Cloud. TaxiManager la mostra appena si collega. |
-| **In attesa: …** | Niente campo o Cloud fermo. La corsa è sul telefono e parte la prossima volta che usi il comando, con la sua data e la sua ora. **Non riscriverla.** Se dice «Potrebbe essere già arrivata» e vuoi annullarla, toglila sia da TaxiManager sia dallo script NuovaCorsa, se no torna. |
+| **In attesa: …** | Niente campo, Cloud fermo, o giornata incerta a letture finite. La corsa è sul telefono e parte la prossima volta che usi il comando, con la sua data e la sua ora. **Non riscriverla.** Se dice «Potrebbe essere già arrivata» e vuoi annullarla, toglila sia da TaxiManager sia dallo script NuovaCorsa, se no torna. |
+| **Salvata: … turni non controllati** | Le letture gratuite del giorno sono finite: la corsa è sul Cloud lo stesso, sulla giornata scritta nella risposta. Senza tratta si chiama «Corsa», senza numero. |
 | **Ripeti: …** | Non ha capito, o la cifra è sopra i 300 €. Non ha salvato niente: ridì la frase intera. |
 | **NON salvata: …** | Non c'è da nessuna parte. La frase dice perché. |
 

@@ -150,6 +150,28 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 200 — le corse passano anche a letture finite, e se ne usano meno
+
+Il 22 dicembre le corse dette a Siri restavano «In attesa»: le 50.000 letture gratuite erano
+finite alle 11:31, e nei giorni prima il progetto ne usava 100-150 mila (387 mila il 21). Due cose.
+
+**La corsa si scrive lo stesso.** `NuovaCorsa.js` leggeva i turni prima di scrivere, e a quel
+rifiuto si fermava. Letture e scritture hanno conteggi separati: adesso usa i turni letti l'ultima
+volta e scrive, dicendolo («turni non controllati»). Aspetta solo se di notte non sa se il turno di
+ieri è ancora aperto, o se la giornata risultava di riposo: una corsa sul giorno sbagliato è un
+errore nei conti.
+
+**L'app legge molto meno.** L'archivio intero si rilegge una volta a settimana (era ogni giorno, su
+ogni dispositivo), i due mesi una volta al giorno (era ogni tre ore), poi si ascoltano otto giorni.
+Per non restare indietro, oltre al numero delle righe vecchie il server somma gli importi e le ore:
+un incasso vecchio corretto su un altro dispositivo si vede da lì. Limite dichiarato: se di una riga
+vecchia cambia altro (data, tipo, categoria, pagamento, km), qui si sa entro una settimana (entro un
+giorno, se è di questo mese o dello scorso), o subito col tasto «Rileggi tutto dal Cloud». Il foglio
+per il commercialista non aspetta: aprendolo si rilegge tutto, se l'ultima volta è di oltre un giorno fa.
+
+Nella scheda Cloud ogni dispositivo dice quante righe ha letto oggi, e di cosa: la console di
+Firebase dà solo il totale. Prove: `testLettureCloud.mjs`, `testNuovaCorsa.mjs`.
+
 ## Il widget riprova presto (l'app resta alla 199)
 
 Il 22 dicembre il widget dell'iPhone aveva letto alle 9:28 e alle 11:13 era fermo «fino alle

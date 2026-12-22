@@ -1518,7 +1518,7 @@
         import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
                  getRedirectResult, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, getDoc, setDoc, collection, onSnapshot, deleteDoc, writeBatch, getDocs,
-                 query, where, getCountFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+                 query, where, getCountFromServer, getAggregateFromServer, sum } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // Se siamo qui, i tre moduli di Firebase si sono scaricati: lo si segna,
         // perche' chi sta fuori non ha altro modo di saperlo. Senza questo
@@ -1637,12 +1637,20 @@
         const formConDatiNonSalvati = () => window.formConDatiNonSalvati();
         const avvisaSyncInAttesa = () => window.avvisaSyncInAttesa();
 
+        // Quante righe ha mandato il server a questo dispositivo (vedi IL
+        // CONTATORE DELLE LETTURE nel copione normale).
+        const contaLetture = (etichetta, snapshot) => {
+            if (snapshot.metadata && snapshot.metadata.fromCache) return;
+            window.segnaLetture(etichetta, snapshot.docChanges().filter(x => x.type !== 'removed').length);
+        };
+
         // Il cablaggio a Firestore: una riga. La logica sta nel copione
         // normale (applicaSnapshotArchivio), dove si puo' provare.
         function ascoltaArchivio(opz) {
             const campoId = opz.campoId || 'id';
             const etichetta = opz.etichetta || opz.nome;
             return onSnapshot(colDati(opz.chiave), (snapshot) => {
+                contaLetture(etichetta, snapshot);
                 const dalCloud = [];
                 snapshot.forEach(d => dalCloud.push(Object.assign({ [campoId]: d.id }, d.data())));
                 return window.applicaSnapshotArchivio(opz, dalCloud, snapshot.empty,
@@ -1654,15 +1662,15 @@
         }
 
         // ============================================================
-        //  CORSE E TURNI: SI ASCOLTANO I RECENTI, TUTTO UNA VOLTA AL GIORNO
-        //  (versione 199)
+        //  CORSE E TURNI: SI ASCOLTANO I RECENTI, TUTTO UNA VOLTA A SETTIMANA
+        //  (versione 199; fino alla 199 era una volta al giorno)
         //  La copia di Firestore vive in memoria: a ogni apertura da zero
         //  l'ascolto rileggeva l'archivio intero, e ogni riga e' una lettura.
         //  Il piano gratuito ne da' 50.000 al giorno per tutto il progetto:
         //  con qualche migliaio di righe bastavano una dozzina di aperture, e
         //  il Cloud si fermava fino al mattino (21 e 22 dicembre 2026).
-        //  Adesso, se l'archivio intero e' gia' stato letto da meno di un
-        //  giorno, si ascoltano solo le righe recenti (vedi QUANTO RILEGGERE
+        //  Adesso, se l'archivio intero e' gia' stato letto da meno di una
+        //  settimana, si ascoltano solo le righe recenti (vedi QUANTO RILEGGERE
         //  DAL CLOUD nel copione normale, dove stanno le decisioni).
         //  UN ELENCO PARZIALE NON CANCELLA NIENTE
         //  L'elenco intero prende il posto di quello del telefono; quello dei
@@ -1673,9 +1681,16 @@
         //  LE VECCHIE SI CONTANO
         //  Il conto delle righe prima della soglia lo fa il server (una
         //  lettura ogni mille righe). Se non e' quello del telefono, di la'
-        //  si e' aggiunto o tolto qualcosa: si rilegge tutto. Una vecchia
-        //  corretta senza cambiare il numero arriva con la lettura del giorno
-        //  dopo, o col tasto «Rileggi tutto dal Cloud».
+        //  si e' aggiunto o tolto qualcosa: si rilegge tutto.
+        //  E SI SOMMANO (versione 200)
+        //  Il server somma anche gli importi (o le ore) di tutto l'archivio,
+        //  allo stesso prezzo: un incasso vecchio corretto sul Mac si vede da
+        //  li'. Se di una vecchia cambia altro (data, tipo, categoria,
+        //  pagamento, km), il totale non lo dice: arriva con la lettura della
+        //  settimana, o col tasto «Rileggi tutto dal Cloud». Il foglio per il
+        //  commercialista pero' non puo' aspettare: aprendolo si rilegge, se
+        //  l'ultima lettura intera ha piu' di un giorno. Con quattro dispositivi la lettura intera di ogni giorno
+        //  da sola poteva mangiarsi quasi tutte le letture gratuite.
         // ============================================================
         const MANCANTI_MAX = 20;
         const RIPOSO_INTERA_MS = 10 * 60000;
@@ -1689,6 +1704,7 @@
             const uid = uidCorrente();
             let ferma = null, chiuso = false, giro = 0, interoOra = false, ultimaIntera = 0;
             let ultimoConto = 0, sogliaOra = '';
+            let perCuiRileggo = '';
             // Quando QUESTA pagina ha avuto l'archivio intero: l'appunto sul
             // disco lo scrive anche l'altra finestra del Mac.
             let interaQui = window.quandoIntera(chiave, uid);
@@ -1726,6 +1742,13 @@
                 mostra();
             };
 
+            // Lo stesso conto non fa rileggere tutto due volte: se dopo una
+            // lettura intera riuscita non torna ancora, non tornera' nemmeno
+            // dopo. L'appunto sta sul disco, se no si ricomincerebbe a ogni
+            // apertura; quando i conti tornano si toglie. Si segna lo scarto,
+            // non il totale: quello cambia a ogni corsa nuova.
+            const perConto = (segno) => { if (segno !== window.contoVisto(chiave, uid) && rileggi()) perCuiRileggo = segno; };
+
             const contaVecchie = async (soglia, mio) => {
                 ultimoConto = Date.now();
                 try {
@@ -1737,7 +1760,18 @@
                     // poi arriva vuoto e' un azzeramento, non un primo accesso.
                     if (n > 0) collezioniConDati[nome] = true;
                     if (Object.keys(voci()).length) return;
-                    if (n !== window.quanteVecchie(window[memoria], soglia)) rileggi();
+                    const inPiu = n - window.quanteVecchie(window[memoria], soglia);
+                    if (inPiu) { perConto('n' + inPiu); return; }
+                    const chiediSomma = async () => (await getAggregateFromServer(colDati(chiave), { s: sum(opz.somma) })).data().s;
+                    const scarto = (s) => s - window.sommaDi(window[memoria], opz.somma);
+                    const diversa = (s) => Number.isFinite(s) && Math.abs(scarto(s)) >= 0.005;
+                    if (!diversa(await chiediSomma())) { window.contoVisto(chiave, uid, ''); return; }
+                    // Una corsa scritta proprio adesso puo' essere gia' nella
+                    // somma e non ancora qui, o il contrario: si richiede.
+                    await new Promise(r => setTimeout(r, 3000));
+                    const s = await chiediSomma();
+                    if (chiuso || mio !== giro || Object.keys(voci()).length) return;
+                    if (diversa(s)) perConto('s' + scarto(s).toFixed(2));
                 } catch (err) { /* senza rete o al limite: resta la lettura del giorno */ }
             };
 
@@ -1746,6 +1780,7 @@
                 interoOra = intero;
                 if (intero) {
                     ferma = onSnapshot(colDati(chiave), (snapshot) => {
+                        contaLetture(opz.etichetta, snapshot);
                         if (chiuso || mio !== giro) return;
                         if (!opz.intero(snapshot, salva, mostra)) return;
                         // Letto tutto: da qui in avanti bastano i recenti. Se
@@ -1753,7 +1788,14 @@
                         // tasca Firestore rileggerebbe di nuovo ogni riga.
                         ultimaIntera = interaQui = Date.now();
                         window.segnaLettura(chiave, uid, true);
+                        // Riletto per un conto che non tornava: si riguarda
+                        // subito se adesso torna. Se no l'appunto resterebbe,
+                        // e la prossima correzione di pari importo
+                        // sembrerebbe gia' vista.
+                        const verifica = !!perCuiRileggo;
+                        if (verifica) { window.contoVisto(chiave, uid, perCuiRileggo); perCuiRileggo = ''; }
                         aggancia(false, false);
+                        if (verifica) contaVecchie(sogliaOra, giro);
                     }, (error) => {
                         console.error(`Errore Sync ${opz.etichetta}:`, error);
                         // Una rilettura non riuscita non deve lasciare sordi
@@ -1768,6 +1810,7 @@
                     let daContare = conta;
                     sogliaOra = soglia;
                     ferma = onSnapshot(query(colDati(chiave), where('data', '>=', soglia)), (snapshot) => {
+                        contaLetture(opz.etichetta, snapshot);
                         if (chiuso || mio !== giro) return;
                         const daCache = !!snapshot.metadata.fromCache;
                         window.listaArrivata(chiave, daCache);
@@ -1784,8 +1827,24 @@
                             // Senza il riposo: l'elenco intero le toglie, e non si ripete.
                             if (rileggi(true)) return;
                         }
-                        else if (mancano.length) chiediMancanti(mancano, mio);
-                        if (daContare) { daContare = false; contaVecchie(soglia, mio); }
+                        const restringi = () => {
+                            if (chiuso || mio !== giro) return;
+                            // Letti i mesi, bastano otto giorni: dopo mezz'ora
+                            // in tasca Firestore rilegge tutto quello che si
+                            // ascolta, e due mesi sono centinaia di righe.
+                            if (scritto && window.sogliaRecenti(chiave, uid) > soglia) {
+                                // Il conto parte da qui: l'ascolto nuovo trova
+                                // le righe gia' in memoria, e se il server le
+                                // conferma uguali Firestore non avvisa piu'.
+                                const conta = daContare; daContare = false;
+                                aggancia(false, false);
+                                if (conta) contaVecchie(sogliaOra, giro);
+                                return;
+                            }
+                            if (daContare) { daContare = false; contaVecchie(soglia, mio); }
+                        };
+                        if (mancano.length) chiediMancanti(mancano, mio).then(restringi);
+                        else restringi();
                     }, (error) => console.error(`Errore Sync ${opz.etichetta}:`, error));
                 }
                 // Prima il nuovo e poi via il vecchio: le righe in memoria
@@ -1803,11 +1862,15 @@
                 aggancia(true);
                 return true;
             }
+            // Il foglio per il commercialista vuole l'archivio di oggi.
+            const perIlFoglio = () => window.activeTab === 'report' && Date.now() - interaQui >= 24 * 3600000;
             // L'app resta aperta per giorni: si guarda se e' ora di rileggere
             // tutto e, ogni tanto, se le vecchie sono ancora quante erano.
             const ripassa = () => {
                 if (chiuso || interoOra) return;
-                if (window.serveLetturaIntera(chiave, uid) || Date.now() - interaQui >= window.INTERA_OGNI_MS) rileggi();
+                if (window.serveLetturaIntera(chiave, uid) || Date.now() - interaQui >= window.INTERA_OGNI_MS || perIlFoglio()) rileggi();
+                // I mesi si rileggono una volta al giorno anche ad app aperta.
+                else if (window.sogliaRecenti(chiave, uid) < sogliaOra) aggancia(false, true);
                 else if (Date.now() - ultimoConto >= CONTO_OGNI_MS) contaVecchie(sogliaOra, giro);
             };
             // L'altra finestra ha appena letto tutto e l'ha messo sul disco:
@@ -1830,10 +1893,11 @@
             };
 
             ripassi.push({ rileggi, ripassa, dallAltraFinestra });
-            aggancia(window.serveLetturaIntera(chiave, uid), true);
+            aggancia(window.serveLetturaIntera(chiave, uid) || perIlFoglio(), true);
             return () => { chiuso = true; if (ferma) ferma(); };
         }
 
+        window.ripassaCloud = () => ripassaTutti();
         const ripassaTutti = () => { if (document.visibilityState === 'visible' && navigator.onLine) ripassi.forEach(r => r.ripassa()); };
         document.addEventListener('visibilitychange', ripassaTutti);
         // Sul Mac una finestra sempre davanti non cambia mai visibilita'.
@@ -2580,7 +2644,7 @@
             };
 
             annullaAscolti.push(ascoltaAPezzi({
-                chiave: 'taxi_records', nome: 'records', memoria: 'dailyRecords', etichetta: 'Movimenti',
+                chiave: 'taxi_records', nome: 'records', memoria: 'dailyRecords', etichetta: 'Movimenti', somma: 'importo',
                 intero: applicaIntero('taxi_records', 'records', 'dailyRecords'),
                 // Un dispositivo non ancora aggiornato puo' rimandare indietro
                 // le voci col vecchio nome del finanziamento
@@ -2588,7 +2652,7 @@
             }));
 
             annullaAscolti.push(ascoltaAPezzi({
-                chiave: 'taxi_shifts', nome: 'turni', memoria: 'shifts', etichetta: 'Turni',
+                chiave: 'taxi_shifts', nome: 'turni', memoria: 'shifts', etichetta: 'Turni', somma: 'ore',
                 intero: applicaIntero('taxi_shifts', 'turni', 'shifts'),
                 // Un dispositivo non ancora aggiornato puo' rimandare indietro dei "Riposo"
                 dopo: () => { if (typeof controllaRiposiDaConvertire === 'function') controllaRiposiDaConvertire(); }
@@ -3064,7 +3128,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 199;
+        const VERSIONE_APP = 200;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -3489,19 +3553,18 @@
         //  QUANTO RILEGGERE DAL CLOUD (versione 199)
         //  Le decisioni di ascoltaAPezzi (nel blocco Firebase). Il telefono
         //  ricorda di chi e' l'archivio e quando l'ha letto:
-        //   - tutto: una volta al giorno. E sempre se qui non c'e' niente, se
+        //   - tutto: una volta a settimana. E sempre se qui non c'e' niente, se
         //     l'account e' un altro, se ci sono candidati (li decide l'elenco
         //     intero, vedi risolviCandidati) o se il disco e' rimasto indietro;
-        //   - dal primo del mese scorso: se l'ultima volta e' passata da piu'
-        //     di tre ore. Il mese scorso si corregge ancora, per i conti;
+        //   - dal primo del mese scorso: una volta al giorno. Il mese scorso si corregge ancora, per i conti;
         //   - gli ultimi otto giorni: alle riaperture di mezzo, che sono le
         //     piu'.
         //  E' un appunto di questo telefono: non va nel backup ne' sul Cloud,
         //  e se si perde si rilegge tutto, come prima.
         // ============================================================
         const LETTURE_CLOUD = 'taxi_letture_cloud';
-        const INTERA_OGNI_MS = 24 * 3600000;
-        const MESI_OGNI_MS = 3 * 3600000;
+        const INTERA_OGNI_MS = 7 * 24 * 3600000;
+        const MESI_OGNI_MS = 24 * 3600000;
         const GIORNI_RECENTI = 8;
 
         function letturaDi(chiave, uid) {
@@ -3593,6 +3656,17 @@
             nuovo.per[chiave] = Object.assign({}, nuovo.per[chiave], tutto ? { tutto: adesso, mesi: adesso } : { mesi: adesso });
             try { localStorage.setItem(LETTURE_CLOUD, JSON.stringify(nuovo)); } catch (err) { /* si rileggera' */ }
         }
+        // Il conto del server che una lettura intera non ha pareggiato. Con un
+        // terzo argomento lo scrive.
+        function contoVisto(chiave, uid, segno) {
+            const c = letturaDi(chiave, uid);
+            if (segno === undefined || (c.visto || '') === segno) return c.visto || '';
+            const l = leggiLocale(LETTURE_CLOUD, null);
+            if (!l || l.uid !== uid || !l.per || !l.per[chiave]) return '';
+            l.per[chiave].visto = segno;
+            try { localStorage.setItem(LETTURE_CLOUD, JSON.stringify(l)); } catch (err) { /* al massimo si rilegge */ }
+            return segno;
+        }
         // Senza chiave: tutte.
         function dimenticaLetture(chiave) {
             try {
@@ -3615,6 +3689,40 @@
         }
         function quanteVecchie(locale, soglia) {
             return (locale || []).filter(x => x && typeof x.data === 'string' && x.data < soglia).length;
+        }
+
+        // Come la somma di Firestore: solo i numeri, i testi non contano.
+        function sommaDi(locale, campo) {
+            return (locale || []).reduce((t, x) => t + (x && typeof x[campo] === 'number' ? x[campo] : 0), 0);
+        }
+
+        // ============================================================
+        //  IL CONTATORE DELLE LETTURE (versione 200)
+        //  La console di Firebase dice quante letture ha fatto il progetto,
+        //  non chi: con quattro dispositivi si tirava a indovinare. Ognuno
+        //  conta le sue, per archivio, e le mostra nella scheda Cloud. Il
+        //  giorno e' quello di Firebase, che comincia a mezzanotte in
+        //  California. E' un conto per difetto: mancano le riletture dopo
+        //  mezz'ora in tasca, quelle di righe gia' in memoria e i conteggi. Non va nel backup ne' sul Cloud.
+        // ============================================================
+        const LETTURE_CONTO = 'taxi_letture_conto';
+        const giornoFirebase = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+        function lettureDiOggi() {
+            const l = leggiLocale(LETTURE_CONTO, null);
+            return l && l.giorno === giornoFirebase() && l.per && typeof l.per === 'object' ? l : { giorno: giornoFirebase(), per: {} };
+        }
+        function segnaLetture(etichetta, n) {
+            if (!(n > 0)) return;
+            const l = lettureDiOggi();
+            l.per[etichetta] = (l.per[etichetta] || 0) + n;
+            try { localStorage.setItem(LETTURE_CONTO, JSON.stringify(l)); } catch (err) { /* e' solo un conto */ }
+        }
+        function testoLetture() {
+            const voci = Object.entries(lettureDiOggi().per).sort((a, b) => b[1] - a[1]);
+            const mila = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, '.');
+            return `Lette oggi da questo dispositivo: almeno ${mila(voci.reduce((t, v) => t + v[1], 0))} righe`
+                + (voci.length ? ` (${voci.map(v => `${v[0]} ${mila(v[1])}`).join(', ')})` : '')
+                + '. Il Cloud gratuito ne dà 50.000 al giorno a tutti i dispositivi insieme.';
         }
 
         // Il tasto della scheda Cloud.
@@ -3882,7 +3990,7 @@
             mappaLocaleSospesi, valoriLocaliCampi, unisciConSospesi, unisciCampiSospesi, decidiAccount, adottaAccount,
             segnaTuttoIlLocale, risolviCandidati, contaSospesiDaPortare, contaSospesiDaLasciare, fermaSospesi, riprovaFerme, elencoFerme,
             listaArrivata, azzeraListeDalServer, serveLetturaIntera, sogliaRecenti, segnaLettura, dimenticaLetture,
-            recentiMancanti, quanteVecchie, rileggiTutto, quandoIntera, INTERA_OGNI_MS, leggiLocale
+            recentiMancanti, quanteVecchie, contoVisto, sommaDi, segnaLetture, rileggiTutto, quandoIntera, INTERA_OGNI_MS, leggiLocale
         });
 
         // Quanto spazio prendono le strisce aperte: si misura, non si indovina.
@@ -8209,6 +8317,8 @@
             // Le copie automatiche si vedono solo qui: vale la pena rileggerle
             // aprendo la scheda, cosi' l'elenco e' quello di adesso.
             if (tabId === 'cloud' && window.caricaSchedeIstantanee) window.caricaSchedeIstantanee();
+            // Sul foglio per il commercialista l'archivio dev'essere fresco.
+            if (tabId === 'report' && window.ripassaCloud) window.ripassaCloud();
         }
 
 
@@ -15317,9 +15427,10 @@
                             </p>
                             ${testoSospesi(true) ? `<p id="cloud-in-attesa" class="text-xs font-bold text-gray-600">${esc(testoSospesi(true))}</p>` : ''}
                             <p class="text-xs text-gray-600 leading-relaxed">
-                                Le corse e i turni recenti si aggiornano sempre. L'archivio intero si rilegge una volta al giorno:
-                                se hai appena corretto un mese vecchio su un altro dispositivo, rileggilo adesso.
+                                Le corse e i turni recenti si aggiornano sempre. L'archivio intero si rilegge una volta a settimana,
+                                o quando i totali non tornano: se su un altro dispositivo hai corretto una riga vecchia senza cambiarne l'importo (data, pagamento, categoria, km), rileggilo adesso.
                             </p>
+                            <p id="cloud-letture" class="text-xs text-gray-600 leading-relaxed">${esc(testoLetture())}</p>
                             <button onclick="rileggiTutto()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2.5 px-5 rounded-xl text-sm">
                                 Rileggi tutto dal Cloud
                             </button>
