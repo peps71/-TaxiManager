@@ -27,10 +27,12 @@ Nell'app **Comandi Rapidi** tocca **+** e chiama il comando **Tassametro** («Nu
 la capisce). Le azioni si
 trovano scrivendo il nome nella ricerca; secondo la versione di iOS il nome può cambiare di poco.
 
-1. **Richiedi input**: tipo **Testo**, domanda `Dimmi la corsa`.
+1. **Detta testo**: nei dettagli lingua **Italiano**, smetti di ascoltare **dopo una pausa**. Accende
+   il microfono ogni volta. Con **Richiedi input** (tipo **Testo**) si può anche scrivere, ma con
+   Siri la seconda domanda non ascolta più la voce.
 2. **Run Script** (di Scriptable): script `NuovaCorsa`. Apri i dettagli con la freccetta: in
-   **Input Type** scegli **Text** e nella riga che compare metti la variabile **Richiedi input**
-   del passo 1. **Apri quando viene eseguita** va spento, se no a ogni
+   **Input Type** scegli **Text** e nella riga che compare metti la variabile **Testo dettato**
+   del passo 1 (**Input fornito**, se hai usato Richiedi input). **Apri quando viene eseguita** va spento, se no a ogni
    corsa si apre Scriptable. Nelle versioni vecchie di Scriptable
    le voci si chiamano **Parameter** e **Run In App**.
 3. **Mostra risultato**: il risultato di Run Script (**Script Result**). Con Siri lo legge a voce.
