@@ -311,6 +311,43 @@ await caso('«Ripeti» dice cosa ha sentito', async () => {
   c('ridetta come suggerito: salvata 14,50', r.startsWith('Salvata: 14,50 € · POS') && T.create()[0].importo === 14.5, r);
 });
 
+await caso('la corsa detta a meta\'', async () => {
+  const giro = async (...frasi) => {
+    const T = telefono({ turni: TURNO }); const W = await T.avvia(true); const out = [];
+    for (const f of frasi) out.push(typeof f === 'string' ? await W.nuovaCorsa(f, ORA) : await W.nuovaCorsa(f[0], new Date(ORA.getTime() + f[1] * 60000)));
+    return { out, corse: T.create().map(x => `${x.importo} ${x.metodo} ${x.categoria}`), attesa: T.attesa().length, meta: [...T.file.keys()].some(k => k.includes('a-meta')) };
+  };
+  const va = async (nome, frasi, attese) => { const g = await giro(...frasi); c(nome, g.corse.join() === attese.join() && g.attesa === 0, g); return g; };
+  let g = await va('«150 €», poi «POS»: 150 POS (la schermata delle 14:06)', ['150 €', 'POS'], ['150 POS Corsa #1']);
+  c('...e la cifra non si ricorda piu\'', !g.meta);
+  await va('poi «contanti aeroporto»', ['14,50', 'contanti aeroporto'], ['14.5 Contanti Aeroporto']);
+  await va('poi «ha pagato con il POS»', ['14 euro e 50', 'ha pagato con il POS'], ['14.5 POS Corsa #1']);
+  await va('poi «POS via Roma 15»', ['20', 'POS via Roma 15'], ['20 POS Via Roma 15']);
+  await va('poi la frase intera giusta: vale quella', ['150 €', '15 euro POS'], ['15 POS Corsa #1']);
+  await va('poi un\'altra cifra sola: vale l\'ultima', ['150 €', '15 €', 'POS'], ['15 POS Corsa #1']);
+  await va('pagamento sentito male, poi giusto', ['20 €', 'posto', 'POS'], ['20 POS Corsa #1']);
+  await va('poi annulla, poi POS: niente', ['20 €', 'annulla', 'POS'], []);
+  await va('dopo tre minuti non vale piu\'', ['20 €', ['POS', 3]], []);
+  await va('una correzione non si attacca', ['150 €', 'anzi 25 POS', 'POS'], []);
+  await va('ne\' un secondo numero', ['150 €', 'POS 14 50', 'POS'], []);
+  await va('ne\' due pagamenti', ['20 €', 'contanti no POS'], []);
+  // I rilievi della revisione: nessuna di queste salva una cifra sbagliata
+  for (const f of [['14 euro e', 'POS'], ['14 e', 'POS'], ['14 virgola', 'POS'], ['20 euro a testa', 'POS'], ['20 aeroporto', 'POS'], ['150 €', 'un attimo', 'POS'], ['150 €', 'sei sicuro', 'POS'],
+    ['14 euro', 'e mezzo POS'], ['14 euro', 'e mezzo', 'POS'], ['14 euro', 'virgola 50 POS'], ['14 euro', 'e 50 POS'], ['14 euro', 'euro e 50 POS'], ['20 €', 'anzi', 'POS'], ['20 €', 'no sbagliato', 'POS'], ['20 €', 'importo sbagliato', 'POS'], ['20 €', 'mille POS', 'POS'],
+    ['150 €', 'posso ripetere'], ['150 €', 'importo errato'], ['150 €', 'il conto è errato'], ['150 €', 'due buoni'], ['35 €', 'POS 8 Gallery'], ['35 €', 'contanti venti settembre'],
+    ['14 euro e', '50 POS'], ['20 €', '\nPOS\n'], ['20 €', 'lascia stare', 'POS'], ['20 €', 'altro', ['ancora', 1.5], ['POS', 2.5]]])
+    await va('niente: ' + f.map(x => '«' + String(typeof x === 'string' ? x : x[0]).trim() + '»').join(' '), f, []);
+  await va('«150 €», «un buono»: il pagamento, non un euro', ['150 €', 'un buono'], ['150 Buoni Corsa #1']);
+  await va('«150», «euro POS»', ['150', 'euro POS'], ['150 POS Corsa #1']);
+  await va('«150 €», «POS 14,50»: frase intera', ['150 €', 'POS 14,50'], ['14.5 POS Corsa #1']);
+  await va('«150 €», «un euro POS»: frase intera', ['150 €', 'un euro POS'], ['1 POS Corsa #1']);
+  await va('tagliata, poi tutto con euro', ['14 euro e', '14 euro e 50 POS'], ['14.5 POS Corsa #1']);
+  await va('«POS» da solo, senza cifra prima: niente', ['POS'], []);
+  await va('cifra dubbia: non si ricorda', ['14 50', 'POS'], []);
+  g = await giro('350 €', 'POS', '350 euro POS');
+  c('sopra i 300 chiede conferma, e dice la frase', g.out[1].startsWith('Ripeti: 350,00 €') && g.out[1].includes('350 euro POS') && g.corse.length === 1, g);
+});
+
 await caso('riposo, Cloud al limite, accesso', async () => {
   const T = telefono({ turni: [{ data: '2026-12-22', inizio: '', fine: '', ore: 0, lavorato: false, turno: 'Malattia' }] });
   const f = await (await T.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);

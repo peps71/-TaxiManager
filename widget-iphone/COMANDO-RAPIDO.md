@@ -39,7 +39,8 @@ Così funziona già: se risponde «Ripeti», si richiama il comando. Per farsi r
 da solo, al posto del passo 3:
 
 3. **Se**: **Script Result** · **inizia con** · `Ripeti`.
-4. Dentro il «Se»: **Mostra risultato** con lo Script Result, poi **Esegui comando rapido** ›
+4. Dentro il «Se»: **Pronuncia testo** con lo Script Result (non «Mostra risultato», che può
+   aspettare un tocco), poi **Esegui comando rapido** ›
    **Tassametro** (sé stesso): rifà la domanda finché la frase è giusta.
 5. Sotto **Altrimenti**: **Mostra risultato** con lo Script Result.
 
@@ -59,6 +60,8 @@ Senza tratta la corsa prende il numero in sequenza. I pagamenti: contanti, POS (
 «bancomat»), Satispay, WeTaxi, buoni, importi, conto. Se manca il pagamento, se i
 pagamenti o gli importi detti sono due, o se ti correggi a metà («20, anzi 25»), non salva niente
 e risponde **«Ripeti: ho sentito «…»»**, con le parole scritte da Siri: ridì la frase intera.
+Se manca solo il pagamento (Siri smette di ascoltare alla prima pausa) la cifra se la ricorda per due
+minuti: basta rispondere «POS».
 La virgola si dice «euro e»: «quattordici **euro e** cinquanta POS» (sotto i cento basta la «e»). «Quattordici cinquanta» può essere
 due importi, e non lo sceglie lui. Nella tratta un numero si
 dice con la strada («via Roma 15», «via 20 Settembre»). Siri però può sentire un numero per un altro:
@@ -84,7 +87,7 @@ data giusta e poi **cancellala dall'app**.
 | **Salvata: 23,50 € · POS · Corsa #5** | È sul Cloud. TaxiManager la mostra appena si collega. |
 | **In attesa: …** | Niente campo, Cloud fermo, o giornata incerta a letture finite. La corsa è sul telefono e parte la prossima volta che usi il comando, con la sua data e la sua ora. **Non riscriverla.** Se dice «Potrebbe essere già arrivata» e vuoi annullarla, toglila sia da TaxiManager sia dallo script NuovaCorsa, se no torna. |
 | **Salvata: … turni non controllati** | Le letture gratuite del giorno sono finite: la corsa è sul Cloud lo stesso, sulla giornata scritta nella risposta. Senza tratta si chiama «Corsa», senza numero. |
-| **Ripeti: …** | Non ha capito, o la cifra è sopra i 300 €. Non ha salvato niente: ridì la frase intera. |
+| **Ripeti: …** | Non ha capito, o la cifra è sopra i 300 €. Non ha salvato niente: ridì la frase intera, o solo il pagamento se chiede quello. |
 | **NON salvata: …** | Non c'è da nessuna parte. La frase dice perché. |
 
 Se il comando si ferma con un errore di iOS e non vedi nessuna di queste risposte, prima di

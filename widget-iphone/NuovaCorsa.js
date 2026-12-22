@@ -187,6 +187,8 @@ const filtro = (campo, op, testo) => ({ field: { fieldPath: campo }, op, value: 
 
 const FILE_ATTESA = 'taximanager-corse-in-attesa.json';
 const FILE_STRANA = 'taximanager-corsa-da-confermare.json';
+const FILE_A_META = 'taximanager-corsa-a-meta.json';
+const A_META_VALIDA_MS = 2 * 60000;
 const FILE_TURNI = 'taximanager-corse-turni.json';
 const ILLEGGIBILI = 'taximanager-corse-illeggibili-';
 const SOGLIA_CORSA_STRANA = 300;          // la stessa dell'app
@@ -321,7 +323,7 @@ const LA_TRATTA = '(?:la\\s+)?(?:tratta|destinazione)';
 const SENZA_TRATTA = new RegExp(`^(?:e\\s+)?(?:${LA_TRATTA}\\s+)?(?:nessun[ao]?|niente|senza|vuot[ao]|no|non c['’]è)(?:\\s+${LA_TRATTA})?$`, 'iu');
 // Correzioni a voce, somme, un secondo importo: quello che non puo' stare in
 // una tratta e fa pensare che l'incasso letto non sia quello giusto.
-const DUBBIO = new RegExp('(?:^|[^\\p{L}\\d])(?:anzi|scus[ai]|correggo|correzione|volevo|dicevo|sbagliat[oa]|cioè|cioe|facciamo|aspetta|meglio|macch[eé]|diventa|pi[uù]|meno|no|non|euro|centesim[io]|cent|mila|mille)' + FINE_PAROLA
+const DUBBIO = new RegExp('(?:^|[^\\p{L}\\d])(?:anzi|scus[ai]|correggo|correzione|volevo|dicevo|sbagliat[oa]|errat[oa]|cioè|cioe|facciamo|aspetta|meglio|macch[eé]|diventa|pi[uù]|meno|no|non|euro|centesim[io]|cent|mila|mille)' + FINE_PAROLA
     + '|[€+=%]|\\d[.,:]\\d|^mezz[oa]' + FINE_PAROLA + '|(?:^|\\s)e mezz[oa]' + FINE_PAROLA, 'iu');
 // Un numero nella tratta va bene solo dopo una strada («via Roma 15», «corso
 // Venti Settembre»): «20 POS aeroporto 25» potrebbe essere un ripensamento.
@@ -346,11 +348,12 @@ function leggiTratta(s) {
     return Array.from(t).slice(0, 120).join('');
 }
 
+const ELENCO_PAGAMENTI = 'contanti, POS, Satispay, WeTaxi, buoni, importi o conto';
 const ESEMPIO = 'Dimmi prima l\'incasso, poi il pagamento, per esempio 23,50 POS.';
 function leggiFrase(frase) {
     const meno = /^\s*[-−]/.test(frase);
     let s = pulisci(frase.slice(0, 300).replace(/[\s\u00a0\u202f]+/g, ' '));
-    if (!s || /^(?:niente|nessuna|stop|basta|no)$/i.test(s) || /(?:^|[^\p{L}])(?:annull[ao]|cancella)(?!\p{L})/iu.test(s)) return { annullata: true };
+    if (!s || /^(?:niente|nessuna|stop|basta|no)$/i.test(s) || /(?:^|[^\p{L}])(?:annull[ao]|cancella|lascia (?:stare|perdere))(?!\p{L})/iu.test(s)) return { annullata: true };
     // «per favore», «grazie» in fondo, ma non «Madonna delle Grazie».
     if (!/(?:delle|chiesa|madonna|maria)\s+grazie$/i.test(s)) s = pulisci(s.replace(/[\s,]+(?:grazie|per favore|per piacere)$/i, ''));
     s = pulisci(s.replace(/^(?:(?:€|euro|nuova|una|corsa|incasso|incassat[oi]|da|di|ho|fatto|sono|segna|registra|metti|aggiungi)\s+)+/iu, ''));
@@ -360,7 +363,10 @@ function leggiFrase(frase) {
     if (i.importo <= 0) return { ripeti: `una corsa non può valere zero. ${ESEMPIO}` };
     const dopo = pagamentoAllInizio(i.resto);
     const metodo = (primaIlPagamento || dopo || {}).metodo;
-    if (!metodo) return { ripeti: `non ho capito il pagamento. Subito dopo l'incasso di' contanti, POS, Satispay, WeTaxi, buoni, importi o conto.` };
+    // Una cifra e basta si puo' tenere, e chiedere solo il pagamento (vedi LA
+    // CORSA DETTA A META'). «14 euro e» no: mancano i centesimi.
+    if (!metodo) return Object.assign({ ripeti: `non ho capito il pagamento. Subito dopo l'incasso di' ${ELENCO_PAGAMENTI}.` },
+        !i.resto ? { soloImporto: i.importo } : /^(?:e|virgola|punto)$/i.test(i.resto) ? { tronca: true } : {});
     // «20 POS con carta»: lo stesso detto due volte.
     let resto = primaIlPagamento ? i.resto : dopo.resto;
     for (let p = pagamentoAllInizio(resto); p && p.metodo === metodo; p = pagamentoAllInizio(resto)) resto = p.resto;
@@ -599,9 +605,10 @@ function codiceSalvato() {
 // dettatura, che chi parla non vede, poi cosa fare. Due numeri staccati («14
 // 50», «14, 50») possono essere un importo o un ripensamento: non si sceglie,
 // si dice come dirlo.
-function daRipetere(testo, motivo) {
+function daRipetere(testo, motivo, importo) {
     const sentito = String(testo).replace(/\s+/g, ' ').trim();
     const breve = Array.from(sentito).length > 60 ? Array.from(sentito).slice(0, 60).join('').trim() + '…' : sentito;
+    if (importo) return `Ripeti: ho sentito «${breve}». Per ${euro(importo)} manca il pagamento: di' solo ${ELENCO_PAGAMENTI}. Se la cifra è sbagliata, ridì tutto.`;
     // Solo i primi numeri della frase: piu' avanti sono quelli della via. E
     // con «euro», perche' «100 e 50» potrebbe essere 150.
     const due = sentito.match(/^\D*(\d{1,3}),? +(\d{2})(?![\d.,:]*\d)/);
@@ -610,18 +617,65 @@ function daRipetere(testo, motivo) {
         : motivo.charAt(0).toUpperCase() + motivo.slice(1));
 }
 
-async function nuovaCorsa(testo, ora) {
+// LA CORSA DETTA A META'
+// Siri smette di ascoltare alla prima pausa: «150 €» arriva da solo, e a
+// «Ripeti» viene naturale dire solo «POS». La cifra si tiene due minuti dalla
+// prima volta, e solo se era una cifra e basta; la risposta vale solo se e' un
+// pagamento chiaro. Se la risposta la corregge («e mezzo», «anzi») o parla
+// d'altro, la cifra si dimentica: meglio ridire tutto che un incasso sbagliato.
+const PAGAMENTO_SICURO = new RegExp(`^${PRIMA_DEL_PAGAMENTO}(?:${Object.values(MAI_STRADE).join('|')})${FINE_PAROLA}`, 'iu');
+function leggiAMeta(testo, adesso) {
     const c = leggiRichiesta(testo);
+    let m = null;
+    try { m = fm().fileExists(percorsoDi(FILE_A_META)) ? JSON.parse(fm().readString(percorsoDi(FILE_A_META))) : null; } catch (e) { /* come se non ci fosse */ }
+    if (!(m && adesso >= m.quando && adesso - m.quando < A_META_VALIDA_MS)) m = null;
+    const dimentica = (esito) => { togliFile(FILE_A_META); return esito; };
+    const tieni = (o) => fm().writeString(percorsoDi(FILE_A_META), JSON.stringify(Object.assign({ quando: adesso }, o)));
+    // Tre righe sono del comando di prima: li' un incasso vuoto e' un errore.
+    if (c.annullata || /[\r\n]/.test(String(testo))) return dimentica(c);
+
+    const risposta = pulisci(String(testo).replace(/[\s\u00a0\u202f]+/g, ' ')).replace(/^(?:(?:sì|si|ok|ha|hanno|euro|€)[\s,]+)+/i, '');
+    const conEuro = /€|(?:^|[^\p{L}])euro(?!\p{L})/iu.test(String(testo));
+    if (m && m.tronca) {
+        // «14 euro e», poi «50 POS»: sono i centesimi, non un incasso da 50.
+        if (c.metodo && !conEuro && Number.isInteger(c.importo) && c.importo < 100)
+            return { ripeti: 'la frase di prima era tagliata. Ridì tutto di fila, con la parola euro.' };
+        m = null;
+    }
+    if (m && !conEuro || m && /^(?:€|euro)\s/i.test(String(testo).trim())) {
+        const chiede = { ripeti: 'manca il pagamento.', soloImporto: m.importo };
+        const p = pagamentoAllInizio(risposta);
+        const n = interoAllInizio(risposta);
+        if (p) {
+            const nonChiaro = { ripeti: `non ho capito il pagamento. ${ESEMPIO}` };
+            const intera = leggiFrase(`${m.importo.toFixed(2).replace('.', ',')} € ${risposta}`);
+            if (!p.resto) return dimentica({ importo: m.importo, metodo: p.metodo, tratta: '' });
+            // «POS 14,50» e' una frase intera; «POS 8 Gallery» puo' essere un nome.
+            if (interoAllInizio(p.resto)) return dimentica(c.metodo && !c.tratta ? c : nonChiaro);
+            // «posso ripetere», «importo errato», «il conto è...» non sono pagamenti.
+            return intera.metodo && PAGAMENTO_SICURO.test(risposta) ? dimentica(intera) : dimentica(nonChiaro);
+        }
+        // «due buoni»: due euro, o il pagamento?
+        if (n && !n.cifre && pagamentoAllInizio(pulisci(n.resto))) return chiede;
+        if (c.ripeti && !c.soloImporto && !n && !/\d/.test(risposta) && !/^(?:e|virgola|punto)(?!\p{L})/iu.test(risposta) && !importoNellaTratta(risposta)) return chiede;
+    }
+    if (c.soloImporto) { tieni({ importo: c.soloImporto }); return c; }
+    if (c.tronca) { tieni({ tronca: true }); return { ripeti: 'la frase è tagliata. Ridì tutto di fila, per esempio 14 euro e 50 POS.' }; }
+    return dimentica(c);
+}
+
+async function nuovaCorsa(testo, ora) {
+    const c = leggiAMeta(testo, ora.getTime());
     if (c.annullata) return 'Annullata: nessuna corsa salvata.';
     // «Ripeti» in testa: il comando rapido lo riconosce e rifa' la domanda.
-    if (c.ripeti) return daRipetere(testo, c.ripeti);
+    if (c.ripeti) return daRipetere(testo, c.ripeti, c.soloImporto);
     if (c.errore) return `NON salvata: ${c.errore}`;
     const codice = codiceSalvato();
     if (!codice) return 'NON salvata: apri Scriptable e collega prima lo script TaxiManager (quello del widget).';
     if (daConfermare(c, ora.getTime()))
         return /[\r\n]/.test(String(testo).trim())
             ? `NON salvata: ${euro(c.importo)} per una corsa sola? Se è giusto rifai il comando con la stessa cifra e lo stesso pagamento.`
-            : `Ripeti: ${euro(c.importo)} per una corsa sola? Se è giusto ridì la stessa frase, se no quella corretta.`;
+            : `Ripeti: ${euro(c.importo)} per una corsa sola? Se è giusto di' ancora ${String(c.importo).replace('.', ',')} euro ${nomeMetodo(c.metodo)}, se no la frase corretta.`;
 
     const voce = { id: String(ora.getTime()) + String(Math.floor(Math.random() * 1000)).padStart(3, '0'),
         uid: codice.uid, quando: ora.getTime(), importo: c.importo, metodo: c.metodo, tratta: c.tratta };

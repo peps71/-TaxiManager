@@ -155,7 +155,8 @@ impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 Con «14,50» detto a Siri il comando chiedeva di ripetere senza dire perché: la dettatura può
 scrivere «14 50», che può essere anche un ripensamento. `NuovaCorsa.js` ora ripete le parole
 ricevute e, con due numeri staccati, dice come dirlo («14 euro e 50»). Continua a non scegliere lui.
-Prova: `testNuovaCorsa.mjs`.
+Se manca solo il pagamento tiene la cifra per due minuti, e basta rispondere «POS»: Siri smette di
+ascoltare alla prima pausa, e «150 €» arrivava da solo. Prova: `testNuovaCorsa.mjs`.
 
 ## Versione 200 — le corse passano anche a letture finite, e se ne usano meno
 
