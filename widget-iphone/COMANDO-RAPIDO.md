@@ -58,7 +58,9 @@ Non aggiungere qui «Refresh All Widgets»: per aggiornare i widget apre Scripta
 Senza tratta la corsa prende il numero in sequenza. I pagamenti: contanti, POS (anche «carta» e
 «bancomat»), Satispay, WeTaxi, buoni, importi, conto. Se manca il pagamento, se i
 pagamenti o gli importi detti sono due, o se ti correggi a metà («20, anzi 25»), non salva niente
-e risponde **«Ripeti: …»**: ridì la frase intera. Nella tratta un numero si
+e risponde **«Ripeti: ho sentito «…»»**, con le parole scritte da Siri: ridì la frase intera.
+La virgola si dice «euro e»: «quattordici **euro e** cinquanta POS» (sotto i cento basta la «e»). «Quattordici cinquanta» può essere
+due importi, e non lo sceglie lui. Nella tratta un numero si
 dice con la strada («via Roma 15», «via 20 Settembre»). Siri però può sentire un numero per un altro:
 ascolta sempre l'importo che rilegge.
 

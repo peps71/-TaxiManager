@@ -150,6 +150,13 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## «Ripeti» dice cosa ha sentito (l'app resta alla 200)
+
+Con «14,50» detto a Siri il comando chiedeva di ripetere senza dire perché: la dettatura può
+scrivere «14 50», che può essere anche un ripensamento. `NuovaCorsa.js` ora ripete le parole
+ricevute e, con due numeri staccati, dice come dirlo («14 euro e 50»). Continua a non scegliere lui.
+Prova: `testNuovaCorsa.mjs`.
+
 ## Versione 200 — le corse passano anche a letture finite, e se ne usano meno
 
 Il 22 dicembre le corse dette a Siri restavano «In attesa»: le 50.000 letture gratuite erano

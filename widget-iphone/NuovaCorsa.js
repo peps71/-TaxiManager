@@ -595,11 +595,26 @@ function codiceSalvato() {
     return Keychain.contains(CHIAVE_CODICE) ? leggiCodice(Keychain.get(CHIAVE_CODICE)) : null;
 }
 
+// La risposta quando non si capisce: prima quello che ha scritto la
+// dettatura, che chi parla non vede, poi cosa fare. Due numeri staccati («14
+// 50», «14, 50») possono essere un importo o un ripensamento: non si sceglie,
+// si dice come dirlo.
+function daRipetere(testo, motivo) {
+    const sentito = String(testo).replace(/\s+/g, ' ').trim();
+    const breve = Array.from(sentito).length > 60 ? Array.from(sentito).slice(0, 60).join('').trim() + '…' : sentito;
+    // Solo i primi numeri della frase: piu' avanti sono quelli della via. E
+    // con «euro», perche' «100 e 50» potrebbe essere 150.
+    const due = sentito.match(/^\D*(\d{1,3}),? +(\d{2})(?![\d.,:]*\d)/);
+    return `Ripeti: ho sentito «${breve}». ` + (due
+        ? `Se è ${due[1]},${due[2]} di' ${due[1]} euro e ${due[2]}, e subito dopo il pagamento.`
+        : motivo.charAt(0).toUpperCase() + motivo.slice(1));
+}
+
 async function nuovaCorsa(testo, ora) {
     const c = leggiRichiesta(testo);
     if (c.annullata) return 'Annullata: nessuna corsa salvata.';
     // «Ripeti» in testa: il comando rapido lo riconosce e rifa' la domanda.
-    if (c.ripeti) return `Ripeti: ${c.ripeti}`;
+    if (c.ripeti) return daRipetere(testo, c.ripeti);
     if (c.errore) return `NON salvata: ${c.errore}`;
     const codice = codiceSalvato();
     if (!codice) return 'NON salvata: apri Scriptable e collega prima lo script TaxiManager (quello del widget).';
