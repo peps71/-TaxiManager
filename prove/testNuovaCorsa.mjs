@@ -335,12 +335,14 @@ await caso('la corsa detta a meta\'', async () => {
   for (const f of [['14 euro e', 'POS'], ['14 e', 'POS'], ['14 virgola', 'POS'], ['20 euro a testa', 'POS'], ['20 aeroporto', 'POS'], ['150 €', 'un attimo', 'POS'], ['150 €', 'sei sicuro', 'POS'],
     ['14 euro', 'e mezzo POS'], ['14 euro', 'e mezzo', 'POS'], ['14 euro', 'virgola 50 POS'], ['14 euro', 'e 50 POS'], ['14 euro', 'euro e 50 POS'], ['20 €', 'anzi', 'POS'], ['20 €', 'no sbagliato', 'POS'], ['20 €', 'importo sbagliato', 'POS'], ['20 €', 'mille POS', 'POS'],
     ['150 €', 'posso ripetere'], ['150 €', 'importo errato'], ['150 €', 'il conto è errato'], ['150 €', 'due buoni'], ['35 €', 'POS 8 Gallery'], ['35 €', 'contanti venti settembre'],
-    ['14 euro e', '50 POS'], ['20 €', '\nPOS\n'], ['20 €', 'lascia stare', 'POS'], ['20 €', 'altro', ['ancora', 1.5], ['POS', 2.5]]])
+    ['14 euro e', '50 POS'], ['14 euro e', '50', 'POS'], ['14 euro e', 'cinquanta', 'POS'], ['14 virgola', '50 €', 'POS'], ['80 €', 'otto POS', 'POS'], ['150 €', 'euro quindici POS', 'POS'], ['150 €', '2 buoni', 'POS'], ['150 €', '1 POS', 'POS'], ['150 €', 'importo', '25', 'boh'], ['150 €', 'il POS è rotto'], ['150 €\n', 'POS'], ['20 €', '\nPOS\n'], ['20 €', 'lascia stare', 'POS'], ['20 €', 'altro', ['ancora', 1.5], ['POS', 2.5]]])
     await va('niente: ' + f.map(x => '«' + String(typeof x === 'string' ? x : x[0]).trim() + '»').join(' '), f, []);
   await va('«150 €», «un buono»: il pagamento, non un euro', ['150 €', 'un buono'], ['150 Buoni Corsa #1']);
   await va('«150», «euro POS»', ['150', 'euro POS'], ['150 POS Corsa #1']);
   await va('«150 €», «POS 14,50»: frase intera', ['150 €', 'POS 14,50'], ['14.5 POS Corsa #1']);
   await va('«150 €», «un euro POS»: frase intera', ['150 €', 'un euro POS'], ['1 POS Corsa #1']);
+  await va('«150 €», «importi»', ['150 €', 'importi'], ['150 Aggiunta importi Corsa #1']);
+  await va('«150 €», «35 POS»: vale la nuova', ['150 €', '35 POS'], ['35 POS Corsa #1']);
   await va('tagliata, poi tutto con euro', ['14 euro e', '14 euro e 50 POS'], ['14.5 POS Corsa #1']);
   await va('«POS» da solo, senza cifra prima: niente', ['POS'], []);
   await va('cifra dubbia: non si ricorda', ['14 50', 'POS'], []);

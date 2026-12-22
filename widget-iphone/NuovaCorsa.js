@@ -323,7 +323,7 @@ const LA_TRATTA = '(?:la\\s+)?(?:tratta|destinazione)';
 const SENZA_TRATTA = new RegExp(`^(?:e\\s+)?(?:${LA_TRATTA}\\s+)?(?:nessun[ao]?|niente|senza|vuot[ao]|no|non c['’]è)(?:\\s+${LA_TRATTA})?$`, 'iu');
 // Correzioni a voce, somme, un secondo importo: quello che non puo' stare in
 // una tratta e fa pensare che l'incasso letto non sia quello giusto.
-const DUBBIO = new RegExp('(?:^|[^\\p{L}\\d])(?:anzi|scus[ai]|correggo|correzione|volevo|dicevo|sbagliat[oa]|errat[oa]|cioè|cioe|facciamo|aspetta|meglio|macch[eé]|diventa|pi[uù]|meno|no|non|euro|centesim[io]|cent|mila|mille)' + FINE_PAROLA
+const DUBBIO = new RegExp('(?:^|[^\\p{L}\\d])(?:anzi|scus[ai]|correggo|correzione|volevo|dicevo|sbagliat[oa]|errat[oa]|rott[oa]|è|cioè|cioe|facciamo|aspetta|meglio|macch[eé]|diventa|pi[uù]|meno|no|non|euro|centesim[io]|cent|mila|mille)' + FINE_PAROLA
     + '|[€+=%]|\\d[.,:]\\d|^mezz[oa]' + FINE_PAROLA + '|(?:^|\\s)e mezz[oa]' + FINE_PAROLA, 'iu');
 // Un numero nella tratta va bene solo dopo una strada («via Roma 15», «corso
 // Venti Settembre»): «20 POS aeroporto 25» potrebbe essere un ripensamento.
@@ -632,31 +632,37 @@ function leggiAMeta(testo, adesso) {
     const dimentica = (esito) => { togliFile(FILE_A_META); return esito; };
     const tieni = (o) => fm().writeString(percorsoDi(FILE_A_META), JSON.stringify(Object.assign({ quando: adesso }, o)));
     // Tre righe sono del comando di prima: li' un incasso vuoto e' un errore.
-    if (c.annullata || /[\r\n]/.test(String(testo))) return dimentica(c);
+    if (c.annullata || /[\r\n]/.test(String(testo))) return dimentica(Object.assign({}, c, { soloImporto: undefined }));
 
     const risposta = pulisci(String(testo).replace(/[\s\u00a0\u202f]+/g, ' ')).replace(/^(?:(?:sì|si|ok|ha|hanno|euro|€)[\s,]+)+/i, '');
     const conEuro = /€|(?:^|[^\p{L}])euro(?!\p{L})/iu.test(String(testo));
     if (m && m.tronca) {
-        // «14 euro e», poi «50 POS»: sono i centesimi, non un incasso da 50.
-        if (c.metodo && !conEuro && Number.isInteger(c.importo) && c.importo < 100)
+        // «14 euro e», poi «50 POS» o «50»: sono i centesimi, non un incasso
+        // da 50. Il «50 €» da solo pure: il segno lo mette anche la dettatura.
+        const sola = c.soloImporto || (conEuro ? 0 : c.metodo && c.importo);
+        if (Number.isInteger(sola) && sola > 0 && sola < 100)
             return { ripeti: 'la frase di prima era tagliata. Ridì tutto di fila, con la parola euro.' };
         m = null;
     }
     if (m && !conEuro || m && /^(?:€|euro)\s/i.test(String(testo).trim())) {
         const chiede = { ripeti: 'manca il pagamento.', soloImporto: m.importo };
+        const nonChiaro = { ripeti: `non ho capito il pagamento. ${ESEMPIO}` };
         const p = pagamentoAllInizio(risposta);
         const n = interoAllInizio(risposta);
         if (p) {
-            const nonChiaro = { ripeti: `non ho capito il pagamento. ${ESEMPIO}` };
             const intera = leggiFrase(`${m.importo.toFixed(2).replace('.', ',')} € ${risposta}`);
+            // «importo», pausa, «25»: e' l'inizio di una cifra. Il pagamento e' «importi».
+            if (p.metodo === 'Aggiunta importi' && !/importi(?!\p{L})/iu.test(risposta)) return dimentica(nonChiaro);
             if (!p.resto) return dimentica({ importo: m.importo, metodo: p.metodo, tratta: '' });
             // «POS 14,50» e' una frase intera; «POS 8 Gallery» puo' essere un nome.
             if (interoAllInizio(p.resto)) return dimentica(c.metodo && !c.tratta ? c : nonChiaro);
             // «posso ripetere», «importo errato», «il conto è...» non sono pagamenti.
             return intera.metodo && PAGAMENTO_SICURO.test(risposta) ? dimentica(intera) : dimentica(nonChiaro);
         }
-        // «due buoni»: due euro, o il pagamento?
-        if (n && !n.cifre && pagamentoAllInizio(pulisci(n.resto))) return chiede;
+        // «due buoni», «1 POS»: due euro, o il pagamento? E «otto POS» puo'
+        // correggere la cifra: si ridice tutto.
+        const q = n && pagamentoAllInizio(pulisci(n.resto));
+        if (q && (!n.cifre || n.n === 1 || q.metodo === 'Buoni')) return dimentica(nonChiaro);
         if (c.ripeti && !c.soloImporto && !n && !/\d/.test(risposta) && !/^(?:e|virgola|punto)(?!\p{L})/iu.test(risposta) && !importoNellaTratta(risposta)) return chiede;
     }
     if (c.soloImporto) { tieni({ importo: c.soloImporto }); return c; }
