@@ -528,7 +528,7 @@ const inBreve = (v) => `${euro(v.importo)} · ${nomeMetodo(v.metodo)}`;
 
 function perche(e, ora) {
     const m = e && e.motivo;
-    if (m === 'quota') { const d = new Date(ripartenzaLimite(ora.getTime())); return `Il Cloud è al limite di oggi (riparte alle ${due(d.getHours())}:${due(d.getMinutes())})`; }
+    if (m === 'quota') { const d = new Date(ripartenzaLimite(ora.getTime())); return `Il Cloud è occupato o al limite (riparte al più tardi alle ${due(d.getHours())}:${due(d.getMinutes())})`; }
     if (m === 'codice') return 'Il codice di accesso va rifatto (Scriptable › TaxiManager)';
     if (m === 'rifiutato') return 'Il Cloud rifiuta il codice di accesso';
     if (m === 'chiave') return 'La chiave del progetto è limitata';

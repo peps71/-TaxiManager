@@ -65,9 +65,15 @@ Le corse restano visibili; al posto dell'incasso compare `€ ****`.
   correzione a un giorno passato si vede entro 6 ore (entro un'ora nelle prime 3 ore della
   giornata, quando arrivano le ultime corse di ieri), oppure subito aprendo lo script in
   Scriptable › **Vedi il widget**.
-- Se le letture del giorno sono finite, il widget scrive **«Cloud fermo fino alle 09:00»**
-  (l'ora in cui il conteggio riparte) e tiene i numeri di prima. Non c'è niente da rifare:
-  alla ripartenza torna da solo.
+- **Per aggiornarlo subito** tocca **↻ Aggiorna** sul widget (misura media): si apre Scriptable,
+  rilegge e mostra i numeri. Il widget sulla schermata Home li prende al ridisegno successivo,
+  che decide iOS. Più comodo un comando rapido «Aggiorna» con tre azioni: **Run Script** di
+  Scriptable (script `TaxiManager`, **Apri quando viene eseguita** spento), **Mostra risultato** con
+  lo Script Result, e **Refresh All Widgets** di Scriptable. Con gli importi nascosti dice solo
+  le corse.
+- Se il Cloud risponde «limite», il widget tiene i numeri di prima e scrive **«Cloud occupato,
+  riprovo alle …»**: riprova dopo un quarto d'ora, poi mezz'ora, poi ogni ora. Se le letture del
+  giorno sono finite davvero, torna da solo alle 9.
 - Il widget vede le corse **già arrivate sul Cloud**.
 - Toccando il widget si apre TaxiManager in **Safari** (iOS non lascia aprire direttamente
   l'app della schermata Home).

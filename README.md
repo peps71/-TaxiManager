@@ -150,6 +150,16 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Il widget riprova presto (l'app resta alla 199)
+
+Il 22 dicembre il widget dell'iPhone aveva letto alle 9:28 e alle 11:13 era fermo «fino alle
+09:00» del giorno dopo: prendeva qualunque 429 del Cloud per la fine delle letture del giorno.
+Ora riprova dopo un quarto d'ora, mezz'ora, poi ogni ora, e non oltre la ripartenza. Una
+richiesta rifiutata non costa letture. Il fermo lungo scritto dalla versione di prima non vale più.
+
+Nuovo il tasto **↻ Aggiorna** (misura media), che apre Scriptable e rilegge subito; da un comando
+rapido lo script risponde con i numeri in una frase. Prova: `testWidgetIphone.mjs`.
+
 ## La corsa detta in una frase (l'app resta alla 199)
 
 Con Siri il comando «Nuova corsa» faceva tre domande e leggeva tutto l'elenco dei pagamenti, e
