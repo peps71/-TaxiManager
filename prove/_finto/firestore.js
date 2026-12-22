@@ -48,6 +48,17 @@
 //     window.__maxVolo e window.__maxSingoli: il massimo di scritture in
 //     volo insieme, tutte e quelle da una riga sola di taxi_records;
 //     window.__nBatch: quanti writeBatch l'app ha costruito.
+//   - window.__letture: quante letture conterebbe Firestore (una per riga
+//     arrivata o cambiata a ogni ascolto, una per documento chiesto, una ogni
+//     mille righe contate); window.__ascoltati: i filtri di ogni ascolto di
+//     collezione, 'taxi_records' o 'taxi_records data>=2026-11-01'.
+//   - localStorage.__getDocMuto = '1': getDoc fallisce come senza rete.
+//   - localStorage.__lento = '1200': getDoc risponde dopo tanti millisecondi.
+//   - localStorage.__muto = '1': il server tace, senza errori (letture del
+//     giorno finite: l'SDK vero ritenta da solo). Gli ascolti hanno solo
+//     quello che c'e' gia' in memoria.
+//  Un ascolto nuovo, come nel vero, riceve subito (fromCache:true) le righe
+//  che un altro ascolto ancora vivo tiene in memoria.
 //  Come il vero, e senza leve:
 //   - doc() con un numero dispari di pezzi nel percorso (un id con una «/»)
 //     si rompe subito con un'eccezione, e cosi' set/delete di un batch;
@@ -71,7 +82,8 @@ export function doc(db, ...s) { pari(s.join('/')); return { path: s.join('/'), i
 // Come il vero: Firestore non accetta una lista dentro una lista.
 const listaInLista = (v) => Array.isArray(v) ? v.some(e => Array.isArray(e) || listaInLista(e)) : (v && typeof v === 'object' ? Object.values(v).some(listaInLista) : false);
 const nonAccettato = (msg) => Object.assign(new Error(msg), { code: 'invalid-argument' });
-function avvisa() { ascolti.forEach(f => f()); }
+// Su una copia: un ascolto puo' staccarsi mentre lo si avvisa.
+function avvisa() { ascolti.slice().forEach(f => { if (ascolti.includes(f)) f(); }); }
 function applica(ops) {
   const o = leggi();
   ops.forEach(([t, r, d, opz]) => {
@@ -115,25 +127,50 @@ window.__tornaRete = () => { window.__offline = false; localStorage.removeItem('
 window.__inCoda = () => coda.length;
 export async function setDoc(r, d, opz) { if (listaInLista(d)) throw nonAccettato('Nested arrays are not supported'); return esegui([['s', r, d, opz]]); }
 export async function deleteDoc(r) { return esegui([['d', r]]); }
-export async function getDoc(r) { const o = leggi(); const d = o[r.path]; return { exists: () => d !== undefined, data: () => d, id: r.id }; }
-function snap(path) {
+window.__letture = 0; window.__ascoltati = [];
+export async function getDoc(r) { if (localStorage.getItem('__getDocMuto') === '1' || offline()) throw Object.assign(new Error('offline'), { code: 'unavailable' }); const lento = Number(localStorage.getItem('__lento')); if (lento) await new Promise(f => setTimeout(f, lento)); window.__letture++; const o = leggi(); const d = o[r.path]; return { metadata: { fromCache: false }, exists: () => d !== undefined, data: () => d, id: r.id }; }
+// where: solo i confronti fra testi che usa l'app. Come il vero, una riga
+// senza il campo (o con un altro tipo) non si trova.
+export function where(campo, op, v) { return { campo, op, v }; }
+export function query(c, ...filtri) { return { path: c.path, tipo: 'col', filtri }; }
+const passa = (d, filtri) => (filtri || []).every(({ campo, op, v }) => typeof d[campo] === typeof v && (op === '>=' ? d[campo] >= v : op === '<' ? d[campo] < v : (() => { throw new Error('operatore non imitato ' + op); })()));
+export async function getCountFromServer(q) {
+  if (offline()) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+  const n = snap(q.path, q.filtri).size; window.__letture += Math.max(1, Math.ceil(n / 1000));
+  return { data: () => ({ count: n }) };
+}
+function snap(path, filtri) {
   if (offline()) {
     // __cacheVera: dalla copia in memoria escono le scritture di questa pagina non ancora partite
     const m = {};
     if (localStorage.getItem('__cacheVera') === '1') pendenti.forEach(([t, r, d]) => {
       if (r.path.startsWith(path + '/') && !r.path.slice(path.length + 1).includes('/')) { if (t === 's') m[r.path] = d; else delete m[r.path]; }
     });
-    const docs = Object.keys(m).map(k => ({ id: k.slice(path.length + 1), data: () => m[k], ref: { path: k } }));
+    const docs = Object.keys(m).filter(k => passa(m[k], filtri)).map(k => ({ id: k.slice(path.length + 1), data: () => m[k], ref: { path: k } }));
     return { empty: !docs.length, size: docs.length, docs, forEach: f => docs.forEach(f), metadata: { fromCache: true, hasPendingWrites: !!docs.length }, docChanges: () => [] };
   }
-  const o = leggi(); const docs = Object.keys(o).filter(k => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/'))
+  const o = leggi(); const docs = Object.keys(o).filter(k => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/') && passa(o[k], filtri))
     .map(k => ({ id: k.slice(path.length + 1), data: () => o[k], ref: { path: k } }));
   return { empty: !docs.length, size: docs.length, docs, forEach: f => docs.forEach(f), metadata: { fromCache: false, hasPendingWrites: false }, docChanges: () => [] };
 }
-export async function getDocs(c) { return snap(c.path); }
+export async function getDocs(c) { const s = snap(c.path, c.filtri); window.__letture += s.size; return s; }
+const vive = [];
 export function onSnapshot(r, cb) {
-  const f = () => { if (r.tipo === 'col') cb(snap(r.path)); else { const o = leggi(); const d = offline() ? undefined : o[r.path]; cb({ exists: () => d !== undefined, data: () => d, id: r.id, metadata: { fromCache: offline() } }); } };
-  setTimeout(f, 30); ascolti.push(f); return () => { const i = ascolti.indexOf(f); if (i >= 0) ascolti.splice(i, 1); };
+  const viste = new Map();
+  if (r.tipo === 'col') window.__ascoltati.push(r.path.split('/').pop() + (r.filtri || []).map(x => ' ' + x.campo + x.op + x.v).join(''));
+  const v = { path: r.path, viste };
+  if (r.tipo === 'col') {
+    const m = new Map(); vive.filter(x => x.path === r.path).forEach(x => x.viste.forEach((j, id) => m.set(id, JSON.parse(j))));
+    const docs = [...m].filter(([, d]) => passa(d, r.filtri)).map(([id, d]) => ({ id, data: () => d, ref: { path: r.path + '/' + id } }));
+    if (docs.length) setTimeout(() => { if (ascolti.includes(f)) cb({ empty: false, size: docs.length, docs, forEach: g => docs.forEach(g), metadata: { fromCache: true, hasPendingWrites: false }, docChanges: () => [] }); }, 1);
+    vive.push(v);
+  }
+  const f = () => { if (localStorage.getItem('__muto') === '1') return; if (r.tipo === 'col') {
+    const s = snap(r.path, r.filtri);
+    if (!s.metadata.fromCache) s.docs.forEach(d => { const j = JSON.stringify(d.data()); if (viste.get(d.id) !== j) { viste.set(d.id, j); window.__letture++; } });
+    cb(s);
+  } else { const o = leggi(); const d = offline() ? undefined : o[r.path]; cb({ exists: () => d !== undefined, data: () => d, id: r.id, metadata: { fromCache: offline() } }); } };
+  setTimeout(() => { if (ascolti.includes(f)) f(); }, 30); ascolti.push(f); return () => { const i = ascolti.indexOf(f); if (i >= 0) ascolti.splice(i, 1); const z = vive.indexOf(v); if (z >= 0) vive.splice(z, 1); };
 }
 export function writeBatch() { window.__nBatch = (window.__nBatch || 0) + 1; const ops = []; return {
   set: (r, d, opz) => { pari(r.path); if (listaInLista(d)) throw nonAccettato('Nested arrays are not supported'); ops.push(['s', r, d, opz]); },

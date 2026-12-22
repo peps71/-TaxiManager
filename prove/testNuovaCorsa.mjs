@@ -1,0 +1,334 @@
+// LA CORSA DAL COMANDO RAPIDO (widget-iphone/NuovaCorsa.js)
+// Il titolare voleva registrare una corsa da Comandi Rapidi di Apple: scrive
+// incasso, pagamento e tratta senza aprire TaxiManager. Il comando passa il
+// testo a Scriptable, e questo programma crea la corsa sul Cloud. Sono conti
+// veri, scritti senza che l'app li controlli. Questa prova difende:
+//  - la riga creata e' la stessa che scrive il tasto veloce dell'app (stessi
+//    campi, stessi tipi, stessa giornata, stesso «Corsa #N»);
+//  - si crea e basta: mai una modifica o una cancellazione;
+//  - un importo ambiguo, zero o un pagamento sconosciuto non passano; sopra
+//    i 300 € serve ripetere;
+//  - senza campo la corsa resta sul telefono e parte dopo, una volta sola,
+//    con la sua giornata e la sua ora; se la risposta si era persa, niente
+//    doppione;
+//  - le funzioni ricopiate dal widget sono ancora identiche.
+// Scriptable, Comandi Rapidi e Firestore qui sono imitati: il giro vero va
+// provato sul telefono.
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+process.env.TZ = 'Europe/Rome';
+const RADICE = dirname(dirname(fileURLToPath(import.meta.url)));
+const APP = 'file://' + join(RADICE, 'index.html');
+const PROGRAMMA = readFileSync(join(RADICE, 'widget-iphone/NuovaCorsa.js'), 'utf8');
+const WIDGET = readFileSync(join(RADICE, 'widget-iphone/TaxiManager.js'), 'utf8');
+const HTML = readFileSync(join(RADICE, 'index.html'), 'utf8');
+const DOVE_PW = process.env.PLAYWRIGHT || [
+  '/opt/node22/lib/node_modules/playwright/index.mjs',
+  join(RADICE, 'node_modules/playwright/index.mjs')
+].find(existsSync);
+if (!DOVE_PW) { console.error('Playwright non trovato: installalo o indicalo con PLAYWRIGHT=...'); process.exit(2); }
+const { chromium } = await import(DOVE_PW);
+
+let ok = 0; const ko = [];
+const c = (nome, vero, dettaglio) => {
+  if (vero) { ok++; console.log('  ok  ' + nome); }
+  else { ko.push(nome); console.log('  *** ' + nome + (dettaglio !== undefined ? '  -> ' + JSON.stringify(dettaglio).slice(0, 400) : '') + ' ***'); }
+};
+const caso = async (titolo, fn) => {
+  console.log('--- ' + titolo + ' ---');
+  try { await fn(); }
+  catch (e) { ko.push(titolo + ' (interrotto)'); console.log('  *** il caso si e\' interrotto: ' + String(e.stack || e).split('\n').slice(0, 2).join(' ') + ' ***'); }
+};
+
+const CODICE = 'TMW1.' + Buffer.from(JSON.stringify({ k: 'AIzaProva', u: 'uid-prova', r: 'rinnovo-prova' })).toString('base64');
+const CARTELLA = '/projects/taximanager-5ac5b/databases/(default)/documents/artifacts/taximanager-2026/users/uid-prova';
+const semplice = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : v.doubleValue]));
+const tipato = (o) => ({ document: { fields: Object.fromEntries(Object.entries(o).map(([k, v]) =>
+  [k, typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : { integerValue: String(v) }])) } });
+
+// Un telefono con Scriptable e un Cloud finto. `guasto(req)` puo' rispondere
+// al posto suo: 'giu' (niente rete), 'persa' (arriva, ma la risposta no),
+// oppure uno stato HTTP.
+function telefono({ turni = [], corse = [], codice = CODICE } = {}) {
+  const chiavi = new Map(); if (codice) chiavi.set('taximanager_widget_codice', codice);
+  const file = new Map(); const archivio = new Map(corse.map((x, i) => ['v' + i, x]));
+  const T = { chiavi, file, archivio, turni, richieste: [], guasto: () => null, uscita: null, avvisi: [], risposte: [] };
+  T.attesa = () => JSON.parse(file.get('/doc/taximanager-corse-in-attesa.json') || '[]');
+  T.create = () => [...archivio].filter(([k]) => !k.startsWith('v')).map(([, v]) => v);
+  const cloud = (r) => {
+    if (r.url.startsWith('https://securetoken.googleapis.com/')) return { stato: 200, json: { id_token: 'g' + T.richieste.length, expires_in: '3600', user_id: 'uid-prova' } };
+    const [dove, query] = r.url.replace('https://firestore.googleapis.com/v1', '').split('?');
+    const corpo = JSON.parse(r.body);
+    if (dove === CARTELLA + ':runQuery') {
+      const da = corpo.structuredQuery.where.fieldFilter.value.stringValue;
+      return { stato: 200, json: T.turni.filter(t => t.data >= da).map(tipato).concat([{ readTime: 'x' }]) };
+    }
+    if (dove === CARTELLA + ':runAggregationQuery') {
+      const f = corpo.structuredAggregationQuery.structuredQuery.where.compositeFilter.filters.map(x => x.fieldFilter);
+      const n = [...archivio.values()].filter(x => f.every(y => x[y.field.fieldPath] === y.value.stringValue)).length;
+      return { stato: 200, json: [{ result: { aggregateFields: { n: { integerValue: String(n) } } } }] };
+    }
+    if (dove === CARTELLA + '/taxi_records' && r.method === 'POST') {
+      const id = new URLSearchParams(query).get('documentId');
+      if (archivio.has(id)) return { stato: 409, json: { error: { status: 'ALREADY_EXISTS' } } };
+      archivio.set(id, semplice(corpo.fields));
+      return { stato: 200, json: {} };
+    }
+    return { stato: 404, json: {} };
+  };
+  T.S = {
+    Keychain: { contains: k => chiavi.has(k), get: k => chiavi.get(k), set: (k, v) => chiavi.set(k, v), remove: k => chiavi.delete(k) },
+    FileManager: { local: () => ({ documentsDirectory: () => '/doc', joinPath: (a, b) => a + '/' + b, fileExists: p => file.has(p),
+      readString: p => file.get(p), writeString: (p, v) => file.set(p, v), remove: p => file.delete(p),
+      listContents: d => [...file.keys()].filter(k => k.startsWith(d + '/')).map(k => k.slice(d.length + 1)) }) },
+    Request: class {
+      constructor(url) { this.url = url; }
+      async loadJSON() {
+        T.richieste.push(this);
+        const g = T.guasto(this);
+        if (g === 'giu') throw new Error('offline');
+        if (g && g.json) { this.response = { statusCode: g.stato }; return g.json; }
+        if (typeof g === 'number') { this.response = { statusCode: g }; return { error: {} }; }
+        const r = cloud(this);
+        if (g === 'persa') throw new Error('timeout');
+        this.response = { statusCode: r.stato }; return r.json;
+      }
+    },
+    Alert: class {
+      addAction() {} addDestructiveAction() {} addCancelAction() {}
+      async presentAlert() { T.avvisi.push(this.title + ' | ' + this.message); return T.risposte.length ? T.risposte.shift() : -1; }
+    },
+    config: { runsInApp: false }, args: { shortcutParameter: null },
+    Script: { complete() { T.finito = true; }, setShortcutOutput(t) { T.uscita = t; } }
+  };
+  T.avvia = async (prova) => {
+    globalThis.__taximanagerProva = prova;
+    const nomi = Object.keys(T.S);
+    const fn = new (Object.getPrototypeOf(async function () {}).constructor)(...nomi, PROGRAMMA);
+    await fn(...nomi.map(n => T.S[n]));
+    return globalThis.__taximanagerCorsa;
+  };
+  return T;
+}
+const TURNO = [{ data: '2026-12-22', inizio: '08:00', fine: '20:00', ore: 12, lavorato: true, turno: 'Le otto' }];
+const ORA = new Date('2026-12-22T10:15:00');
+const crea = (r) => r.url.includes('/taxi_records?documentId=');
+
+await caso('le funzioni ricopiate dal widget sono identiche', async () => {
+  const pezzo = (t, n) => {
+    const m = t.match(new RegExp('^(?:async )?(?:function|class) ' + n + '\\b.*$', 'm'));
+    if (!m) return (t.match(new RegExp('^const ' + n + ' = .*$', 'm')) || [])[0];
+    return m[0].endsWith('}') ? m[0] : t.slice(m.index, t.indexOf('\n}\n', m.index) + 2);
+  };
+  for (const n of ['PROGETTO', 'APP_ID', 'SITO', 'CHIAVE_CODICE', 'CHIAVE_TOKEN', 'SPEZZATO', 'due', 'isoDi', 'spostaGiorno', 'isRiposo', 'pausaDelTurno', 'oreFinora',
+    'turnoVivo', 'giornoDiLavoro', 'ripartenzaLimite', 'euro', 'daBase64', 'leggiCodice', 'Fermo', 'gettone', 'valore', 'interroga', 'filtro']) {
+    const a = pezzo(WIDGET, n), b = pezzo(PROGRAMMA, n);
+    if (!a || a !== b) c('identica: ' + n, false, { a: a && a.slice(0, 80), b: b && b.slice(0, 80) }); else ok++;
+  }
+  const W = await telefono().avvia(true);
+  c('la soglia e\' quella dell\'app', HTML.includes(`const SOGLIA_CORSA_STRANA = ${W.SOGLIA_CORSA_STRANA};`));
+});
+
+await caso('importi e pagamenti', async () => {
+  const W = await telefono().avvia(true);
+  const buoni = { '23,50': 23.5, '23.5': 23.5, '20': 20, ' 1.234,50 € ': 1234.5, '2.350': 2350, '1 500,50': 1500.5, '0,50': 0.5 };
+  for (const [t, v] of Object.entries(buoni)) c(`«${t}» = ${v}`, W.leggiImporto(t) === v, W.leggiImporto(t));
+  for (const t of ['', 'abc', '-5', '1,234.50', '12,345', '12,50,30', '1e3', '1 50', '23 abc', 'Infinity']) c(`«${t}» si rifiuta`, Number.isNaN(W.leggiImporto(t)), W.leggiImporto(t));
+  // ogni pagamento si salva con un nome che l'app offre nelle corse
+  const blocco = HTML.slice(HTML.indexOf('function opzioniMetodo('));
+  const offerti = [...blocco.slice(blocco.indexOf(": [['Contanti'"), blocco.indexOf('];')).matchAll(/\['([^']+)', '([^']+)'\]/g)];
+  c('i 7 pagamenti dell\'app', offerti.length === 7, offerti.map(x => x[1]));
+  for (const [, salva, legge] of offerti) c(`«${legge}» -> ${salva}`, W.METODI[legge.toLowerCase()] === salva, W.METODI[legge.toLowerCase()]);
+  const T = telefono({ turni: TURNO }); const N = await T.avvia(true);
+  for (const t of ['0\nPOS\n', 'abc\nPOS\n', '20\nBancomat\n', '20', '']) {
+    const r = await N.nuovaCorsa(t, ORA);
+    c(`${JSON.stringify(t)}: «NON salvata»`, r.startsWith('NON salvata'), r);
+  }
+  c('e niente e\' partito ne\' resta in attesa', T.richieste.length === 0 && T.attesa().length === 0);
+});
+
+const b = await chromium.launch();
+await caso('la stessa riga del tasto veloce dell\'app', async () => {
+  const scenari = [
+    { nome: 'di giorno', ora: '2026-12-22T10:15:00', turni: TURNO, corse: 2, importo: '23,50', metodo: 'POS' },
+    { nome: 'cifra tonda, Importi', ora: '2026-12-22T10:15:00', turni: TURNO, corse: 0, importo: '20', metodo: 'Aggiunta importi' },
+    { nome: 'di notte sul turno di ieri', ora: '2026-12-23T02:05:00', turni: [{ data: '2026-12-22', inizio: '19:00', fine: '07:00', ore: 12, lavorato: true, turno: 'La notte' }], corse: 1, importo: '18,5', metodo: 'Contanti' },
+    { nome: 'notte di capodanno', ora: '2027-01-01T01:30:00', turni: [{ data: '2026-12-31', inizio: '19:00', fine: '07:00', ore: 12, lavorato: true, turno: 'La notte' }], corse: 0, importo: '40', metodo: 'Satispay' }
+  ];
+  for (const s of scenari) {
+    const gia = Array.from({ length: s.corse }, (_, i) => ({ id: 'g' + i, data: '2026-12-22', tipo: 'ENTRATA', categoria: 'Corsa', metodo: 'POS', importo: 10 }))
+      .concat([{ id: 'u', data: '2026-12-22', tipo: 'USCITA', categoria: 'Carburante', metodo: 'POS', importo: 50 }]);
+    const ctx = await b.newContext({ locale: 'it-IT', timezoneId: 'Europe/Rome' });
+    const p = await ctx.newPage();
+    await p.clock.setFixedTime(new Date(s.ora));
+    await p.goto(APP);
+    await p.evaluate(({ gia, turni }) => {
+      localStorage.clear(); localStorage.setItem('taxi_voci_fisse_avviato', 'si');
+      localStorage.setItem('taxi_records', JSON.stringify(gia));
+      localStorage.setItem('taxi_shifts', JSON.stringify(turni.map((t, i) => ({ id: 't' + i, ...t }))));
+    }, { gia, turni: s.turni });
+    await p.goto(APP);
+    await p.waitForFunction(() => typeof window.switchTab === 'function');
+    const app = await p.evaluate(async ({ importo, metodo }) => {
+      switchTab('giornata');
+      await new Promise(r => setTimeout(r, 300));
+      const prima = new Set(window.dailyRecords.map(x => x.id));
+      document.getElementById('corsa-lampo').value = importo;
+      corsaLampo(metodo);
+      return window.dailyRecords.find(x => !prima.has(x.id));
+    }, s);
+    await ctx.close();
+    const T = telefono({ turni: s.turni, corse: gia });
+    const frase = await (await T.avvia(true)).nuovaCorsa(`${s.importo}\n${s.metodo}\n`, new Date(s.ora));
+    const mia = T.create()[0] || {};
+    const senzaId = ({ id, ...r }) => JSON.stringify(Object.entries(r).sort());
+    c(`${s.nome}: ${frase}`, app && senzaId(app) === senzaId(mia), { app, mia });
+    c('   identificativo della stessa forma', app && /^\d{16}$/.test(app.id) && /^\d{16}$/.test(mia.id), [app && app.id, mia.id]);
+    c('   niente resta in attesa', T.attesa().length === 0);
+  }
+});
+await b.close();
+
+await caso('tratta, fuori turno, solo creazioni', async () => {
+  const T = telefono({ turni: TURNO }); const W = await T.avvia(true);
+  const f = await W.nuovaCorsa('23,50\npos\n  Porta Nuova –\n Caselle ', ORA);
+  c('la tratta scritta e\' il nome', T.create()[0].categoria === 'Porta Nuova – Caselle' && f === 'Salvata: 23,50 € · POS · Porta Nuova – Caselle.', f);
+  const chi = T.richieste.map(r => r.method + ' ' + r.url.split('?')[0].split('/').pop());
+  c('gettone, turni, creazione: tutte POST', chi.join() === 'POST token,POST uid-prova:runQuery,POST taxi_records', chi);
+  const f2 = await W.nuovaCorsa('10\nPOS\n', new Date('2026-12-22T21:00:00'));
+  c('fuori turno si salva e lo dice', T.create().length === 2 && f2.includes('fuori turno'), f2);
+  c('nessuna modifica o cancellazione', !T.richieste.some(r => r.method !== 'POST' || /:commit|:batchWrite/.test(r.url)));
+  const T2 = telefono({ turni: TURNO }); T2.guasto = r => r.url.includes('Aggregation') ? 400 : null;
+  await (await T2.avvia(true)).nuovaCorsa('10\nPOS\n', ORA);
+  c('se il conto non riesce la corsa si salva lo stesso', T2.create().length === 1 && T2.create()[0].categoria === 'Corsa', T2.create());
+});
+
+await caso('la virgola dimenticata', async () => {
+  const T = telefono({ turni: TURNO }); const W = await T.avvia(true);
+  const min = (n) => new Date(ORA.getTime() + n * 60000);
+  const f = await W.nuovaCorsa('2350\nPOS\n', ORA);
+  c('2350 la prima volta non si salva', f.startsWith('NON salvata: 2.350,00 €') && T.create().length === 0 && T.attesa().length === 0, f);
+  await W.nuovaCorsa('2350\nContanti\n', min(1));
+  c('con un altro pagamento si richiede', T.create().length === 0);
+  await W.nuovaCorsa('2350\nContanti\n', min(2));
+  c('ripetuta uguale si salva', T.create().length === 1);
+  await W.nuovaCorsa('2350\nContanti\n', min(3));
+  c('la conferma vale una volta', T.create().length === 1);
+  await W.nuovaCorsa('2350\nContanti\n', min(9));
+  c('dopo 5 minuti si richiede', T.create().length === 1);
+  await W.nuovaCorsa('300\nPOS\n', min(10));
+  c('300 € passa subito', T.create().length === 2);
+});
+
+await caso('senza campo: resta in attesa e parte una volta sola', async () => {
+  const notte = [{ data: '2026-12-22', inizio: '19:00', fine: '07:00', ore: 12, lavorato: true }];
+  const T = telefono({ turni: notte }); const W = await T.avvia(true);
+  T.guasto = () => 'giu';
+  const f = await W.nuovaCorsa('15\nPOS\nMolinette', new Date('2026-12-23T01:10:00'));
+  c('dice che e\' in attesa e di non riscriverla', f.startsWith('In attesa: 15,00 €') && f.includes('non riscriverla') && T.attesa().length === 1, f);
+  T.guasto = () => null;
+  const f2 = await W.nuovaCorsa('30\nContanti\nCaselle', new Date('2026-12-23T12:00:00'));
+  const vecchia = T.create().find(x => x.importo === 15);
+  c('parte con la giornata e l\'ora sue', vecchia && vecchia.data === '2026-12-22' && vecchia.ora === '01:10', vecchia);
+  c('la risposta la nomina', f2.includes('quelle in attesa: 15,00 € · POS (22/12)'), f2);
+  c('due corse e attesa vuota', T.create().length === 2 && T.attesa().length === 0);
+
+  const P = telefono({ turni: TURNO }); const X = await P.avvia(true);
+  P.guasto = r => crea(r) ? 'persa' : null;
+  const fp = await X.nuovaCorsa('12\nPOS\nA', ORA);
+  c('e dice che potrebbe essere arrivata', fp.includes('Potrebbe essere già arrivata'), fp);
+  c('risposta persa: e\' arrivata ma resta in attesa', P.create().length === 1 && P.attesa().length === 1);
+  P.guasto = () => null;
+  await X.nuovaCorsa('14\nPOS\nB', new Date('2026-12-22T11:00:00'));
+  c('nessun doppione', P.create().length === 2 && P.attesa().length === 0, P.create());
+});
+
+await caso('riposo, Cloud al limite, accesso', async () => {
+  const T = telefono({ turni: [{ data: '2026-12-22', inizio: '', fine: '', ore: 0, lavorato: false, turno: 'Malattia' }] });
+  const f = await (await T.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
+  c('giorno di riposo: non si salva', f.startsWith('NON salvata') && f.includes('22/12') && f.includes('Malattia') && T.create().length === 0 && T.attesa().length === 0, f);
+
+  for (const [stato, parola] of [[429, 'al limite'], [403, 'rifiuta'], [500, 'non raggiungibile']]) {
+    const Q = telefono({ turni: TURNO }); Q.guasto = r => r.url.includes('firestore') ? stato : null;
+    const g = await (await Q.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
+    c(`${stato}: resta in attesa`, g.startsWith('In attesa') && g.includes(parola) && Q.attesa().length === 1, g);
+  }
+  const G = telefono({ turni: TURNO }); let volte = 0;
+  G.guasto = r => crea(r) && volte++ === 0 ? 401 : null;
+  await (await G.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
+  c('gettone scaduto: si rinnova e si salva una volta', G.create().length === 1 && G.attesa().length === 0);
+
+  const N = telefono({ codice: null });
+  const h = await (await N.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
+  c('senza codice: non salvata, dice cosa fare', h.startsWith('NON salvata') && h.includes('TaxiManager') && N.richieste.length === 0, h);
+
+  // la corsa in attesa di un altro account non va in questo
+  const A = telefono({ turni: TURNO });
+  A.file.set('/doc/taximanager-corse-in-attesa.json', JSON.stringify([{ id: '1', uid: 'altro', quando: ORA.getTime(), importo: 99, metodo: 'POS', tratta: 'x' }]));
+  await (await A.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
+  c('le attese di un altro account restano ferme', A.create().length === 1 && A.attesa().length === 1);
+  // un file di attesa rovinato si mette da parte, non si butta
+  const R = telefono({ turni: TURNO }); R.file.set('/doc/taximanager-corse-in-attesa.json', '[{"id":');
+  const fr = await (await R.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
+  c('   e lo dice', fr.startsWith('Salvata') && fr.includes('non si legge'), fr);
+  c('attesa illeggibile: messa da parte', R.create().length === 1 && [...R.file].some(([k, v]) => k.includes('illeggibili') && v === '[{"id":'));
+});
+
+await caso('i rilievi della revisione', async () => {
+  // un 409 che non e' ALREADY_EXISTS non ha scritto niente
+  const T = telefono({ turni: TURNO });
+  T.guasto = r => crea(r) ? { stato: 409, json: { error: { status: 'ABORTED' } } } : null;
+  const f = await (await T.avvia(true)).nuovaCorsa('20\nPOS\n', ORA);
+  c('409 ABORTED: resta in attesa, non «Salvata»', f.startsWith('In attesa') && T.attesa().length === 1 && T.create().length === 0, f);
+
+  // una corsa rifiutata non tiene ferme quelle dopo
+  const D = telefono({ turni: TURNO });
+  const v = (id, importo) => ({ id, uid: 'uid-prova', quando: ORA.getTime(), importo, metodo: 'POS', tratta: 'x' });
+  D.file.set('/doc/taximanager-corse-in-attesa.json', JSON.stringify([v('storta', 1), v('buona', 2)]));
+  D.guasto = r => r.url.includes('documentId=storta') ? 400 : null;
+  const g = await (await D.avvia(true)).nuovaCorsa('20\nPOS\n', ORA);
+  c('una rifiutata non blocca le altre', D.create().length === 2 && D.attesa().map(x => x.id).join() === 'storta' && g.includes('non accetta'), g);
+
+  // di notte col turno non ancora sul Cloud: il giorno si legge nella risposta
+  const n = await (await telefono().avvia(true)).nuovaCorsa('20\nPOS\n', new Date('2026-12-23T01:20:00'));
+  c('fuori turno dice la giornata', n.includes('giornata del 23/12') && n.includes('fuori turno'), n);
+
+  // rete lenta: il giro finisce entro il tempo, e la corsa nuova non aspetta le arretrate
+  const vero = Date.now; let fine = 0;
+  try {
+    for (const [secondi, attese] of [[3, 'arretrate rimandate'], [7, 'troppo lenta: in attesa']]) {
+      const L = telefono({ turni: TURNO });
+      L.file.set('/doc/taximanager-corse-in-attesa.json', JSON.stringify([v('a', 1), v('b', 2), v('c', 3)]));
+      let ora = vero(); const inizio = ora; Date.now = () => ora;
+      L.guasto = (r) => { const s = Math.min(secondi, r.timeoutInterval); ora += s * 1000; return s < secondi ? 'giu' : null; };
+      const r = await (await L.avvia(true)).nuovaCorsa('20\nPOS\n', ORA);
+      fine = (ora - inizio) / 1000;
+      c(`richieste da ${secondi} s, ${attese}: risposta in ${fine} s`, fine <= 20 && L.attesa().length >= 3 && /^(Salvata|In attesa)/.test(r), r);
+    }
+  } finally { Date.now = vero; }
+
+  const E = telefono({ turni: TURNO });
+  await (await E.avvia(true)).nuovaCorsa('20\nPOS\n' + 'a'.repeat(119) + '🚕🚕', ORA);
+  c('una tratta lunga non spezza un\'emoji', E.create()[0].categoria.endsWith('a🚕'), E.create()[0].categoria.slice(-4));
+});
+
+await caso('l\'avvio vero: dal comando e a mano', async () => {
+  const T = telefono({ turni: TURNO }); T.S.args.shortcutParameter = '15\nPOS\nProva';
+  await T.avvia(false);
+  c('dal comando rapido: salva e risponde', T.create().length === 1 && /^Salvata: 15,00/.test(T.uscita) && T.finito, T.uscita);
+  const V = telefono(); await V.avvia(false);
+  c('senza testo: lo dice', V.uscita && V.uscita.startsWith('NON salvata') && V.richieste.length === 0, V.uscita);
+  const M = telefono({ turni: TURNO }); M.S.config.runsInApp = true;
+  const voce = { id: '1', uid: 'uid-prova', quando: ORA.getTime(), importo: 9, metodo: 'POS', tratta: 'x' };
+  const metti = () => M.file.set('/doc/taximanager-corse-in-attesa.json', JSON.stringify([voce]));
+  metti(); M.risposte = [1, -1]; await M.avvia(false);
+  c('a mano: «Cancella» senza conferma non cancella', M.attesa().length === 1, M.avvisi);
+  M.risposte = [0]; await M.avvia(false);
+  c('a mano: «Invia adesso»', M.create().length === 1 && M.attesa().length === 0, M.avvisi);
+  metti(); M.risposte = [1, 0]; await M.avvia(false);
+  c('a mano: cancellata con la conferma', M.attesa().length === 0 && M.create().length === 1);
+});
+
+console.log(`\n${ok} ok, ${ko.length} ko`);
+if (ko.length) { console.log('*** ' + ko.join('; ') + ' ***'); process.exit(1); }

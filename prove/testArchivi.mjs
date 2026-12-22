@@ -192,11 +192,14 @@ c('famiglia, il Cloud consegna: si prende quello, in ordine di data', r.e2 === '
 // 8) movimenti e turni NON devono passare di qui: hanno il loro meccanismo
 const fuori = await p.evaluate(() => {
   const t = document.documentElement.innerHTML;
-  return { records: !t.includes("chiave: 'taxi_records'"), shifts: !t.includes("chiave: 'taxi_shifts'"),
-           ancoraLoro: t.includes('onSnapshot(recordsCol') && t.includes('onSnapshot(shiftsCol') };
+  // Dalla v199 il loro e' ascoltaAPezzi: si guarda quale funzione aggancia
+  // ciascuna chiave, non solo che la chiave ci sia.
+  const chi = (k) => [...t.matchAll(/(\w+)\(\{\s*(?:nome: '\w+', )?chiave: '(\w+)'/g)].filter(m => m[2] === k).map(m => m[1]).join();
+  return { records: chi('taxi_records'), shifts: chi('taxi_shifts'), note: chi('taxi_note') };
 });
-c('i movimenti restano sul loro meccanismo', fuori.records && fuori.ancoraLoro);
-c('e i turni anche', fuori.shifts);
+c('(il controllo sa riconoscere lo schema comune)', fuori.note === 'ascoltaArchivio', fuori);
+c('i movimenti restano sul loro meccanismo', fuori.records === 'ascoltaAPezzi');
+c('e i turni anche', fuori.shifts === 'ascoltaAPezzi');
 
 console.log(`${ok} controlli passati` + (ko.length ? `\n*** ${ko.length} FALLITI ***\n  - ` + ko.join('\n  - ') : ''));
 console.log('errori JS: ' + (erroriJS.length ? '*** ' + erroriJS.join(' | ') + ' ***' : 'nessuno'));

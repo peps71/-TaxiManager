@@ -18,6 +18,7 @@ tramite Firebase/Firestore.
 | `icona-sorgente.jpg` | L'immagine da cui nascono tutte le icone |
 | `strumenti/icone.mjs` | Ritaglia `icona-sorgente.jpg` e rigenera le icone |
 | `widget-iphone/` | Il widget per iPhone con l'app Scriptable: il programma e come si installa (v197) |
+| `widget-iphone/NuovaCorsa.js` | Registra una corsa da un comando rapido di Apple, con Scriptable (vedi `widget-iphone/COMANDO-RAPIDO.md`) |
 | `prove/` | Le prove automatiche: `sh prove/tutte.sh` le lancia tutte (vedi `prove/LEGGIMI.md`) |
 | `TaxiManager_2026_iPhone.html` | Prima versione, tenuta come riferimento |
 
@@ -148,6 +149,55 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
+
+## L'app legge poco dal Cloud (versione 199)
+
+Il 22 dicembre, il giorno dopo la 198, le 50.000 letture gratuite erano di nuovo finite prima
+delle 8 del mattino. I widget ormai leggono poco: restava l'app. La copia di Firestore vive in
+memoria, quindi **a ogni apertura da zero si rileggevano tutte le corse e tutti i turni**, una
+lettura per riga, su ogni dispositivo; e iOS chiude spesso le app in secondo piano.
+
+- **L'archivio intero si legge una volta al giorno** per dispositivo. Nelle altre aperture si
+  ascoltano gli ultimi otto giorni, e ogni tre ore dal primo del mese scorso.
+- **Un elenco parziale non cancella niente.** Se manca una riga recente si chiede al Cloud
+  quel documento: può essere stato tolto, oppure spostato a una data vecchia.
+- **Le righe vecchie si contano** (una lettura ogni mille): se il numero non è quello del
+  telefono si rilegge tutto. Si fa all'apertura e, ad app aperta, ogni ora.
+- **Il limite**: una riga vecchia *corretta* su un altro dispositivo, senza che cambi il numero,
+  arriva con la lettura del giorno dopo. Prima di stampare un mese vecchio appena corretto
+  altrove: `Gestione → Backup e impostazioni` → **Rileggi tutto dal Cloud**.
+- **Correggere una riga vecchia** chiede prima al Cloud com'è adesso e cambia solo i campi
+  toccati, così non rimette sopra un importo già corretto dal Mac. Senza campo si salva com'è.
+- Primo accesso, altro account, telefono vuoto, disco pieno e rientro dopo un'uscita leggono
+  tutto, come prima.
+
+Non cambiano regole, configurazione, versione di Firebase, percorsi, formato dei dati e backup.
+Di nuovo c'è solo un appunto del telefono, `taxi_letture_cloud` (quando ha letto l'ultima volta).
+
+**Prove**: `testLettureCloud.mjs`, col Cloud finto che ora conta le letture: con 410 righe una
+riapertura passa da oltre 410 letture a 17. Il numero vero si vede solo dalla console Firebase.
+
+## La corsa dal comando rapido (l'app resta alla 198)
+
+Il titolare voleva registrare una corsa da Comandi Rapidi di Apple: incasso, pagamento e
+tratta, senza aprire TaxiManager. Un comando rapido non può scrivere nell'archivio di una PWA;
+Scriptable, che c'è già per il widget, può scrivere sul Cloud. Il programma è
+`widget-iphone/NuovaCorsa.js`, le istruzioni in `widget-iphone/COMANDO-RAPIDO.md`.
+`index.html` e `sw.js` non cambiano, quindi il numero di versione resta quello.
+
+- **Crea e basta**: ogni corsa è un documento nuovo in `taxi_records`, con gli stessi campi
+  del tasto veloce. Mai una modifica o una cancellazione. Regole, percorso e formato dei dati
+  non cambiano.
+- **La stessa giornata dell'app**: turno di notte, capodanno, giorni di riposo.
+- **Sopra i 300 €** serve ripetere il comando; un importo che si legge in due modi si rifiuta.
+- **Senza campo** la corsa resta sul telefono e parte la volta dopo, con la sua ora e un
+  identificativo fissato all'inizio: anche se si perde solo la risposta non nasce un doppione.
+- **Fuori turno** salva e lo dice: il blocco del registro serve contro i tocchi per sbaglio, e
+  tre domande con risposta non lo sono.
+
+**Prove**: `testNuovaCorsa.mjs`, che confronta la riga creata con quella scritta da
+`corsaLampo()` nella pagina vera. Scriptable e Firestore sono imitati: il giro sull'iPhone lo
+prova il titolare con una corsa da 1 €.
 
 ## I widget leggono poco (versione 198)
 

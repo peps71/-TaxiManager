@@ -106,6 +106,8 @@ titolo "giornata migliore e peggiore"; giro testRecordGiornate.mjs
 titolo "giorno aperto nel calendario"; giro testGiornoAperto.mjs
 titolo "app Android piu' stretta";   giro testAppAndroid.mjs
 titolo "widget iPhone con Scriptable"; giro testWidgetIphone.mjs
+titolo "poche letture dal Cloud"; giro testLettureCloud.mjs
+titolo "corsa dal comando rapido"; giro testNuovaCorsa.mjs
 titolo "turno di notte e cambio d'ora"; giro testNotte.mjs
 titolo "ore del turno";           giro testOreTurno.mjs
 titolo "navigazione da tastiera"; giro testTastiera.mjs
