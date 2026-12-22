@@ -391,35 +391,74 @@ await caso('poche letture: giorni passati ricordati, riposo, Cloud al limite', a
   c('lunedi\': solo la giornata, settimana = oggi (100,00 €)', b2.length === 1 && b2[0].includes('"EQUAL"') && (S2.testi.join().match(/100,00 €/g) || []).length === 2, { b2, t: S2.testi });
   c('fuori turno: ridisegno fra un\'ora', Math.round((w.refreshAfterDate - new Date('2026-12-21T12:00:00')) / 60000) === 60, w.refreshAfterDate);
 
-  // Cloud al limite (429): numeri di prima, ora di ripartenza, nessuna domanda fino ad allora
+  // Il Cloud dice «limite» (429): numeri di prima, e si riprova presto. Il
+  // 22/12/2026 il widget restava fermo fino alle 9 del giorno dopo.
+  const dopo = (min) => new Date(ORA.getTime() + min * 60000);
   cloud(S, { turni: TURNI, movimenti: MOV2, query: 429 });
   invecchia(S, 11 * 60000); S.testi.length = 0; S.richieste.length = 0;
   w = await W.preparaWidget(ORA);
-  c('Cloud al limite: restano i numeri, «Cloud fermo fino alle 09:00»', testo().includes('145,50 €') && testo().includes('Cloud fermo fino alle 09:00') && !testo().includes('non raggiungibile'), testo());
-  const ripartenza = new Date('2026-12-23T09:00:00').getTime();
-  c('...ridisegno chiesto alla ripartenza (09:02)', w.refreshAfterDate.getTime() === ripartenza + 2 * 60000, w.refreshAfterDate);
-  invecchia(S, 11 * 60000); S.testi.length = 0; S.richieste.length = 0;
-  await W.preparaWidget(ORA);
-  c('...fino alla ripartenza nessuna domanda al Cloud', S.richieste.length === 0 && testo().includes('Cloud fermo'), S.richieste.length);
-  S.richieste.length = 0;
-  cloud(S, { turni: TURNI, movimenti: MOV2 });
-  await W.preparaWidget(ORA, true);
-  c('...aperto a mano si riprova lo stesso', S.richieste.length > 0, S.richieste.length);
-  invecchia(S, 11 * 60000); S.testi.length = 0; S.richieste.length = 0;
-  await W.preparaWidget(ORA);
-  c('...e se riesce il limite sparisce: il giro dopo rilegge, niente «Cloud fermo»', S.richieste.length > 0 && !testo().includes('Cloud fermo') && ![...S.file.keys()].some(k => k.includes('limite')), testo());
-  // un limite lontano piu' di un giorno (orologio sbagliato) non si prende per buono
-  S.file.set('/doc/taximanager-widget-limite.json', JSON.stringify({ uid: 'uid-prova', fino: ORA.getTime() + 3 * 86400000 }));
+  const hm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  c('429: restano i numeri, «riprovo» fra un quarto d\'ora', testo().includes('145,50 €') && testo().includes('Cloud occupato, riprovo alle ' + hm(dopo(15))) && !testo().includes('non raggiungibile'), testo());
+  c('...ridisegno chiesto per allora', w.refreshAfterDate.getTime() === dopo(16).getTime(), w.refreshAfterDate);
+  S.testi.length = 0; S.richieste.length = 0;
+  await W.preparaWidget(dopo(14));
+  c('...prima di allora nessuna domanda', S.richieste.length === 0 && testo().includes('Cloud occupato'), S.richieste.length);
+  const fino = () => (JSON.parse(S.file.get('/doc/taximanager-widget-limite.json')).fino - ORA.getTime()) / 60000;
+  await W.preparaWidget(dopo(16)); const f2 = fino(); await W.preparaWidget(dopo(47)); const f3 = fino(); await W.preparaWidget(dopo(108)); const f4 = fino();
+  c('...poi mezz\'ora, un\'ora, e mai di piu\'', [f2, f3, f4].join() === '46,107,168', [f2, f3, f4]);
+  const presto = new Date('2026-12-23T08:40:00'); S.file.delete('/doc/taximanager-widget-limite.json');
+  for (let i = 0; i < 3; i++) await W.preparaWidget(presto, false, true);
+  c('...mai oltre la ripartenza delle 9', new Date(JSON.parse(S.file.get('/doc/taximanager-widget-limite.json')).fino).getHours() === 9);
+  S.file.delete('/doc/taximanager-widget-limite.json'); await W.preparaWidget(ORA);
+  cloud(S, { turni: TURNI, movimenti: MOV2 }); S.richieste.length = 0; S.testi.length = 0;
+  await W.preparaWidget(dopo(1), false, true);
+  c('col tasto ↻ si legge subito, e il fermo sparisce', S.richieste.length === 2 && !testo().includes('occupato') && ![...S.file.keys()].some(k => k.includes('limite')), S.richieste.length);
+  c('...solo la giornata: i giorni passati restano buoni', corpiMov().length === 1 && corpiMov()[0].includes('"EQUAL"'), corpiMov());
+  // il fermo fino a domani scritto dalla versione di prima non vale piu'
+  S.file.set('/doc/taximanager-widget-limite.json', JSON.stringify({ uid: 'uid-prova', fino: ORA.getTime() + 20 * 3600000 }));
   invecchia(S, 11 * 60000); S.richieste.length = 0;
   await W.preparaWidget(ORA);
-  c('limite assurdo (fra 3 giorni): si legge lo stesso', S.richieste.length > 0, S.richieste.length);
+  c('il fermo lungo di prima non vale piu\': si legge', S.richieste.length > 0, S.richieste.length);
+  const voce = await W.aggiornaAVoce(ORA);
+  c('dal comando rapido: i numeri in una frase', /^(Oggi|Giornata del \d\d\/\d\d:) [\d.,]+ €, \d+ cors[ae]\. Settimana 145,50 €, \d+ corse\.$/.test(voce), voce);
+  // il tasto ↻: solo dove iOS accetta due tocchi, e il resto apre l'app
+  const link = []; const SW = { ...S, URLScheme: { forRunningScript: () => 'scriptable:///run/TaxiManager' } };
+  const avvia = async (prova, config, args) => {
+    globalThis.__taximanagerProva = prova; const usc = { voce: null, widget: 0, avvisi: 0, mostrato: 0 };
+    const Pila = () => ({ addText: () => ({ rightAlignText() {}, centerAlignText() {} }), addSpacer() {}, layoutVertically() {}, layoutHorizontally() {}, setPadding() {}, async presentMedium() { usc.mostrato++; },
+      addStack() { return Pila(); }, set url(u) { link.push(u); } });
+    const amb = { ...SW, Keychain: S.Keychain, FileManager: S.FileManager, Color: S.Color, Font: S.Font, Request: S.Request, ListWidget: class { constructor() { return Pila(); } }, config, args,
+      Script: { setWidget() { usc.widget++; }, setShortcutOutput(x) { usc.voce = x; }, complete() {} }, Alert: class { addAction() {} addCancelAction() {} async presentAlert() { usc.avvisi++; return -1; } }, Pasteboard: {} };
+    const nomi = ['Keychain', 'FileManager', 'ListWidget', 'Color', 'Font', 'config', 'args', 'Request', 'Script', 'Alert', 'Pasteboard', 'URLScheme'];
+    await new (Object.getPrototypeOf(async function () {}).constructor)(...nomi, WIDGET)(...nomi.map(n => amb[n]));
+    globalThis.__taximanagerProva = true; return usc;
+  };
+  let a = await avvia(false, { runsInWidget: true, widgetFamily: 'medium' }, {});
+  c('widget medio: tocco ↻ e tocco per l\'app', a.widget === 1 && link.join() === 'https://peps71.github.io/-TaxiManager/,scriptable:///run/TaxiManager?aggiorna=1', link);
+  link.length = 0; await avvia(false, { runsInWidget: true, widgetFamily: 'small' }, {});
+  c('widget piccolo: un tocco solo', link.length === 1, link);
+  a = await avvia(false, { runsInApp: true }, { queryParameters: { aggiorna: '1' } });
+  c('dal tasto ↻: mostra i numeri, senza menu', a.mostrato === 1 && a.avvisi === 0, a);
+  a = await avvia(false, { runsInApp: true }, { queryParameters: {} });
+  c('aperto a mano: il menu di sempre', a.avvisi === 1, a);
+  a = await avvia(false, { runsInApp: false }, { shortcutParameter: null });
+  c('dal comando rapido: una frase, senza finestre', typeof a.voce === 'string' && a.voce.includes('Settimana') && a.avvisi === 0, a);
+  cloud(S, { turni: TURNI, movimenti: MOV2, query: 429 }); invecchia(S, 11 * 60000);
+  const voce2 = await W.aggiornaAVoce(ORA);
+  c('...e se il Cloud dice no lo dice, con l\'ora dei numeri', voce2.startsWith('Il Cloud non risponde. Numeri delle '), voce2);
+  S.chiavi.set('taximanager_widget_nascosti', 'si');
+  const voce3 = await W.aggiornaAVoce(ORA); S.chiavi.delete('taximanager_widget_nascosti');
+  c('...importi nascosti: a voce solo le corse', !voce3.includes('€') && /Settimana \d+ corse/.test(voce3), voce3);
+  cloud(S, { turni: TURNI, movimenti: MOV2, query: 403 });
+  const voce4 = await W.aggiornaAVoce(ORA);
+  c('...codice rifiutato: lo dice, senza numeri', voce4.startsWith('Il Cloud rifiuta il codice') && !voce4.includes('€'), voce4);
 
   // al limite senza numeri di prima, e il limite sul gettone
   const S3 = scriptable(); S3.chiavi.set('taximanager_widget_codice', CODICE);
   S3.rete = (req) => req.url.includes('securetoken') ? { stato: 429, json: { error: { message: 'QUOTA_EXCEEDED' } } } : { stato: 200, json: [] };
   const W3 = await carica(S3); await W3.preparaWidget(ORA);
   const t3 = S3.testi.join(' | ');
-  c('limite anche sul gettone: non e\' «Codice da rifare»', t3.includes('Cloud al limite di oggi: riparte alle') && !t3.includes('Codice da rifare'), t3);
+  c('limite anche sul gettone: non e\' «Codice da rifare»', t3.includes('Cloud occupato: riprovo alle') && !t3.includes('Codice da rifare'), t3);
 
   // la ripartenza: mezzanotte in California
   const rip = (iso) => { const d = new Date(W.ripartenzaLimite(new Date(iso).getTime())); return `${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };

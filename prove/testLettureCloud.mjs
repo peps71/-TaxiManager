@@ -1,14 +1,14 @@
 // POCHE LETTURE DAL CLOUD (versione 199)
 // Il 21 e il 22 dicembre 2026 il Cloud si e' fermato: finite le 50.000
 // letture gratuite del giorno. A ogni apertura da zero l'app rileggeva tutto
-// l'archivio. Ora, dopo una lettura intera, per un giorno ascolta solo le
+// l'archivio. Ora, dopo una lettura intera, per una settimana ascolta solo le
 // righe recenti. Questa prova difende il risparmio e, soprattutto, che non
 // si perda e non resti indietro niente:
 //  - quante letture costano la prima apertura e le successive;
 //  - le righe vecchie restano sul telefono, anche se l'elenco non le ha;
 //  - una riga tolta sul Mac sparisce, una spostata a una data vecchia no;
-//  - righe vecchie aggiunte o tolte sul Mac si vedono dal conto; corrette, il
-//    giorno dopo o col tasto;
+//  - righe vecchie aggiunte o tolte sul Mac si vedono dal conto, gli importi
+//    corretti dalla somma, il resto entro la settimana o col tasto;
 //  - corse senza campo, disco pieno, uscita, altro account, archivio azzerato.
 // Cloud finto di prove/_finto/: quello vero non si tocca.
 import { fileURLToPath } from 'node:url';
@@ -108,11 +108,14 @@ await caso('quanto costa aprire', async () => {
   c('ascolta gli ultimi otto giorni', s.ascolti.includes('taxi_records data>=2026-12-14') && s.ascolti.includes('taxi_shifts data>=2026-12-14'), s.ascolti);
   c('non riscrive niente sul Cloud', s.scritte.length === 0, s.scritte.slice(0, 3));
   await ora(4); await apri(); s = await stato();
-  c(`dopo quattro ore dal primo del mese scorso: ${s.letture} letture`, s.ascolti.includes('taxi_records data>=2026-11-01') && s.letture < 100 && s.n === 350, s);
-  await ora(5); await apri(); s = await stato();
-  c('e per tre ore di nuovo otto giorni', s.ascolti.includes('taxi_records data>=2026-12-14'), s.ascolti);
+  c(`dopo quattro ore ancora otto giorni: ${s.letture} letture`, s.ascolti.every(x => x.includes('2026-12-14')) && s.letture < 40, s.ascolti);
   await ora(24.5); await apri(); s = await stato();
-  c('dopo un giorno rilegge tutto', intere(s) === 2 && s.n === 350, s.ascolti);
+  c(`dopo un giorno dal primo del mese scorso: ${s.letture} letture, non tutto`, s.ascolti.includes('taxi_records data>=2026-11-01') && s.letture < 120 && intere(s) === 0 && s.n === 350, s);
+  c('...e poi si stringe agli otto giorni', s.ascolti[s.ascolti.length - 1].includes('2026-12-15'), s.ascolti);
+  await ora(25); await apri(); s = await stato();
+  c('...e per un giorno resta li\'', s.ascolti.every(x => x.includes('2026-12-15')), s.ascolti);
+  await ora(24 * 7 + 1); await apri(); s = await stato();
+  c('dopo una settimana rilegge tutto', intere(s) === 2 && s.n === 350, s.ascolti);
   c('telefono e Cloud uguali', await uguali());
 });
 
@@ -137,11 +140,13 @@ await caso('quello che cambia sul Mac, a telefono chiuso', async () => {
   await dalMac([['vv', corsa('vv', '2026-02-02', 8)]]); await ora(2); await apri();
   c('vecchia aggiunta: arriva subito', (await riga('vv')) !== null && await uguali());
 
-  await dalMac([['v9', corsa('v9', giorno(69), 77)]]); await ora(2.5); await apri();
-  c('vecchia corretta: per ora no (il limite dichiarato)', (await riga('v9')).importo === 10);
+  await dalMac([['v9', corsa('v9', giorno(69), 77)]]); await ora(2.5); await apri(); await p.waitForTimeout(3400);
+  c('vecchia con l\'importo corretto: la somma non torna e arriva', (await riga('v9')).importo === 77 && await uguali());
+  await dalMac([['v9', corsa('v9', giorno(69), 77, { metodo: 'Contanti' })]]); await ora(2.8); await apri(); await p.waitForTimeout(3400);
+  c('vecchia a cui cambia solo il pagamento: per ora no (il limite dichiarato)', (await riga('v9')).metodo === 'POS' && intere(await stato()) === 0);
   await p.evaluate(() => switchTab('cloud')); await p.waitForTimeout(200);
   await p.locator('button[onclick="rileggiTutto()"]').click(); await p.waitForTimeout(400);
-  c('col tasto «Rileggi tutto dal Cloud» arriva', (await riga('v9')).importo === 77 && await uguali());
+  c('col tasto «Rileggi tutto dal Cloud» arriva', (await riga('v9')).metodo === 'Contanti' && await uguali());
   s = await stato();
   c('e poi torna ai recenti', s.ascolti[s.ascolti.length - 1].includes('data>='), s.ascolti);
 });
@@ -166,10 +171,54 @@ await caso('ad app aperta', async () => {
   await p.evaluate(() => deleteRecordFromCloud('v20')); await p.waitForTimeout(300);
   c('scritte e tolte da qui, recenti e vecchie: uguali', await uguali() && (await riga('q1')) !== null && (await riga('v20')) === null);
   // l'app resta aperta oltre il giorno
-  await ora(26);
+  await ora(24 * 7 + 2);
   const prima = (await stato()).ascolti.length;
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(400);
-  c('ripresa dopo un giorno: rilegge tutto', (await stato()).ascolti.slice(prima).includes('taxi_records'), (await stato()).ascolti);
+  c('ripresa dopo una settimana: rilegge tutto', (await stato()).ascolti.slice(prima).includes('taxi_records'), (await stato()).ascolti);
+});
+
+await caso('conti che non tornano mai, e il contatore', async () => {
+  await semina(); await apri();
+  await p.evaluate(() => { localStorage.__sommaStorta = '5'; });
+  const viste = [];
+  for (const h of [1, 2, 3]) { await ora(h); await dalMac([['nn' + h, corsa('nn' + h, giorno(0), 7 + h)]]); await apri(); await p.waitForTimeout(3400); viste.push(intere(await stato())); }
+  c('una somma storta fa rileggere tutto una volta sola, anche riaprendo con corse nuove', viste.join() === '2,0,0', viste);
+  await p.evaluate(() => { localStorage.removeItem('__sommaStorta'); }); await ora(4); await apri();
+  c('...tornati i conti, l\'appunto si toglie', !(await stato()).note.per.taxi_records.visto, (await stato()).note);
+  await dalMac([['v11', corsa('v11', giorno(71), 15)]]); await ora(4.2); await apri();
+  await p.evaluate((k) => { const o = JSON.parse(localStorage.__cloud); o[k].importo = 10; localStorage.__cloud = JSON.stringify(o); }, BASE + 'taxi_records/v11'); await p.waitForTimeout(3400);
+  c('...una differenza di un momento non fa rileggere niente', intere(await stato()) === 0, (await stato()).ascolti);
+  // prima apertura del giorno: mesi, otto giorni e subito il controllo
+  await semina(); await apri();
+  await dalMac([['v12', corsa('v12', giorno(72), 77)], ['v13', null]]); await ora(25); await apri(); await p.waitForTimeout(300);
+  c('prima apertura del giorno: vecchia tolta e vecchia corretta arrivano', (await riga('v13')) === null && (await riga('v12')).importo === 77 && await uguali());
+  // due di fila con lo stesso scarto
+  await semina(); await apri(); const arrivate = [];
+  for (const [h, id, imp] of [[1, 'k1', 9], [2, 'k2', 9]]) { await dalMac([[id, corsa(id, '2026-02-02', imp)]]); await ora(h); await apri(); await p.waitForTimeout(200); arrivate.push(!!(await riga(id))); }
+  for (const [h, id] of [[3, 'v15'], [4, 'v16']]) { await dalMac([[id, corsa(id, giorno(60 + Number(id.slice(1))), 15)]]); await ora(h); await apri(); await p.waitForTimeout(3400); arrivate.push((await riga(id)).importo === 15); }
+  c('due aggiunte e due correzioni uguali, una alla volta: arrivano tutte', arrivate.every(Boolean) && await uguali(), arrivate);
+  // il foglio per il commercialista
+  await semina(); await apri(); await ora(2); await apri();
+  await p.evaluate(() => switchTab('report')); await p.waitForTimeout(300);
+  c('foglio per il commercialista: letto da poco, non rilegge', intere(await stato()) === 0);
+  await dalMac([['v14', corsa('v14', giorno(74), 10, { data: '2025-12-31' })]]); await p.evaluate(() => localStorage.setItem('taxi_tab', 'giornata')); await ora(26); await apri();
+  await p.evaluate(() => switchTab('report')); await p.waitForTimeout(400);
+  c('...oltre un giorno: rilegge, e la data cambiata arriva', intere(await stato()) === 2 && (await riga('v14')).data === '2025-12-31' && await uguali(), (await stato()).ascolti);
+  await p.evaluate(() => switchTab('giornata'));
+  // ad app aperta: i mesi una volta al giorno
+  await semina(); await apri(); await ora(1); await apri();
+  await ora(30); const prima = (await stato()).ascolti.length;
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300);
+  const nuovi = (await stato()).ascolti.slice(prima);
+  c('ripresa dopo un giorno: i mesi, non tutto, e poi otto giorni', nuovi.includes('taxi_records data>=2026-11-01') && nuovi[nuovi.length - 1].includes('2026-12-15') && nuovi.every(x => x.includes(' ')), nuovi);
+  await semina(); await apri();
+  const conto = () => p.evaluate(() => JSON.parse(localStorage.taxi_letture_conto || '{}'));
+  let k = await conto();
+  c('il contatore: tutto l\'archivio', k.giorno === '2026-12-22' && k.per.Movimenti === 350 && k.per.Turni === 60, k);
+  await p.evaluate(() => switchTab('cloud')); await p.waitForTimeout(200);
+  c('...e si legge nella scheda Cloud', /almeno 410 righe \(Movimenti 350, Turni 60\)/.test(await p.locator('#cloud-letture').innerText()), await p.locator('#cloud-letture').innerText());
+  await ora(22); await apri(); k = await conto();
+  c('...e alle nove del mattino riparte', k.giorno === '2026-12-23' && k.per.Movimenti < 60, k);
 });
 
 await caso('senza campo e disco pieno', async () => {

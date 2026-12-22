@@ -51,13 +51,18 @@ const FILE_COPIA = 'taximanager-widget-ultimo.json';
 //    o subito se lo si apre in Scriptable;
 //  - si fa ridisegnare ogni quarto d'ora solo a turno in corso, se no ogni ora;
 //  - non rilegge se l'ultima lettura ha meno di 10 minuti;
-//  - con il Cloud al limite aspetta la ripartenza (mezzanotte in California).
+//  - se il Cloud dice «limite» (429) riprova dopo un quarto d'ora, poi mezz'ora,
+//    poi ogni ora, mai oltre la ripartenza (mezzanotte in California). Un 429
+//    puo' essere un no del momento: il 22/12/2026 il widget lo prendeva per la
+//    fine del giorno e restava fermo fino alle 9 di domani. Una richiesta
+//    rifiutata non costa letture.
 const FILE_PASSATI = 'taximanager-widget-settimana.json';
 const FILE_QUOTA = 'taximanager-widget-limite.json';
 const PASSATI_VALIDI_MS = 6 * 3600000;
 const PASSATI_VALIDI_PRESTO_MS = 3600000;   // nelle prime 3 ore della giornata
 const PRIME_ORE_MS = 3 * 3600000;
-const LIMITE_MAX_MS = 25 * 3600000;          // un limite piu' lontano e' un orologio sbagliato
+const PAUSE_LIMITE_MS = [15 * 60000, 30 * 60000, 3600000];
+const LIMITE_MAX_MS = 3600000;               // piu' lontano: orologio sbagliato, o l'attesa lunga di prima
 const RIPOSO_MS = 10 * 60000;
 const OGNI_IN_TURNO_MS = 15 * 60000;
 const OGNI_FUORI_TURNO_MS = 60 * 60000;
@@ -217,12 +222,17 @@ class Fermo extends Error {
     constructor(motivo, dettaglio) { super(dettaglio || motivo); this.motivo = motivo; }
 }
 
+// Un comando rapido non puo' aspettare a lungo: iOS lo ferma (come in
+// NuovaCorsa.js). Per il widget non c'e' scadenza.
+let scadenza = Infinity;
 async function chiedi(url, metodo, corpo, intestazioni) {
+    const restano = (scadenza - Date.now()) / 1000;
+    if (restano < 1) throw new Fermo('rete', 'tempo finito');
     const r = new Request(url);
     r.method = metodo;
     r.headers = intestazioni || {};
     if (corpo !== undefined) r.body = corpo;
-    r.timeoutInterval = 20;
+    r.timeoutInterval = Math.min(scadenza === Infinity ? 20 : 8, restano);
     let risposta;
     try { risposta = await r.loadJSON(); }
     catch (e) { throw new Fermo('rete', String(e && e.message || e)); }
@@ -383,26 +393,29 @@ function oraBreve(ms, ora) {
     return isoDi(d) === isoDi(ora) ? hm : `${due(d.getDate())}/${due(d.getMonth() + 1)} ${hm}`;
 }
 
+// Com'e' andata l'ultima volta: la frase del comando rapido parte da qui.
+let ultimoEsito = null;
 function disegna({ r, quando, stato, nascosti, famiglia, ora, riparte }) {
     const w = new ListWidget();
     w.url = SITO;
     // iOS decide quando ridisegnare (e spesso aspetta di piu'): si chiede
-    // ogni quarto d'ora a turno in corso, ogni ora fuori turno, alla
-    // ripartenza con il Cloud al limite.
-    const fra = stato === 'quota' && riparte ? Math.max(riparte - ora.getTime(), 0) + 2 * 60000
+    // ogni quarto d'ora a turno in corso, ogni ora fuori turno, al prossimo
+    // tentativo se il Cloud ha detto di no.
+    const fra = stato === 'quota' && riparte ? Math.max(riparte - ora.getTime(), 0) + 60000
         : stato === 'ok' && r && !r.vivo ? OGNI_FUORI_TURNO_MS : OGNI_IN_TURNO_MS;
     w.refreshAfterDate = new Date(ora.getTime() + fra);
     const imp = (x) => nascosti ? '€ ****' : euro(x);
     const alle = riparte ? `${due(new Date(riparte).getHours())}:${due(new Date(riparte).getMinutes())}` : '';
     const nota = stato === 'ok' ? `agg. ${oraBreve(quando, ora)}`
         : stato === 'rete' && r ? `agg. ${oraBreve(quando, ora)} · senza rete`
-        : stato === 'quota' && r ? `agg. ${oraBreve(quando, ora)} · Cloud fermo fino alle ${alle}`
-        : stato === 'quota' ? `Cloud al limite di oggi: riparte alle ${alle}`
+        : stato === 'quota' && r ? `agg. ${oraBreve(quando, ora)} · Cloud occupato, riprovo alle ${alle}`
+        : stato === 'quota' ? `Cloud occupato: riprovo alle ${alle}`
         : stato === 'codice' ? 'Codice da rifare: apri Scriptable'
         : stato === 'rifiutato' ? 'Il Cloud rifiuta il codice: rifallo'
         : stato === 'chiave' ? 'Chiave del progetto limitata'
         : stato === 'manca' ? 'Da collegare: apri Scriptable'
         : 'Cloud non raggiungibile';
+    ultimoEsito = { r, quando, stato, nascosti, nota };
     // Oggi non e' la giornata di lavoro (lettura di notte col turno di ieri
     // ancora aperto): si dice quale giorno e'.
     const etichettaOggi = r && r.giorno !== isoDi(ora) ? `Giornata ${r.giorno.slice(8, 10)}/${r.giorno.slice(5, 7)}` : 'Oggi';
@@ -425,8 +438,19 @@ function disegna({ r, quando, stato, nascosti, famiglia, ora, riparte }) {
 
     w.backgroundColor = C.fondo;
     w.setPadding(12, 14, 12, 14);
-    const testa = w.addText('TaxiManager');
+    const tocchi = famiglia !== 'small' && typeof URLScheme !== 'undefined';
+    const cima = tocchi ? w.addStack() : w;
+    if (tocchi) cima.layoutHorizontally();
+    const testa = cima.addText('TaxiManager');
     testa.font = Font.heavySystemFont(13); testa.textColor = C.giallo;
+    // ↻: apre Scriptable e rilegge subito. Nella misura piccola iOS vuole un
+    // tocco solo per tutto il widget, che resta quello che apre l'app.
+    if (tocchi) {
+        cima.addSpacer();
+        const tasto = cima.addStack(); tasto.setPadding(0, 16, 4, 4);
+        tasto.url = ((u) => u + (u.includes('?') ? '&' : '?') + 'aggiorna=1')(URLScheme.forRunningScript());
+        const g = tasto.addText('↻ Aggiorna'); g.font = Font.semiboldSystemFont(13); g.textColor = C.testo;
+    }
     w.addSpacer(6);
 
     if (!r) {
@@ -465,7 +489,9 @@ function disegna({ r, quando, stato, nascosti, famiglia, ora, riparte }) {
 
 // «forza»: aperto a mano in Scriptable. Si rilegge tutto, anche i giorni
 // passati (una correzione di ieri si vede subito) e anche col Cloud al limite.
-async function preparaWidget(ora, forza) {
+// «subito»: chiesto dal tasto ↻ o da un comando rapido. Si legge adesso,
+// senza aspettare, ma i giorni passati ricordati restano buoni.
+async function preparaWidget(ora, forza, subito) {
     const codice = codiceSalvato();
     const famiglia = (typeof config !== 'undefined' && config.widgetFamily) || 'medium';
     const nascosti = nascostiScelti(famiglia);
@@ -473,9 +499,9 @@ async function preparaWidget(ora, forza) {
     const copia = leggiCopia();
     const copiaMia = copia && copia.uid === codice.uid ? copia : null;
     const adesso = Date.now();
-    if (!forza) {
-        // Il Cloud e' al limite: fino alla ripartenza non si chiede niente.
-        const limite = leggiFile(FILE_QUOTA);
+    const limite = leggiFile(FILE_QUOTA);
+    if (!forza && !subito) {
+        // Il Cloud ha appena detto di no: fino al prossimo tentativo non si chiede.
         if (limite && limite.uid === codice.uid && ora.getTime() < limite.fino && limite.fino - ora.getTime() <= LIMITE_MAX_MS)
             return disegna({ r: copiaMia ? copiaMia.r : null, quando: copiaMia ? copiaMia.quando : 0, stato: 'quota', riparte: limite.fino, nascosti, famiglia, ora });
         // Letto da poco (iOS a volte ridisegna di fila): bastano i numeri di
@@ -498,11 +524,25 @@ async function preparaWidget(ora, forza) {
         const tieni = (motivo === 'rete' || motivo === 'quota') && copiaMia;
         let riparte = 0;
         if (motivo === 'quota') {
-            riparte = ripartenzaLimite(ora.getTime());
-            scriviFile(FILE_QUOTA, { uid: codice.uid, fino: riparte });
+            const volte = limite && limite.uid === codice.uid && Number.isInteger(limite.volte) && limite.volte > 0 ? limite.volte : 0;
+            riparte = Math.min(ora.getTime() + PAUSE_LIMITE_MS[Math.min(volte, PAUSE_LIMITE_MS.length - 1)], ripartenzaLimite(ora.getTime()));
+            scriviFile(FILE_QUOTA, { uid: codice.uid, fino: riparte, volte: volte + 1 });
         }
         return disegna({ r: tieni ? copiaMia.r : null, quando: tieni ? copiaMia.quando : 0, stato: motivo, riparte, nascosti, famiglia, ora });
     }
+}
+
+// Per il comando rapido «Aggiorna»: legge, tiene i numeri per il widget e
+// risponde con una frase.
+async function aggiornaAVoce(ora) {
+    scadenza = Date.now() + 20000;
+    try { await preparaWidget(ora, false, true); } finally { scadenza = Infinity; }
+    const { r, quando, stato, nascosti, nota } = ultimoEsito;
+    if (!r) return nota + '.';
+    // Con gli importi nascosti non si leggono ad alta voce: c'e' il cliente.
+    const parte = (nome, s) => nascosti ? `${nome} ${corseTesto(s.corse)}` : `${nome} ${euro(s.incasso)}, ${corseTesto(s.corse)}`;
+    const testo = `${parte(r.giorno === isoDi(ora) ? 'Oggi' : `Giornata del ${r.giorno.slice(8, 10)}/${r.giorno.slice(5, 7)}:`, r.oggi)}. ${parte('Settimana', r.settimana)}.`;
+    return stato === 'ok' ? testo : `Il Cloud non risponde. Numeri delle ${oraBreve(quando, ora)}: ${testo}`;
 }
 
 async function avviso(titolo, testo, tasti) {
@@ -542,13 +582,22 @@ async function menu() {
 
 // Per la prova automatica (prove/testWidgetIphone.mjs): i conti si
 // possono chiamare da fuori. Dentro Scriptable non cambia niente.
-globalThis.__taximanagerWidget = { importoDi, oreFinora, giornoDiLavoro, turnoVivo, lunediDi, riepilogo, sommaPassati, ripartenzaLimite, euro, leggiCodice, preparaWidget, disegna };
+globalThis.__taximanagerWidget = { importoDi, oreFinora, giornoDiLavoro, turnoVivo, lunediDi, riepilogo, sommaPassati, ripartenzaLimite, euro, leggiCodice, preparaWidget, disegna, aggiornaAVoce };
 
 if (!globalThis.__taximanagerProva) {
     if (config.runsInWidget || config.runsInAccessoryWidget) {
         Script.setWidget(await preparaWidget(new Date()));
+    } else if (!config.runsInApp) {
+        Script.setShortcutOutput(await aggiornaAVoce(new Date()));
+    } else if (args.queryParameters && args.queryParameters.aggiorna && codiceSalvato()) {
+        await (await preparaWidget(new Date(), false, true)).presentMedium();
     } else {
         await menu();
     }
     Script.complete();
 }
+
+// ============================================================
+//  FINE DEL PROGRAMMA. Se in Scriptable non vedi questa riga, il
+//  testo e' stato copiato a meta': ricopialo tutto.
+// ============================================================

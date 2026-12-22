@@ -1,6 +1,6 @@
-# «Nuova corsa» da Comandi Rapidi di Apple
+# «Tassametro»: la corsa da Comandi Rapidi di Apple
 
-Un comando rapido chiede **incasso**, **pagamento** e **tratta** e registra la corsa in
+Con una frase sola (**incasso**, **pagamento** e, se serve, **tratta**) si registra la corsa in
 TaxiManager senza aprirlo. Il lavoro lo fa il programma `NuovaCorsa.js` dentro l'app gratuita
 **Scriptable**, la stessa del widget: Comandi Rapidi da solo non può scrivere in TaxiManager.
 
@@ -20,46 +20,59 @@ accesso è lo stesso e non si incolla di nuovo.
 
 ## 2. Il comando rapido
 
-Nell'app **Comandi Rapidi** tocca **+** e chiama il comando **Nuova corsa**. Le azioni si
+Una domanda sola: si dice tutto in una frase, in quest'ordine: **incasso, subito dopo il
+pagamento** e, se serve, la tratta.
+
+Nell'app **Comandi Rapidi** tocca **+** e chiama il comando **Tassametro** («Nuova corsa» Siri non
+la capisce). Le azioni si
 trovano scrivendo il nome nella ricerca; secondo la versione di iOS il nome può cambiare di poco.
 
-1. **Richiedi input**: tipo **Numero**, domanda `Incasso?`. Tocca il risultato dell'azione e
-   rinominalo **Incasso**.
-2. **Elenco**: sette voci, scritte così: `Contanti`, `POS`, `Satispay`, `WeTaxi`, `Buoni`,
-   `Importi`, `Conto`. Metti in cima quelle che usi di più.
-3. **Scegli dall'elenco**: domanda `Pagamento?`. Rinomina il risultato **Pagamento**.
-4. **Richiedi input**: tipo **Testo**, domanda `Tratta? (anche vuota)`. Rinomina il risultato
-   **Tratta**.
-5. **Testo**: tre righe, una variabile per riga, in quest'ordine e senza altro:
+1. **Richiedi input**: tipo **Testo**, domanda `Dimmi la corsa`.
+2. **Run Script** (di Scriptable): script `NuovaCorsa`. Apri i dettagli con la freccetta: in
+   **Input Type** scegli **Text** e nella riga che compare metti la variabile **Richiedi input**
+   del passo 1. **Apri quando viene eseguita** va spento, se no a ogni
+   corsa si apre Scriptable. Nelle versioni vecchie di Scriptable
+   le voci si chiamano **Parameter** e **Run In App**.
+3. **Mostra risultato**: il risultato di Run Script (**Script Result**). Con Siri lo legge a voce.
 
-   ```
-   Incasso
-   Pagamento
-   Tratta
-   ```
+Così funziona già: se risponde «Ripeti», si richiama il comando. Per farsi rifare la domanda
+da solo, al posto del passo 3:
 
-   Sono le variabili dei passi 1, 3 e 4 (si scelgono sopra la tastiera), non le parole scritte.
-6. **Run Script** (di Scriptable): scegli lo script `NuovaCorsa` e apri i dettagli con la
-   freccetta. In **Input Type** scegli **Text** e nella riga che compare metti la variabile
-   **Testo** del passo 5 (icona gialla). **Apri quando viene eseguita** va spento. Nelle versioni
-   vecchie di Scriptable la voce si chiama **Parameter**, e l'altra **Run In App**.
-7. **Mostra risultato** (o **Mostra contenuto**): il risultato di Run Script (**Script Result**).
+3. **Se**: **Script Result** · **inizia con** · `Ripeti`.
+4. Dentro il «Se»: **Mostra risultato** con lo Script Result, poi **Esegui comando rapido** ›
+   **Tassametro** (sé stesso): rifà la domanda finché la frase è giusta.
+5. Sotto **Altrimenti**: **Mostra risultato** con lo Script Result.
 
-Nel passo 5 il pagamento è **Elemento selezionato** (icona azzurra), non **Elenco** (arancione):
-con l'elenco intero ogni corsa finirebbe in Contanti.
+Non aggiungere qui «Refresh All Widgets»: per aggiornare i widget apre Scriptable.
+
+### Cosa si può dire
+
+| Frase | Cosa salva |
+| --- | --- |
+| «ventitré e cinquanta POS» | 23,50 € · POS · Corsa #5 |
+| «venti euro contanti» | 20,00 € · Contanti · Corsa #5 |
+| «otto e mezzo Satispay aeroporto» | 8,50 € · Satispay · Aeroporto |
+| «quindici POS nessuna tratta» | 15,00 € · POS · Corsa #5 |
+| «annulla» | niente |
+
+Senza tratta la corsa prende il numero in sequenza. I pagamenti: contanti, POS (anche «carta» e
+«bancomat»), Satispay, WeTaxi, buoni, importi, conto. Se manca il pagamento, se i
+pagamenti o gli importi detti sono due, o se ti correggi a metà («20, anzi 25»), non salva niente
+e risponde **«Ripeti: …»**: ridì la frase intera. Nella tratta un numero si
+dice con la strada («via Roma 15», «via 20 Settembre»). Siri però può sentire un numero per un altro:
+ascolta sempre l'importo che rilegge.
+
+Il comando di prima, con tre domande e il testo su tre righe, continua a funzionare.
 
 La prima volta iOS chiede il permesso di usare Scriptable: **Consenti sempre**.
 
-Se la tratta non ti serve mai, salta il passo 4 e lascia due righe nel testo: la corsa si
-chiama «Corsa #5», come nell'app.
-
 **Dove metterlo:** schermata Home (Condividi › Aggiungi alla schermata Home), tasto Azione,
 tocco sul retro (Impostazioni › Accessibilità › Tocco › Tocco posteriore), oppure «Ehi Siri,
-Nuova corsa».
+Tassametro».
 
 ## 3. La prova
 
-Registra una corsa da **1,00 €** con tratta `prova`, guarda che compaia in TaxiManager con la
+Di' «un euro contanti prova», guarda che compaia in TaxiManager con la
 data giusta e poi **cancellala dall'app**.
 
 ## Cosa risponde
@@ -67,7 +80,9 @@ data giusta e poi **cancellala dall'app**.
 | Risposta | Cosa vuol dire |
 | --- | --- |
 | **Salvata: 23,50 € · POS · Corsa #5** | È sul Cloud. TaxiManager la mostra appena si collega. |
-| **In attesa: …** | Niente campo o Cloud fermo. La corsa è sul telefono e parte la prossima volta che usi il comando, con la sua data e la sua ora. **Non riscriverla.** Se dice «Potrebbe essere già arrivata» e vuoi annullarla, toglila sia da TaxiManager sia dallo script NuovaCorsa, se no torna. |
+| **In attesa: …** | Niente campo, Cloud fermo, o giornata incerta a letture finite. La corsa è sul telefono e parte la prossima volta che usi il comando, con la sua data e la sua ora. **Non riscriverla.** Se dice «Potrebbe essere già arrivata» e vuoi annullarla, toglila sia da TaxiManager sia dallo script NuovaCorsa, se no torna. |
+| **Salvata: … turni non controllati** | Le letture gratuite del giorno sono finite: la corsa è sul Cloud lo stesso, sulla giornata scritta nella risposta. Senza tratta si chiama «Corsa», senza numero. |
+| **Ripeti: …** | Non ha capito, o la cifra è sopra i 300 €. Non ha salvato niente: ridì la frase intera. |
 | **NON salvata: …** | Non c'è da nessuna parte. La frase dice perché. |
 
 Se il comando si ferma con un errore di iOS e non vedi nessuna di queste risposte, prima di
@@ -76,7 +91,7 @@ riscrivere la corsa guarda in TaxiManager e nello script NuovaCorsa.
 ## Da sapere
 
 - **Aggiunge soltanto.** Per correggere o cancellare si usa TaxiManager.
-- Sopra i **300 €** la prima volta non salva: se la cifra è giusta rifai il comando uguale
+- Sopra i **300 €** la prima volta non salva: se la cifra è giusta ridì la stessa frase
   entro 5 minuti.
 - Dopo mezzanotte, a turno ancora in corso, la corsa va sulla giornata di lavoro, come nell'app.
   Il turno però deve essere già arrivato sul Cloud: se no va su oggi, e la risposta lo dice

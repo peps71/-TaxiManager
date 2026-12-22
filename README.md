@@ -150,6 +150,54 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 200 — le corse passano anche a letture finite, e se ne usano meno
+
+Il 22 dicembre le corse dette a Siri restavano «In attesa»: le 50.000 letture gratuite erano
+finite alle 11:31, e nei giorni prima il progetto ne usava 100-150 mila (387 mila il 21). Due cose.
+
+**La corsa si scrive lo stesso.** `NuovaCorsa.js` leggeva i turni prima di scrivere, e a quel
+rifiuto si fermava. Letture e scritture hanno conteggi separati: adesso usa i turni letti l'ultima
+volta e scrive, dicendolo («turni non controllati»). Aspetta solo se di notte non sa se il turno di
+ieri è ancora aperto, o se la giornata risultava di riposo: una corsa sul giorno sbagliato è un
+errore nei conti.
+
+**L'app legge molto meno.** L'archivio intero si rilegge una volta a settimana (era ogni giorno, su
+ogni dispositivo), i due mesi una volta al giorno (era ogni tre ore), poi si ascoltano otto giorni.
+Per non restare indietro, oltre al numero delle righe vecchie il server somma gli importi e le ore:
+un incasso vecchio corretto su un altro dispositivo si vede da lì. Limite dichiarato: se di una riga
+vecchia cambia altro (data, tipo, categoria, pagamento, km), qui si sa entro una settimana (entro un
+giorno, se è di questo mese o dello scorso), o subito col tasto «Rileggi tutto dal Cloud». Il foglio
+per il commercialista non aspetta: aprendolo si rilegge tutto, se l'ultima volta è di oltre un giorno fa.
+
+Nella scheda Cloud ogni dispositivo dice quante righe ha letto oggi, e di cosa: la console di
+Firebase dà solo il totale. Prove: `testLettureCloud.mjs`, `testNuovaCorsa.mjs`.
+
+## Il widget riprova presto (l'app resta alla 199)
+
+Il 22 dicembre il widget dell'iPhone aveva letto alle 9:28 e alle 11:13 era fermo «fino alle
+09:00» del giorno dopo: prendeva qualunque 429 del Cloud per la fine delle letture del giorno.
+Ora riprova dopo un quarto d'ora, mezz'ora, poi ogni ora, e non oltre la ripartenza. Una
+richiesta rifiutata non costa letture. Il fermo lungo scritto dalla versione di prima non vale più.
+
+Nuovo il tasto **↻ Aggiorna** (misura media), che apre Scriptable e rilegge subito; da un comando
+rapido lo script risponde con i numeri in una frase. Prova: `testWidgetIphone.mjs`.
+
+## La corsa detta in una frase (l'app resta alla 199)
+
+Con Siri il comando «Nuova corsa» faceva tre domande e leggeva tutto l'elenco dei pagamenti, e
+chi non diceva la tratta annullava la corsa. Ora la domanda è una: «ventitré e cinquanta POS».
+
+- `NuovaCorsa.js` legge la frase: incasso (in cifre o in lettere, anche «23:50» come lo scrive
+  la dettatura), pagamento (anche storpiato: «satis pay», «ui taxi»), tratta se c'è. Senza
+  tratta, o con «nessuna tratta», la corsa prende il numero in sequenza.
+- **Nel dubbio non salva**: il pagamento vale solo attaccato all'incasso; «23 50», «23 e 5»,
+  «20, anzi 25», nessun pagamento o due pagamenti fanno rispondere «Ripeti: …», e il comando può
+  rifare la domanda.
+- Il testo su tre righe dei comandi già fatti vale ancora.
+
+**Prova**: `testNuovaCorsa.mjs`, con oltre cento frasi. Come Siri scrive davvero le
+parole si vede solo sul telefono.
+
 ## L'app legge poco dal Cloud (versione 199)
 
 Il 22 dicembre, il giorno dopo la 198, le 50.000 letture gratuite erano di nuovo finite prima
