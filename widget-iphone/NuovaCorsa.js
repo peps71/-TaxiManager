@@ -489,3 +489,8 @@ if (!globalThis.__taximanagerProva) {
     }
     Script.complete();
 }
+
+// ============================================================
+//  FINE DEL PROGRAMMA. Se in Scriptable non vedi questa riga, il
+//  testo e' stato copiato a meta': ricopialo tutto.
+// ============================================================

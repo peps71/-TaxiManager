@@ -13,6 +13,8 @@ accesso è lo stesso e non si incolla di nuovo.
    `https://peps71.github.io/-TaxiManager/widget-iphone/NuovaCorsa.js`
    (tieni premuto sul testo › Seleziona tutto › Copia).
 2. In Scriptable tocca **+**, incolla, rinomina lo script in **NuovaCorsa**, tocca **Fine**.
+   Scorri fino in fondo: deve esserci **«FINE DEL PROGRAMMA»**. Se manca, o se avviandolo compare
+   «SyntaxError: Unexpected end of script», la copia si è fermata prima della fine: rifalla.
 3. Tocca lo script una volta: deve dire **«Collegato. Nessuna corsa in attesa.»** Se dice «Da
    collegare», apri prima lo script TaxiManager e incolla lì il codice.
 
