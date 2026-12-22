@@ -18,6 +18,7 @@ tramite Firebase/Firestore.
 | `icona-sorgente.jpg` | L'immagine da cui nascono tutte le icone |
 | `strumenti/icone.mjs` | Ritaglia `icona-sorgente.jpg` e rigenera le icone |
 | `widget-iphone/` | Il widget per iPhone con l'app Scriptable: il programma e come si installa (v197) |
+| `widget-iphone/NuovaCorsa.js` | Registra una corsa da un comando rapido di Apple, con Scriptable (vedi `widget-iphone/COMANDO-RAPIDO.md`) |
 | `prove/` | Le prove automatiche: `sh prove/tutte.sh` le lancia tutte (vedi `prove/LEGGIMI.md`) |
 | `TaxiManager_2026_iPhone.html` | Prima versione, tenuta come riferimento |
 
@@ -148,6 +149,28 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
+
+## La corsa dal comando rapido (l'app resta alla 198)
+
+Il titolare voleva registrare una corsa da Comandi Rapidi di Apple: incasso, pagamento e
+tratta, senza aprire TaxiManager. Un comando rapido non può scrivere nell'archivio di una PWA;
+Scriptable, che c'è già per il widget, può scrivere sul Cloud. Il programma è
+`widget-iphone/NuovaCorsa.js`, le istruzioni in `widget-iphone/COMANDO-RAPIDO.md`.
+`index.html` e `sw.js` non cambiano, quindi il numero di versione resta quello.
+
+- **Crea e basta**: ogni corsa è un documento nuovo in `taxi_records`, con gli stessi campi
+  del tasto veloce. Mai una modifica o una cancellazione. Regole, percorso e formato dei dati
+  non cambiano.
+- **La stessa giornata dell'app**: turno di notte, capodanno, giorni di riposo.
+- **Sopra i 300 €** serve ripetere il comando; un importo che si legge in due modi si rifiuta.
+- **Senza campo** la corsa resta sul telefono e parte la volta dopo, con la sua ora e un
+  identificativo fissato all'inizio: anche se si perde solo la risposta non nasce un doppione.
+- **Fuori turno** salva e lo dice: il blocco del registro serve contro i tocchi per sbaglio, e
+  tre domande con risposta non lo sono.
+
+**Prove**: `testNuovaCorsa.mjs`, che confronta la riga creata con quella scritta da
+`corsaLampo()` nella pagina vera. Scriptable e Firestore sono imitati: il giro sull'iPhone lo
+prova il titolare con una corsa da 1 €.
 
 ## I widget leggono poco (versione 198)
 
