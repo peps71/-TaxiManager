@@ -1864,7 +1864,11 @@
             catch (err) { /* sotto */ }
             window.removeEventListener('pagehide', basta);
             document.removeEventListener('visibilitychange', nascosta);
-            if (!d || (d.metadata && d.metadata.fromCache)) { mutoFinoA = Date.now() + 60000; return undefined; }
+            if (!d || (d.metadata && d.metadata.fromCache)) {
+                // Andata dietro lei, non zitto il Cloud: niente riposo.
+                if (document.visibilityState !== 'hidden') mutoFinoA = Date.now() + 60000;
+                return undefined;
+            }
             return d.exists() ? Object.assign({ id: String(id) }, d.data()) : null;
         };
 
@@ -3524,44 +3528,50 @@
         //  sopra quello corretto di la'. Allora si chiede com'e' adesso e ci
         //  si mettono sopra solo i campi cambiati qui. Senza campo si salva
         //  com'e', come per ogni modifica fatta senza campo.
-        //  Restituisce null se nell'attesa la riga e' stata eliminata qui: non
-        //  deve tornare. Se invece e' il Cloud a non averla piu', chi la sta
+        //  Una riga eliminata qui durante l'attesa esce dall'elenco: non deve
+        //  tornare. Se invece e' il Cloud a non averla piu', chi la sta
         //  correggendo la vuole: si salva (meglio una riga in piu').
         // ============================================================
-        async function sopraQuellaDelCloud(chiave, dopo) {
-            const diQui = () => (window[MEMORIA_SOSPESI[chiave]] || []).find(x => x && String(x.id) === String(dopo.id));
-            const inAttesa = () => !!(leggiSospesi().per[chiave] || {})[String(dopo.id)];
-            const prima = diQui();
-            if (!prima || !window.leggiRigaDalCloud || inAttesa()) return dopo;
-            if (String(prima.data || '') >= spostaGiorno(oggiISO(), -GIORNI_RECENTI)) return dopo;
-            const comEra = JSON.stringify(prima);
-            const lassu = await window.leggiRigaDalCloud(chiave, dopo.id);
-            const adesso = diQui();
-            if (!adesso) return null;
-            // Ritoccata di nuovo mentre si aspettava: vale quella di qui, se
-            // no il secondo tocco cancellerebbe il primo.
-            const base = (inAttesa() || JSON.stringify(adesso) !== comEra) ? adesso : lassu;
-            if (!base) return dopo;
-            // Il modulo dei turni scrive null dove il campo non c'era: non e'
-            // una modifica.
-            const vecchia = JSON.parse(comEra);
-            const uguale = (k) => JSON.stringify(vecchia[k] ?? null) === JSON.stringify(dopo[k] ?? null)
-                || (k === 'importo' && importoDi(vecchia[k]) === importoDi(dopo[k]));
-            const unita = Object.assign({}, base);
-            new Set(Object.keys(vecchia).concat(Object.keys(dopo))).forEach(k => {
-                if (uguale(k)) return;
-                if (dopo[k] === undefined) delete unita[k]; else unita[k] = dopo[k];
-            });
-            // I km fatti sono un conto, non un campo: si rifa' sulla riga unita.
-            if (chiave === 'taxi_shifts' && (!uguale('kmInizio') || !uguale('kmFine'))) {
-                unita.kmTot = (unita.kmInizio && unita.kmFine) ? unita.kmFine - unita.kmInizio : null;
-            }
-            return unita;
-        }
-
-        // Piu' righe insieme: si chiedono tutte in una volta, non in fila.
         async function sopraQuelleDelCloud(chiave, righe) {
-            return (await Promise.all(righe.map(r => sopraQuellaDelCloud(chiave, r)))).filter(Boolean);
+            const diQui = (id) => (window[MEMORIA_SOSPESI[chiave]] || []).find(x => x && String(x.id) === String(id));
+            const inAttesa = (id) => !!(leggiSospesi().per[chiave] || {})[String(id)];
+            const recenti = spostaGiorno(oggiISO(), -GIORNI_RECENTI);
+            const lavori = righe.map(dopo => {
+                const prima = diQui(dopo.id);
+                return { dopo, comEra: prima ? JSON.stringify(prima) : '',
+                         chiedi: !!prima && !!window.leggiRigaDalCloud && String(prima.data || '') < recenti && !inAttesa(dopo.id) };
+            });
+            // Prima si aspettano tutte le risposte, a gruppi, e solo dopo si
+            // unisce, tutto in un colpo: unendo una riga per volta, quello che
+            // si toccava mentre si aspettavano le altre andava perso.
+            const daChiedere = lavori.filter(l => l.chiedi);
+            for (let i = 0; i < daChiedere.length; i += 50) {
+                await Promise.all(daChiedere.slice(i, i + 50).map(async l => { l.lassu = await window.leggiRigaDalCloud(chiave, l.dopo.id); }));
+            }
+            return lavori.map(({ dopo, comEra, lassu }) => {
+                if (!comEra) return dopo;
+                const adesso = diQui(dopo.id);
+                if (!adesso) return null;
+                // Ritoccata di nuovo mentre si aspettava: vale quella di qui, se
+                // no il secondo tocco cancellerebbe il primo.
+                const base = (inAttesa(dopo.id) || JSON.stringify(adesso) !== comEra) ? adesso : lassu;
+                if (!base) return dopo;
+                // Il modulo dei turni scrive null dove il campo non c'era: non e'
+                // una modifica.
+                const vecchia = JSON.parse(comEra);
+                const uguale = (k) => JSON.stringify(vecchia[k] ?? null) === JSON.stringify(dopo[k] ?? null)
+                    || (k === 'importo' && importoDi(vecchia[k]) === importoDi(dopo[k]));
+                const unita = Object.assign({}, base);
+                new Set(Object.keys(vecchia).concat(Object.keys(dopo))).forEach(k => {
+                    if (uguale(k)) return;
+                    if (dopo[k] === undefined) delete unita[k]; else unita[k] = dopo[k];
+                });
+                // I km fatti sono un conto, non un campo: si rifa' sulla riga unita.
+                if (chiave === 'taxi_shifts' && (!uguale('kmInizio') || !uguale('kmFine'))) {
+                    unita.kmTot = (unita.kmInizio && unita.kmFine) ? unita.kmFine - unita.kmInizio : null;
+                }
+                return unita;
+            }).filter(Boolean);
         }
 
         function primoDelMeseScorso() {
@@ -16981,7 +16991,7 @@
         // sincronizza il Cloud) e ripiega sulla sola memoria locale se il modulo
         // Firebase non e' disponibile.
         async function persistiTurno(turno) {
-            turno = await sopraQuellaDelCloud('taxi_shifts', turno);
+            turno = (await sopraQuelleDelCloud('taxi_shifts', [turno]))[0];
             if (!turno) return;
             if (typeof window.bulkSave === 'function') {
                 await window.bulkSave([], [turno]);

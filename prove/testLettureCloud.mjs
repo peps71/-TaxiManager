@@ -285,6 +285,23 @@ await caso('correggere una riga vecchia col Cloud lento', async () => {
   c('eliminata mentre si salvava: non torna', (await su('v5')) === null && (await riga('v5')) === null);
   const durata = await p.evaluate(async () => { const t0 = performance.now(); await persistiMovimenti(dailyRecords.filter(r => /^v[1-4]\d$/.test(r.id)).map(r => ({ ...r, categoria: 'Nuova' }))); return performance.now() - t0; });
   c('quaranta insieme: una attesa sola', durata < 2500 && (await su('v22')).categoria === 'Nuova', durata);
+  await p.evaluate(async () => {
+    const fine = persistiMovimenti(dailyRecords.filter(r => /^(v5\d|r[34])$/.test(r.id)).map(r => ({ ...r, categoria: 'Altra' })));
+    await new Promise(r => setTimeout(r, 200)); deleteRecordFromCloud('r3');
+    saveRecordToCloud({ ...dailyRecords.find(r => r.id === 'r4'), importo: 55 }); await fine; await new Promise(r => setTimeout(r, 200));
+  });
+  x = await su('r4');
+  c('in blocco: eliminata nell\'attesa non torna, corretta resta corretta', (await su('r3')) === null && (await riga('r3')) === null && x.importo === 55 && x.categoria === 'Altra', x);
+  // L'app va dietro mentre salva e torna: il controllo sul Cloud resta acceso
+  await p.evaluate(async (k) => {
+    const o = JSON.parse(localStorage.__cloud); o[k].importo = 88; localStorage.__cloud = JSON.stringify(o);
+    const fine = persistiRecord({ ...dailyRecords.find(r => r.id === 'v70'), metodo: 'Contanti' });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange')); await fine; delete document.visibilityState;
+    await alternaVerificaCorsa('v71'); await new Promise(r => setTimeout(r, 200));
+  }, BASE + 'taxi_records/v71');
+  x = await su('v71');
+  c('andata dietro e tornata: l\'importo del Mac resta', x.importo === 88 && x.daVerificare === true && (await su('v70')).metodo === 'Contanti', x);
   await p.evaluate(async () => { persistiRecord({ ...dailyRecords.find(r => r.id === 'v60'), importo: 55 }); await new Promise(r => setTimeout(r, 200)); });
   await chiusa(() => localStorage.removeItem('__lento')); await apri(); await p.waitForTimeout(200);
   c('app chiusa durante l\'attesa: la correzione c\'e\'', (await riga('v60')).importo === 55 && (await su('v60')).importo === 55, [await riga('v60'), await su('v60')]);
