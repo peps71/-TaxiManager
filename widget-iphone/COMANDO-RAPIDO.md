@@ -39,7 +39,7 @@ Così funziona già: se risponde «Ripeti», si richiama il comando. Per farsi r
 da solo, al posto del passo 3:
 
 3. **Se**: **Script Result** · **inizia con** · `Ripeti`.
-4. Dentro il «Se»: **Pronuncia testo** con lo Script Result (non «Mostra risultato», che può
+4. Dentro il «Se»: **Leggi ad alta voce** con lo Script Result (non «Mostra risultato», che può
    aspettare un tocco), poi **Esegui comando rapido** ›
    **Tassametro** (sé stesso): rifà la domanda finché la frase è giusta.
 5. Sotto **Altrimenti**: **Mostra risultato** con lo Script Result.
