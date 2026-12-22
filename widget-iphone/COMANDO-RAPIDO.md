@@ -39,9 +39,14 @@ trovano scrivendo il nome nella ricerca; secondo la versione di iOS il nome può
    ```
 
    Sono le variabili dei passi 1, 3 e 4 (si scelgono sopra la tastiera), non le parole scritte.
-6. **Run Script** (di Scriptable): **Script** `NuovaCorsa`; apri i dettagli con la freccetta e
-   in **Parameter** metti il **Testo** del passo 5. **Run In App** resta spento.
-7. **Mostra risultato**: il risultato di Run Script.
+6. **Run Script** (di Scriptable): scegli lo script `NuovaCorsa` e apri i dettagli con la
+   freccetta. In **Input Type** scegli **Text** e nella riga che compare metti la variabile
+   **Testo** del passo 5 (icona gialla). **Apri quando viene eseguita** va spento. Nelle versioni
+   vecchie di Scriptable la voce si chiama **Parameter**, e l'altra **Run In App**.
+7. **Mostra risultato** (o **Mostra contenuto**): il risultato di Run Script (**Script Result**).
+
+Nel passo 5 il pagamento è **Elemento selezionato** (icona azzurra), non **Elenco** (arancione):
+con l'elenco intero ogni corsa finirebbe in Contanti.
 
 La prima volta iOS chiede il permesso di usare Scriptable: **Consenti sempre**.
 
