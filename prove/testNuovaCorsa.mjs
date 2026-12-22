@@ -311,6 +311,25 @@ await caso('«Ripeti» dice cosa ha sentito', async () => {
   c('ridetta come suggerito: salvata 14,50', r.startsWith('Salvata: 14,50 € · POS') && T.create()[0].importo === 14.5, r);
 });
 
+await caso('WeTaxi come lo scrive Siri', async () => {
+  const W = await telefono({}).avvia(true);
+  for (const x of ['WeTaxi', 'We-Taxi', 'Wii Taxi', 'Way taxi', 'Hey taxi', 'Ehi taxi', 'e taxi', 'è taxi', 'With taxi', 'Week taxi', 'Oui taxi', 'Ue taxi', 'By taxi', 'quei taxi', 'Guitaxi', 'taxi', 'in taxi', 'e tassì', 'we tax', 'con we taxi', 'euro way taxi']) {
+    const r = W.leggiRichiesta('14,50 € ' + x), q = W.leggiRichiesta('14 e 50 ' + x + ' aeroporto');
+    c(`«${x}»`, r.metodo === 'WeTaxi' && r.importo === 14.5 && r.tratta === '' && q.metodo === 'WeTaxi' && q.importo === 14.5 && q.tratta === 'Aeroporto', { r, q });
+  }
+  for (const [x, metodo] of [['14,50 buoni taxi', 'Buoni'], ['14,50 conto taxi', 'Conto'], ['14,50 POS posteggio taxi', 'POS'], ['14,50 contanti stazione taxi', 'Contanti'],
+    ['14,50 radio taxi', undefined], ['14,50 posteggio taxi', undefined], ['14,50 via taxi', undefined], ['14,50 no taxi', undefined], ['taxi 20 euro', undefined], ['14,50 Hey taxi contanti', undefined], ['14,50 contanti we taxi', undefined], ['14,50 via Tasso', undefined],
+    ['un taxi', undefined], ['ho fatto un taxi', undefined], ['un taxi per l\'aeroporto', undefined], ['sei taxi', undefined], ['14,50 it taxi', undefined], ['14,50 uber taxi', undefined], ['14,50 Asti taxi', undefined], ['20 mila taxi', undefined], ['14,50 mica taxi', undefined], ['14,50 taxi visa', undefined],
+    ['otto euro taxi', 'WeTaxi'], ['8 taxi', 'WeTaxi'], ['otto e mezzo taxi', 'WeTaxi'], ['otto WeTaxi', 'WeTaxi']])
+    c(`«${x}»: ${metodo || 'chiede'}`, W.leggiRichiesta(x).metodo === metodo, W.leggiRichiesta(x));
+});
+
+await caso('WeTaxi: la tratta resta intera', async () => {
+  const W = await telefono({}).avvia(true);
+  for (const [x, tratta] of [['14,50 WeTaxi zona taxi Porta Nuova', 'Zona taxi Porta Nuova'], ['WeTaxi 14,50 area taxi Lingotto', 'Area taxi Lingotto'], ['14,50 WeTaxi taxi Lingotto', 'Taxi Lingotto']])
+    c(`«${x}»`, W.leggiRichiesta(x).metodo === 'WeTaxi' && W.leggiRichiesta(x).tratta === tratta, W.leggiRichiesta(x));
+});
+
 await caso('la corsa detta a meta\'', async () => {
   const giro = async (...frasi) => {
     const T = telefono({ turni: TURNO }); const W = await T.avvia(true); const out = [];
@@ -335,12 +354,14 @@ await caso('la corsa detta a meta\'', async () => {
   for (const f of [['14 euro e', 'POS'], ['14 e', 'POS'], ['14 virgola', 'POS'], ['20 euro a testa', 'POS'], ['20 aeroporto', 'POS'], ['150 €', 'un attimo', 'POS'], ['150 €', 'sei sicuro', 'POS'],
     ['14 euro', 'e mezzo POS'], ['14 euro', 'e mezzo', 'POS'], ['14 euro', 'virgola 50 POS'], ['14 euro', 'e 50 POS'], ['14 euro', 'euro e 50 POS'], ['20 €', 'anzi', 'POS'], ['20 €', 'no sbagliato', 'POS'], ['20 €', 'importo sbagliato', 'POS'], ['20 €', 'mille POS', 'POS'],
     ['150 €', 'posso ripetere'], ['150 €', 'importo errato'], ['150 €', 'il conto è errato'], ['150 €', 'due buoni'], ['35 €', 'POS 8 Gallery'], ['35 €', 'contanti venti settembre'],
-    ['14 euro e', '50 POS'], ['14 euro e', '50', 'POS'], ['14 euro e', 'cinquanta', 'POS'], ['14 virgola', '50 €', 'POS'], ['80 €', 'otto POS', 'POS'], ['150 €', 'euro quindici POS', 'POS'], ['150 €', '2 buoni', 'POS'], ['150 €', '1 POS', 'POS'], ['150 €', 'importo', '25', 'boh'], ['150 €', 'il POS è rotto'], ['150 €\n', 'POS'], ['20 €', '\nPOS\n'], ['20 €', 'lascia stare', 'POS'], ['20 €', 'altro', ['ancora', 1.5], ['POS', 2.5]]])
+    ['14 euro e', '50 POS'], ['14 euro e', '50', 'POS'], ['14 euro e', 'cinquanta', 'POS'], ['14 virgola', '50 €', 'POS'], ['80 €', 'otto POS', 'POS'], ['150 €', 'euro quindici POS', 'POS'], ['150 €', '2 buoni', 'POS'], ['150 €', '1 POS', 'POS'], ['150 €', 'importo', '25', 'boh'], ['150 €', 'il POS è rotto'], ['150 €', 'che taxi hai detto'], ['150 €', 'zona taxi'], ['150 €', 'due taxi'], ['150 €', 'taxi visa'], ['150 €\n', 'POS'], ['20 €', '\nPOS\n'], ['20 €', 'lascia stare', 'POS'], ['20 €', 'altro', ['ancora', 1.5], ['POS', 2.5]]])
     await va('niente: ' + f.map(x => '«' + String(typeof x === 'string' ? x : x[0]).trim() + '»').join(' '), f, []);
   await va('«150 €», «un buono»: il pagamento, non un euro', ['150 €', 'un buono'], ['150 Buoni Corsa #1']);
   await va('«150», «euro POS»', ['150', 'euro POS'], ['150 POS Corsa #1']);
   await va('«150 €», «POS 14,50»: frase intera', ['150 €', 'POS 14,50'], ['14.5 POS Corsa #1']);
   await va('«150 €», «un euro POS»: frase intera', ['150 €', 'un euro POS'], ['1 POS Corsa #1']);
+  await va('«150 €», «Hey taxi»', ['150 €', 'Hey taxi'], ['150 WeTaxi Corsa #1']);
+  await va('«150 €», «way taxi aeroporto»', ['150 €', 'way taxi aeroporto'], ['150 WeTaxi Aeroporto']);
   await va('«150 €», «importi»', ['150 €', 'importi'], ['150 Aggiunta importi Corsa #1']);
   await va('«150 €», «35 POS»: vale la nuova', ['150 €', '35 POS'], ['35 POS Corsa #1']);
   await va('tagliata, poi tutto con euro', ['14 euro e', '14 euro e 50 POS'], ['14.5 POS Corsa #1']);

@@ -241,13 +241,19 @@ const PAGAMENTI = [
 const PRIMA_DEL_PAGAMENTO = '(?:(?:euro|e|con|in|a|al|alla|col|il|la|un|sul|per|tramite|pagamento|pagat[oaie]|metodo)\\s+)*';
 const pulisci = (s) => s.replace(/^[\s,;.:€·-]+|[\s,;.:·-]+$/g, '');
 
+const QUASI_WETAXI = new RegExp(`^${PRIMA_DEL_PAGAMENTO}(?:è\\s+)?(?:(?:w\\p{L}{0,3}|h?e[yi]|ehi|ue|uei|ui|oui|vi|by|qu[ei]i?|gui)[\\s-]?)?(?:taxi|taxy|tassì|tassi)${FINE_PAROLA}|^${PRIMA_DEL_PAGAMENTO}we[\\s-]?tax${FINE_PAROLA}`, 'iu');
 // In testa alla frase niente parole prima: «un euro contanti» e' un incasso.
 function pagamentoAllInizio(s, inTesta) {
     for (const [metodo, come] of PAGAMENTI) {
         const m = s.match(new RegExp(`^${inTesta ? '' : PRIMA_DEL_PAGAMENTO}(?:${come})${FINE_PAROLA}`, 'iu'));
         if (m) return { metodo, resto: pulisci(s.slice(m[0].length)) };
     }
-    return null;
+    // «WeTaxi» la dettatura lo scrive in mille modi: «Hey taxi», «Way taxi»,
+    // «e taxi», «taxi» e basta. Le storpiature sono un elenco chiuso: con una
+    // parola corta qualunque anche «it taxi» e «Asti taxi» lo diventavano. In
+    // testa alla frase no («taxi 20 euro»), e «buoni taxi» e' gia' passato sopra.
+    const w = !inTesta && s.match(QUASI_WETAXI);
+    return w ? { metodo: 'WeTaxi', quasi: true, resto: pulisci(s.slice(w[0].length)) } : null;
 }
 // Un pagamento diverso dentro la tratta. «Via Conto Verde» e' una strada, ma
 // «POS» e «contanti» non lo sono mai.
@@ -367,9 +373,12 @@ function leggiFrase(frase) {
     // CORSA DETTA A META'). «14 euro e» no: mancano i centesimi.
     if (!metodo) return Object.assign({ ripeti: `non ho capito il pagamento. Subito dopo l'incasso di' ${ELENCO_PAGAMENTI}.` },
         !i.resto ? { soloImporto: i.importo } : /^(?:e|virgola|punto)$/i.test(i.resto) ? { tronca: true } : {});
+    // «ho fatto un taxi» non e' un euro pagato con WeTaxi, e «taxi visa» e' una carta.
+    if (dopo && dopo.quasi && ((i.importo < 10 && Number.isInteger(i.importo) && /^\p{L}/u.test(s) && !/€|euro/i.test(s))
+        || /(?:^|\s)(?:visa|mastercard|maestro|nexi|sumup|amex)(?!\p{L})/iu.test(dopo.resto))) return { ripeti: `non ho capito il pagamento. ${ESEMPIO}` };
     // «20 POS con carta»: lo stesso detto due volte.
     let resto = primaIlPagamento ? i.resto : dopo.resto;
-    for (let p = pagamentoAllInizio(resto); p && p.metodo === metodo; p = pagamentoAllInizio(resto)) resto = p.resto;
+    for (let p = pagamentoAllInizio(resto); p && p.metodo === metodo && !p.quasi; p = pagamentoAllInizio(resto)) resto = p.resto;
     resto = resto.replace(/^\/\s*carta(?!\p{L})/iu, '').trim();
     let tratta = leggiTratta(resto);
     if (tratta) {
@@ -657,7 +666,7 @@ function leggiAMeta(testo, adesso) {
             // «POS 14,50» e' una frase intera; «POS 8 Gallery» puo' essere un nome.
             if (interoAllInizio(p.resto)) return dimentica(c.metodo && !c.tratta ? c : nonChiaro);
             // «posso ripetere», «importo errato», «il conto è...» non sono pagamenti.
-            return intera.metodo && PAGAMENTO_SICURO.test(risposta) ? dimentica(intera) : dimentica(nonChiaro);
+            return intera.metodo && (p.metodo === 'WeTaxi' || PAGAMENTO_SICURO.test(risposta)) ? dimentica(intera) : dimentica(nonChiaro);
         }
         // «due buoni», «1 POS»: due euro, o il pagamento? E «otto POS» puo'
         // correggere la cifra: si ridice tutto.

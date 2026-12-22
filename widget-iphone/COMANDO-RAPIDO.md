@@ -59,7 +59,7 @@ Non aggiungere qui «Refresh All Widgets»: per aggiornare i widget apre Scripta
 | «annulla» | niente |
 
 Senza tratta la corsa prende il numero in sequenza. I pagamenti: contanti, POS (anche «carta» e
-«bancomat»), Satispay, WeTaxi, buoni, importi, conto. Se manca il pagamento, se i
+«bancomat»), Satispay, WeTaxi (basta «taxi»), buoni, importi, conto. Se manca il pagamento, se i
 pagamenti o gli importi detti sono due, o se ti correggi a metà («20, anzi 25»), non salva niente
 e risponde **«Ripeti: ho sentito «…»»**, con le parole scritte da Siri: ridì la frase intera.
 Se manca solo il pagamento (Siri smette di ascoltare alla prima pausa) la cifra se la ricorda per due
