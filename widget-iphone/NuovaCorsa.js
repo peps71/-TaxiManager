@@ -4,8 +4,11 @@
 
 // ============================================================
 //  TAXIMANAGER: NUOVA CORSA (per l'app Scriptable e Comandi Rapidi)
-//  Il comando rapido chiede incasso, pagamento e tratta, e li passa qui
-//  come testo su tre righe:
+//  Il comando rapido fa una domanda sola e passa qui la frase detta a Siri:
+//    «23,50 POS», «20 euro contanti aeroporto», «8 e 50 Satispay»
+//  Prima l'incasso, poi il pagamento, poi la tratta se si vuole. Se non e'
+//  sicuro di aver capito non salva: risponde «Ripeti: ...».
+//  Va bene anche il testo su tre righe dei comandi fatti prima:
 //    1. l'incasso (23,50)
 //    2. il pagamento (Contanti, POS, Satispay, WeTaxi, Buoni, Importi, Conto)
 //    3. la tratta (facoltativa: vuota diventa «Corsa #5», come nell'app)
@@ -217,16 +220,171 @@ function leggiImporto(v) {
     return parseFloat(t.replace(',', '.'));
 }
 
+// ---------- la frase detta a Siri ----------
+
+// I pagamenti come li scrive la dettatura, anche quando sente male. Valgono
+// solo attaccati all'incasso, subito prima o subito dopo: cercandoli in
+// tutta la frase «via del Conto» diventava un pagamento.
+const FINE_PAROLA = '(?![\\p{L}\\d])';
+const PAGAMENTI = [
+    ['Contanti', 'contant[ei]|cash'],
+    ['POS', 'p\\.? ?o\\.? ?s\\.?|poss|posso|carta(?: di (?:credito|debito))?|bancomat'],
+    ['Satispay', 's[ae]tt?[iy]s? ?(?:s?p[ae][iy]|f[iy]|fai)'],
+    ['WeTaxi', '(?:we|wi|ui|uei|vi) ?ta(?:xi|ssi)'],
+    ['Buoni', 'buon[io]|voucher'],
+    ['Aggiunta importi', '(?:aggiunta )?import[io]'],
+    ['Conto', 'conto']
+];
+const PRIMA_DEL_PAGAMENTO = '(?:(?:euro|e|con|in|a|al|alla|col|il|la|un|sul|per|tramite|pagamento|pagat[oaie]|metodo)\\s+)*';
+const pulisci = (s) => s.replace(/^[\s,;.:€·-]+|[\s,;.:·-]+$/g, '');
+
+// In testa alla frase niente parole prima: «un euro contanti» e' un incasso.
+function pagamentoAllInizio(s, inTesta) {
+    for (const [metodo, come] of PAGAMENTI) {
+        const m = s.match(new RegExp(`^${inTesta ? '' : PRIMA_DEL_PAGAMENTO}(?:${come})${FINE_PAROLA}`, 'iu'));
+        if (m) return { metodo, resto: pulisci(s.slice(m[0].length)) };
+    }
+    return null;
+}
+// Un pagamento diverso dentro la tratta. «Via Conto Verde» e' una strada, ma
+// «POS» e «contanti» non lo sono mai.
+const STRADA = '(?:via|viale|corso|piazza|piazzale|largo|strada|vicolo|hotel|albergo|ristorante|bar|del|dello|della|dei)';
+const MAI_STRADE = { Contanti: 'contant[ei]', POS: 'p\\.? ?o\\.? ?s\\.?|bancomat', Satispay: 'satispay', WeTaxi: 'we ?taxi' };
+function altroPagamento(s, metodo) {
+    const senzaStrade = s.replace(new RegExp(`(^|\\s)${STRADA}\\s+[\\p{L}\\d]+`, 'giu'), '$1');
+    const cerca = (come, dove) => new RegExp(`(?:^|[^\\p{L}\\d])(?:${come})${FINE_PAROLA}`, 'iu').test(dove);
+    return PAGAMENTI.some(([m, come]) => m !== metodo && (cerca(come, senzaStrade)
+        || (MAI_STRADE[m] && cerca(MAI_STRADE[m], s))));
+}
+
+// I numeri in lettere da zero a 999: sotto il dieci la dettatura spesso
+// scrive «otto», non «8».
+const senzaAccenti = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const NUMERI = (() => {
+    const u = ['', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici',
+        'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove'];
+    const d = ['', '', 'venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+    const m = new Map([['un', 1], ['zero', 0]]);
+    for (let n = 1; n < 1000; n++) {
+        const c = Math.floor(n / 100), r = n % 100, x = r % 10;
+        const sotto = r < 20 ? u[r] : (x === 1 || x === 8 ? d[Math.floor(r / 10)].slice(0, -1) : d[Math.floor(r / 10)]) + u[x];
+        const nome = (c ? (c > 1 ? u[c] : '') + 'cento' : '') + sotto;
+        m.set(nome, n);
+        if (x === 1 && r > 20) m.set(nome.slice(0, -1), n);   // «ventun euro»
+    }
+    return m;
+})();
+function interoAllInizio(s) {
+    const m = s.match(/^(\d{1,3}(?:\.\d{3})+|\d+|\p{L}+)(?![\p{L}\d])/u);
+    if (!m) return null;
+    const n = /^\d/.test(m[0]) ? Number(m[0].replace(/\./g, '')) : NUMERI.get(senzaAccenti(m[0]));
+    return n === undefined ? null : { n, cifre: /^\d/.test(m[0]) ? m[0].length : 0, resto: s.slice(m[0].length) };
+}
+
+// L'incasso in testa alla frase: «23,50», «23:50» (la dettatura lo prende per
+// un orario), «23 e 50», «23 euro e 50 centesimi», «otto e mezzo», «20 euro».
+// Quello che si puo' leggere in due modi («23 50», «23 e 5») e' NaN.
+function incassoAllInizio(s) {
+    const NO = { importo: NaN, resto: '' };
+    const chiudi = (importo, resto) => {
+        const r = resto.replace(/^\s*(?:€|euro(?![\p{L}\d]))/iu, '').trim();
+        // «23'50», «23/50», «8½»: la cifra continua in un modo che non si legge.
+        if (!/^(?:$|[\s€]|[,;.:](?!\d)|euro)/i.test(resto) || (r && !/^(?:[\p{L}\d,;.]|[-:]\s)/u.test(r))) return NO;
+        // Un altro numero attaccato: non si sa quale dei due sia.
+        return interoAllInizio(r) ? NO : { importo, resto: pulisci(r) };
+    };
+    const conCifre = s.match(/^(\d[\d.]*,\d+|\d+\.\d{1,2}|\d{1,3}:[1-9]\d)(?![\d:.,]*\d)/);
+    if (conCifre) return chiudi(leggiImporto(conCifre[0].replace(':', ',')), s.slice(conCifre[0].length));
+    const a = interoAllInizio(s);
+    if (!a) return null;
+    const m = a.resto.match(/^\s*(€|euro(?![\p{L}\d]))?\s*(?:(e|virgola|punto)\s+)?/iu);
+    const dopo = a.resto.slice(m[0].length);
+    if ((m[1] || m[2]) && /^mezz[oa](?![\p{L}\d])/iu.test(dopo)) return chiudi(a.n + 0.5, dopo.slice(5));
+    const b = interoAllInizio(dopo);
+    if (b) {
+        const cent = b.resto.match(/^\s*(?:centesim[io]|cent)(?![\p{L}\d])/iu);
+        const dueCifre = b.cifre ? b.cifre === 2 : b.n >= 10;
+        const virgola = m[2] && m[2].toLowerCase() !== 'e';
+        // «duecento e venti» puo' essere 220 o 200,20.
+        if (!m[1] && !virgola && a.n >= 100 && a.n % 100 === 0) return NO;
+        if (b.n > 99 || !(m[1] || m[2]) || !(cent || dueCifre || virgola)) return NO;
+        const centesimi = !cent && !dueCifre && virgola ? b.n * 10 : b.n;
+        return chiudi(Math.round(a.n * 100 + centesimi) / 100, cent ? b.resto.slice(cent[0].length) : b.resto);
+    }
+    // «23,505», «12.5.3»: cifre che continuano.
+    if (/^[.,:]\d/.test(a.resto)) return NO;
+    return chiudi(a.n, a.resto);
+}
+
+const LA_TRATTA = '(?:la\\s+)?(?:tratta|destinazione)';
+const SENZA_TRATTA = new RegExp(`^(?:e\\s+)?(?:${LA_TRATTA}\\s+)?(?:nessun[ao]?|niente|senza|vuot[ao]|no|non c['’]è)(?:\\s+${LA_TRATTA})?$`, 'iu');
+// Correzioni a voce, somme, un secondo importo: quello che non puo' stare in
+// una tratta e fa pensare che l'incasso letto non sia quello giusto.
+const DUBBIO = new RegExp('(?:^|[^\\p{L}\\d])(?:anzi|scus[ai]|correggo|correzione|volevo|dicevo|sbagliat[oa]|cioè|cioe|facciamo|aspetta|meglio|macch[eé]|diventa|pi[uù]|meno|no|non|euro|centesim[io]|cent|mila|mille)' + FINE_PAROLA
+    + '|[€+=%]|\\d[.,:]\\d|^mezz[oa]' + FINE_PAROLA + '|(?:^|\\s)e mezz[oa]' + FINE_PAROLA, 'iu');
+// Un numero nella tratta va bene solo dopo una strada («via Roma 15», «corso
+// Venti Settembre»): «20 POS aeroporto 25» potrebbe essere un ripensamento.
+const DOVE_NUMERI = /^(?:via|viale|corso|piazza|piazzale|largo|strada|vicolo|hotel|terminal|gate|binario|porta)$/i;
+function importoNellaTratta(s) {
+    if (!s) return false;
+    if (!/^[\p{L}\d]/u.test(s) || DUBBIO.test(s)) return true;
+    const parole = s.split(/[\s,;.]+/);
+    // Un numero per strada: «via Roma 15, 25» ne ha uno di troppo.
+    let strade = 0;
+    return parole.some((p, k) => {
+        if (DOVE_NUMERI.test(p)) strade++;
+        const numero = /^\d/.test(p) || (NUMERI.has(senzaAccenti(p)) && !/^un$/i.test(p));
+        if (!numero) return false;
+        return strade-- <= 0 || /^(?:o|poi|e|sono|fai)$/i.test(parole[k - 1]);
+    });
+}
+function leggiTratta(s) {
+    const t = pulisci(String(s || '').replace(/\s+/g, ' '));
+    if (SENZA_TRATTA.test(t)) return '';
+    // Array.from taglia per caratteri interi: slice() spezzerebbe un'emoji.
+    return Array.from(t).slice(0, 120).join('');
+}
+
+const ESEMPIO = 'Dimmi prima l\'incasso, poi il pagamento, per esempio 23,50 POS.';
+function leggiFrase(frase) {
+    const meno = /^\s*[-−]/.test(frase);
+    let s = pulisci(frase.slice(0, 300).replace(/[\s\u00a0\u202f]+/g, ' '));
+    if (!s || /^(?:niente|nessuna|stop|basta|no)$/i.test(s) || /(?:^|[^\p{L}])(?:annull[ao]|cancella)(?!\p{L})/iu.test(s)) return { annullata: true };
+    // «per favore», «grazie» in fondo, ma non «Madonna delle Grazie».
+    if (!/(?:delle|chiesa|madonna|maria)\s+grazie$/i.test(s)) s = pulisci(s.replace(/[\s,]+(?:grazie|per favore|per piacere)$/i, ''));
+    s = pulisci(s.replace(/^(?:(?:€|euro|nuova|una|corsa|incasso|incassat[oi]|da|di|ho|fatto|sono|segna|registra|metti|aggiungi)\s+)+/iu, ''));
+    const primaIlPagamento = pagamentoAllInizio(s.replace(/^pagamento\s+/i, ''), true);
+    const i = incassoAllInizio(primaIlPagamento ? primaIlPagamento.resto : s);
+    if (meno || !i || !Number.isFinite(i.importo)) return { ripeti: `non ho capito l'incasso. ${ESEMPIO}` };
+    if (i.importo <= 0) return { ripeti: `una corsa non può valere zero. ${ESEMPIO}` };
+    const dopo = pagamentoAllInizio(i.resto);
+    const metodo = (primaIlPagamento || dopo || {}).metodo;
+    if (!metodo) return { ripeti: `non ho capito il pagamento. Subito dopo l'incasso di' contanti, POS, Satispay, WeTaxi, buoni, importi o conto.` };
+    // «20 POS con carta»: lo stesso detto due volte.
+    let resto = primaIlPagamento ? i.resto : dopo.resto;
+    for (let p = pagamentoAllInizio(resto); p && p.metodo === metodo; p = pagamentoAllInizio(resto)) resto = p.resto;
+    resto = resto.replace(/^\/\s*carta(?!\p{L})/iu, '').trim();
+    let tratta = leggiTratta(resto);
+    if (tratta) {
+        tratta = leggiTratta(tratta.replace(/^(?:e\s+)?(?:la\s+)?(?:tratta|destinazione|corsa)\s+/iu, ''));
+        // Due pagamenti («contanti, no, POS») o due importi: non si sceglie.
+        if (altroPagamento(tratta, metodo)) return { ripeti: `ho sentito due pagamenti. ${ESEMPIO}` };
+        if (importoNellaTratta(tratta)) return { ripeti: `non sono sicuro dell'incasso. Dimmi un importo solo; nella tratta un numero va detto con la via, per esempio via Roma 15.` };
+    }
+    return { importo: i.importo, metodo, tratta: tratta.charAt(0).toUpperCase() + tratta.slice(1) };
+}
+
 function leggiRichiesta(testo) {
-    const righe = String(testo === null || testo === undefined ? '' : testo).split(/\r?\n/);
+    const tutto = String(testo === null || testo === undefined ? '' : testo).trim();
+    if (!/[\r\n]/.test(tutto)) return leggiFrase(tutto);
+    // Il comando fatto prima: tre righe.
+    const righe = tutto.split(/\r?\n/);
     const importo = leggiImporto(righe[0]);
     if (!Number.isFinite(importo)) return { errore: 'l\'incasso non si legge. Scrivilo in cifre, per esempio 18,50.' };
     if (importo <= 0) return { errore: 'una corsa non può valere zero.' };
     const metodo = METODI[String(righe[1] || '').trim().toLowerCase()];
     if (!metodo) return { errore: 'il pagamento non si riconosce. Controlla l\'elenco nel comando rapido.' };
-    // Array.from taglia per caratteri interi: slice() spezzerebbe un'emoji.
-    const tratta = Array.from(righe.slice(2).join(' ').replace(/\s+/g, ' ').trim()).slice(0, 120).join('');
-    return { importo, metodo, tratta };
+    return { importo, metodo, tratta: leggiTratta(righe.slice(2).join(' ')) };
 }
 
 // ---------- la memoria sul telefono ----------
@@ -398,11 +556,16 @@ function codiceSalvato() {
 
 async function nuovaCorsa(testo, ora) {
     const c = leggiRichiesta(testo);
+    if (c.annullata) return 'Annullata: nessuna corsa salvata.';
+    // «Ripeti» in testa: il comando rapido lo riconosce e rifa' la domanda.
+    if (c.ripeti) return `Ripeti: ${c.ripeti}`;
     if (c.errore) return `NON salvata: ${c.errore}`;
     const codice = codiceSalvato();
     if (!codice) return 'NON salvata: apri Scriptable e collega prima lo script TaxiManager (quello del widget).';
     if (daConfermare(c, ora.getTime()))
-        return `NON salvata: ${euro(c.importo)} per una corsa sola? Se è giusto rifai il comando con la stessa cifra e lo stesso pagamento.`;
+        return /[\r\n]/.test(String(testo).trim())
+            ? `NON salvata: ${euro(c.importo)} per una corsa sola? Se è giusto rifai il comando con la stessa cifra e lo stesso pagamento.`
+            : `Ripeti: ${euro(c.importo)} per una corsa sola? Se è giusto ridì la stessa frase, se no quella corretta.`;
 
     const voce = { id: String(ora.getTime()) + String(Math.floor(Math.random() * 1000)).padStart(3, '0'),
         uid: codice.uid, quando: ora.getTime(), importo: c.importo, metodo: c.metodo, tratta: c.tratta };

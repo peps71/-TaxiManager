@@ -143,12 +143,57 @@ await caso('importi e pagamenti', async () => {
   const T = telefono({ turni: TURNO }); const N = await T.avvia(true);
   for (const t of ['0\nPOS\n', 'abc\nPOS\n', '20\nBancomat\n', '20', '']) {
     const r = await N.nuovaCorsa(t, ORA);
-    c(`${JSON.stringify(t)}: «NON salvata»`, r.startsWith('NON salvata'), r);
+    c(`${JSON.stringify(t)}: non salvata, e lo dice`, /^(NON salvata|Ripeti|Annullata)/.test(r), r);
   }
   c('e niente e\' partito ne\' resta in attesa', T.richieste.length === 0 && T.attesa().length === 0);
 });
 
 const b = await chromium.launch();
+await caso('la frase detta a Siri', async () => {
+  const P = await telefono().avvia(true);
+  const f = (x) => { const r = P.leggiRichiesta(x); return r.annullata ? 'annullata' : r.ripeti ? 'ripeti' : [r.importo, r.metodo, r.tratta].join('|'); };
+  const attesi = {
+    '23,50 POS': '23.5|POS|', '23,50 € pos.': '23.5|POS|', '€23,50 Pos': '23.5|POS|', '23.50 P.O.S.': '23.5|POS|', '23:50 POS': '23.5|POS|',
+    '23 e 50 POS': '23.5|POS|', '23 euro e 50 centesimi con carta di credito': '23.5|POS|', '23 euro 50 bancomat': '23.5|POS|',
+    'ventitré e cinquanta contanti': '23.5|Contanti|', 'otto e mezzo satispay': '8.5|Satispay|', 'Otto euro in contanti': '8|Contanti|', 'centoventotto euro conto': '128|Conto|',
+    '8 virgola 5 contanti': '8.5|Contanti|', '8 e 5 centesimi contanti': '8.05|Contanti|', '20 euro Satis Pay': '20|Satispay|', '20 we taxi': '20|WeTaxi|', '20 ui taxi': '20|WeTaxi|',
+    '20 buono': '20|Buoni|', '20 importi': '20|Aggiunta importi|', '20 a conto': '20|Conto|', '1.250,00 pos': '1250|POS|',
+    'POS 23,50': '23.5|POS|', 'pagamento contanti 15 euro stazione': '15|Contanti|Stazione', 'corsa da 15 euro POS': '15|POS|',
+    '20 contanti aeroporto': '20|Contanti|Aeroporto', '20 POS da via Roma 15 a corso Venti Settembre': '20|POS|Da via Roma 15 a corso Venti Settembre',
+    '20 POS nessuna tratta': '20|POS|', '20 POS senza tratta': '20|POS|', '20 POS, tratta nessuna.': '20|POS|', '20 POS tratta Porta Nuova': '20|POS|Porta Nuova', '20 POS no': '20|POS|',
+    '': 'annullata', '  ': 'annullata', 'Annulla': 'annullata', 'niente': 'annullata',
+    '23 50 POS': 'ripeti', '23 e 5 POS': 'ripeti', '23,505 POS': 'ripeti', '1,234.50 POS': 'ripeti', '20': 'ripeti', '20 euro': 'ripeti', 'POS': 'ripeti', '20 aeroporto': 'ripeti',
+    '20 contanti no POS': 'ripeti', '0 contanti': 'ripeti', 'aeroporto 20 POS': 'ripeti', '-20 POS': 'ripeti', '20 30 contanti': 'ripeti', 'cento venti contanti': 'ripeti', '20 postino': 'ripeti', '20,50,10 POS': 'ripeti', '12:5 POS': 'ripeti', '2e3 POS': 'ripeti', '20 euro 150 POS': 'ripeti', '20 POS 50': 'ripeti', '20 POS e cinquanta': 'ripeti',
+    // i rilievi della revisione: importi e pagamenti sbagliati che passavano
+    ...Object.fromEntries(['20 euro, no, 25 POS', '20 euro, anzi 25 POS', '20 contanti, no, 25', '20 euro, scusa, 25 euro contanti', 'POS 20 anzi 25', '50 centesimi contanti', 'POS 50 centesimi',
+      'due corse da 20 euro POS', 'POS due corse da 20', '2 per 20 euro contanti', '20 mila POS', 'POS 20 mila', '20 POS e 50 centesimi aeroporto', '20 POS e mezzo', '20 POS e 50 aeroporto', '20 POS 50 aeroporto',
+      '23\'50 POS', '23/50 POS', 'POS 23/50', 'POS 23\'50', '8½ contanti', 'contanti 8½', '20+5 POS', 'POS 20+5', '20 euro no POS', '20 niente POS', '20 euro non contanti', '23,50 via del Conto', '23,50 ristorante Buono',
+      '20 euro aeroporto POS', 'duecento e venti POS', '200 e 20 POS', '8:05 POS', '20 contanti anzi POS', '20 POS contanti', '20 POS aeroporto contanti', '20 POS per 2', '20 POS non lo so', 'contanti 20 POS', '20 POS aeroporto 25 euro'].map(x => [x, 'ripeti'])),
+    ...Object.fromEntries(['un euro POS 8 Gallery', 'un euro contanti 20 settembre', ...['cioè 25', 'facciamo 25', 'aspetta 25', 'meglio 25', 'macché 25', 'diventa trenta', 'o 25', 'più 5', 'meno 5', 'e poi 5', 'aeroporto 25,50', 'via Roma 25,50',
+      'aeroporto 23:50', 'aeroporto 25', 'aeroporto venticinque', 'via Roma o 25', 'via Roma 15, 25', 'via Roma fai 25', 'aeroporto e mezzo', '8 Gallery', 'del contanti', 'via contanti', 'stazione satispay'].map(x => '20 POS ' + x), '20 contanti del POS', '20 contanti via POS'].map(x => [x, 'ripeti'])),
+    'un euro contanti': '1|Contanti|', 'Un euro contanti prova': '1|Contanti|Prova', '20 POS corsa aeroporto': '20|POS|Aeroporto', 'euro 23,50 contanti': '23.5|Contanti|', '18,50 - POS': '18.5|POS|', '18,50: POS': '18.5|POS|',
+    '20 POS cancello aeroporto': '20|POS|Cancello aeroporto', '20 POS Santa Maria delle Grazie': '20|POS|Santa Maria delle Grazie', '20 POS aeroporto grazie': '20|POS|Aeroporto', '20 POS via 20 Settembre': '20|POS|Via 20 Settembre', '20 POS terminal 2': '20|POS|Terminal 2',
+    '20\nPOS\nSanta Maria delle Grazie 8,50': '20|POS|Santa Maria delle Grazie 8,50',
+    '20 POS annulla': 'annullata', '20 euro cancella': 'annullata',
+    ...Object.fromEntries(['e nessuna tratta', 'nessuna destinazione', 'senza destinazione', 'non c\'è tratta', 'nessuna tratta grazie', 'grazie', 'per favore', 'e basta con carta'.slice(8)].map(x => ['20 POS ' + x, '20|POS|'])),
+    '23,50 con la carta': '23.5|POS|', '20 sul POS': '20|POS|', '20 al pos': '20|POS|', '20 pagati in contanti': '20|Contanti|', '20 pos/carta': '20|POS|', '20 POS bancomat': '20|POS|', '20 con un buono': '20|Buoni|',
+    '23,50 POS via Conto Verde': '23.5|POS|Via Conto Verde', '20 contanti via della Posta': '20|Contanti|Via della Posta', '20 contanti piazza XX Settembre': '20|Contanti|Piazza XX Settembre', '20 POS Porta Nuova': '20|POS|Porta Nuova',
+    'ventun euro contanti': '21|Contanti|', 'ho fatto 20 euro POS': '20|POS|', 'segna 20 euro POS': '20|POS|', '20 satispei': '20|Satispay|', '20 satisfy': '20|Satispay|', '220 POS': '220|POS|', '200 euro e 20 POS': '200.2|POS|', '20 Pos.': '20|POS|', '20, POS': '20|POS|', '20 euro, contanti, hotel Conte Verde': '20|Contanti|Hotel Conte Verde'
+  };
+  for (const [x, v] of Object.entries(attesi)) if (f(x) === v) ok++; else c('frase: «' + x + '»', false, [f(x), v]);
+  c(Object.keys(attesi).length + ' frasi provate', true);
+  c('tre righe: «nessuna» come tratta', f('20\nPOS\nNessuna tratta') === '20|POS|', f('20\nPOS\nNessuna tratta'));
+  const T = telefono({ turni: TURNO, corse: [{ data: '2026-12-22', tipo: 'ENTRATA' }] }); const Q = await T.avvia(true);
+  c('non capita: comincia con «Ripeti», niente salvato e niente al Cloud', (await Q.nuovaCorsa('20 aeroporto', ORA)).startsWith('Ripeti: ') && T.richieste.length === 0 && T.attesa().length === 0);
+  c('annullata: niente salvato', (await Q.nuovaCorsa('', ORA)).startsWith('Annullata') && T.richieste.length === 0);
+  let r = await Q.nuovaCorsa('ventitré e cinquanta POS', ORA);
+  c('capita: salvata, col numero in sequenza', r.startsWith('Salvata: 23,50 € · POS · Corsa #2') && T.create().length === 1 && T.create()[0].importo === 23.5 && T.create()[0].metodo === 'POS', r);
+  r = await Q.nuovaCorsa('2350 POS', ORA);
+  c('virgola persa: chiede di ripetere', r.startsWith('Ripeti: 2.350,00 €') && T.create().length === 1, r);
+  r = await Q.nuovaCorsa('23,50 POS', new Date(ORA.getTime() + 20000));
+  c('e la frase corretta passa', r.startsWith('Salvata: 23,50 €') && T.create().length === 2, r);
+});
+
 await caso('la stessa riga del tasto veloce dell\'app', async () => {
   const scenari = [
     { nome: 'di giorno', ora: '2026-12-22T10:15:00', turni: TURNO, corse: 2, importo: '23,50', metodo: 'POS' },

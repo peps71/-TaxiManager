@@ -150,6 +150,22 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## La corsa detta in una frase (l'app resta alla 199)
+
+Con Siri il comando «Nuova corsa» faceva tre domande e leggeva tutto l'elenco dei pagamenti, e
+chi non diceva la tratta annullava la corsa. Ora la domanda è una: «ventitré e cinquanta POS».
+
+- `NuovaCorsa.js` legge la frase: incasso (in cifre o in lettere, anche «23:50» come lo scrive
+  la dettatura), pagamento (anche storpiato: «satis pay», «ui taxi»), tratta se c'è. Senza
+  tratta, o con «nessuna tratta», la corsa prende il numero in sequenza.
+- **Nel dubbio non salva**: il pagamento vale solo attaccato all'incasso; «23 50», «23 e 5»,
+  «20, anzi 25», nessun pagamento o due pagamenti fanno rispondere «Ripeti: …», e il comando può
+  rifare la domanda.
+- Il testo su tre righe dei comandi già fatti vale ancora.
+
+**Prova**: `testNuovaCorsa.mjs`, con oltre cento frasi. Come Siri scrive davvero le
+parole si vede solo sul telefono.
+
 ## L'app legge poco dal Cloud (versione 199)
 
 Il 22 dicembre, il giorno dopo la 198, le 50.000 letture gratuite erano di nuovo finite prima
