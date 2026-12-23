@@ -189,6 +189,9 @@ const FILE_ATTESA = 'taximanager-corse-in-attesa.json';
 const FILE_STRANA = 'taximanager-corsa-da-confermare.json';
 const FILE_A_META = 'taximanager-corsa-a-meta.json';
 const A_META_VALIDA_MS = 2 * 60000;
+const FILE_GIORNATA = 'taximanager-corsa-giornata.json';
+const DOMANDA_VALIDA_MS = 10 * 60000;
+const RIDETTA_MS = 4 * 60000;
 const FILE_TURNI = 'taximanager-corse-turni.json';
 const ILLEGGIBILI = 'taximanager-corse-illeggibili-';
 const SOGLIA_CORSA_STRANA = 300;          // la stessa dell'app
@@ -531,11 +534,37 @@ function turniRicordati(codice, ora) {
     // Si sa se i turni si sono letti oggi, o se uno e' ancora aperto adesso.
     // Un turno di ieri gia' finito, o un riposo, non bastano: dopo l'ultima
     // lettura puo' essere stato allungato, o cambiato nella notte.
-    const siSa = letti >= oggi || turnoVivo(turni, ora) !== null;
+    // A Capodanno la corsa va comunque sull'anno nuovo (giornoDiLavoro).
+    const siSa = ieri.slice(0, 4) !== oggi.slice(0, 4) || letti >= oggi || turnoVivo(turni, ora) !== null;
     // «La notte» dell'app finisce alle 7: dopo, basta averli letti ieri. Se
     // non si sa niente si aspettano le 10.
     if (!siSa && ora.getHours() < (letti === ieri ? 7 : 10)) return null;
     return turni;
+}
+
+// OGGI O IERI?
+// Chi comincia alle 6 trova le letture ancora finite dal giorno prima (il
+// conto riparte alle 9): la corsa restava in attesa per ore. Quando la
+// giornata non si puo' sapere la si chiede, e la corsa parte. La risposta
+// resta scritta nella corsa. «Oggi» vale anche per le corse dopo, se e' detto
+// di mattina: di notte no. «Ieri» solo per quella e le precedenti: dopo puo'
+// essere cominciato il turno nuovo.
+function giornataFile() {
+    try { return fm().fileExists(percorsoDi(FILE_GIORNATA)) ? JSON.parse(fm().readString(percorsoDi(FILE_GIORNATA))) || {} : {}; } catch (e) { return {}; }
+}
+const scriviGiornata = (o) => fm().writeString(percorsoDi(FILE_GIORNATA), JSON.stringify(o));
+function giornataDetta(codice, ora) {
+    const { detta } = giornataFile();
+    const oggi = isoDi(ora), quando = ora.getTime();
+    if (!detta || detta.uid !== codice.uid || detta.data !== oggi) return null;
+    if (detta.scelta === 'oggi') return quando >= detta.quando && new Date(detta.quando).getHours() >= 5 ? oggi : null;
+    return quando <= detta.quando ? spostaGiorno(oggi, -1) : null;
+}
+function rispostaGiornata(testo) {
+    const p = String(testo).toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+    if (p.length > 6 || p.includes('non') || p[p.length - 1] === 'no' || p.some(x => /^(?:annull|cancell|lascia)/.test(x)) || p.some(x => /^altr/.test(x))) return null;
+    const oggi = p.some(x => ['oggi', 'stamattina', 'stamani'].includes(x)), ieri = p.includes('ieri');
+    return oggi === ieri ? null : oggi ? 'oggi' : 'ieri';
 }
 
 // Spedisce una corsa. La giornata si decide sull'ora in cui e' stata
@@ -561,19 +590,23 @@ async function spedisci(codice, voce) {
     } catch (e) {
         if (e.motivo !== 'quota') throw e;
         turni = turniRicordati(codice, ora); aMemoria = true;
-        if (!turni) throw new Fermo('turni', 'giornata incerta');
     }
-    const giorno = giornoDiLavoro(turni, ora);
+    // Quello che ha detto chi guida vale piu' del calcolo: il turno puo' non
+    // essere ancora sul Cloud.
+    const detta = voce.giorno || (aMemoria ? giornataDetta(codice, ora) : null);
+    if (!turni && !detta) throw new Fermo('giornata', 'oggi o ieri');
+    turni = turni || [];
+    const giorno = voce.giorno || (turnoVivo(turni, ora) ? giornoDiLavoro(turni, ora) : detta || giornoDiLavoro(turni, ora));
     const turno = turni.find(t => String(t.data) === giorno);
     // Un riposo ricordato puo' essere stato cambiato intanto: si aspetta.
-    if (isRiposo(turno) && aMemoria) throw new Fermo('turni', 'giornata incerta');
-    if (isRiposo(turno)) throw Object.assign(new Fermo('riposo', String(turno.turno || 'riposo')), { giorno });
+    if (isRiposo(turno) && aMemoria && !detta) throw new Fermo('turni', 'giornata incerta');
+    if (isRiposo(turno) && !aMemoria) throw Object.assign(new Fermo('riposo', String(turno.turno || 'riposo')), { giorno });
     const categoria = voce.tratta || await prova(t => nomeAutomatico(codice, giorno, t));
     await prova(t => creaCorsa(codice, {
         id: voce.id, data: giorno, tipo: 'ENTRATA', categoria, metodo: voce.metodo, importo: voce.importo,
         ora: `${due(ora.getHours())}:${due(ora.getMinutes())}`
     }, t));
-    return { giorno, categoria, inTurno: turnoVivo(turni, ora) !== null, aMemoria };
+    return { giorno, categoria, inTurno: turnoVivo(turni, ora) !== null, aMemoria, detta };
 }
 
 // ---------- le risposte ----------
@@ -584,7 +617,7 @@ const inBreve = (v) => `${euro(v.importo)} · ${nomeMetodo(v.metodo)}`;
 function perche(e, ora) {
     const m = e && e.motivo;
     if (m === 'quota') { const d = new Date(ripartenzaLimite(ora.getTime())); return `Il Cloud è occupato o al limite (riparte al più tardi alle ${due(d.getHours())}:${due(d.getMinutes())})`; }
-    if (m === 'turni') return 'Le letture del Cloud sono finite e non so su quale giornata metterla';
+    if (m === 'turni' || m === 'giornata') return 'Le letture del Cloud sono finite e non so su quale giornata metterla';
     if (m === 'codice') return 'Il codice di accesso va rifatto (Scriptable › TaxiManager)';
     if (m === 'rifiutato') return 'Il Cloud rifiuta il codice di accesso';
     if (m === 'chiave') return 'La chiave del progetto è limitata';
@@ -601,7 +634,7 @@ async function spedisciArretrate(codice) {
     const fatte = []; let errore = null;
     for (const v of leggiAttesa().filter(x => x.uid === codice.uid)) {
         try { const { giorno } = await spedisci(codice, v); togliDaAttesa(v.id); fatte.push(`${inBreve(v)} (${ggMm(giorno)})`); }
-        catch (e) { errore = e; if (!['riposo', 'dato', 'turni'].includes(e.motivo)) break; }
+        catch (e) { errore = e; if (!['riposo', 'dato', 'turni', 'giornata'].includes(e.motivo)) break; }
     }
     return { fatte, errore, restano: leggiAttesa().filter(x => x.uid === codice.uid) };
 }
@@ -614,7 +647,10 @@ function codiceSalvato() {
 // dettatura, che chi parla non vede, poi cosa fare. Due numeri staccati («14
 // 50», «14, 50») possono essere un importo o un ripensamento: non si sceglie,
 // si dice come dirlo.
-function daRipetere(testo, motivo, importo) {
+function daRipetere(testo, motivo, importo, ancora) {
+    // Chi si e' fermato a pensare sa gia' cosa manca: poche parole e si riapre
+    // il microfono. L'elenco si legge solo se non basta.
+    if (importo && !ancora) return `Ripeti il pagamento: ${euro(importo)}.`;
     const sentito = String(testo).replace(/\s+/g, ' ').trim();
     const breve = Array.from(sentito).length > 60 ? Array.from(sentito).slice(0, 60).join('').trim() + '…' : sentito;
     if (importo) return `Ripeti: ho sentito «${breve}». Per ${euro(importo)} manca il pagamento: di' solo ${ELENCO_PAGAMENTI}. Se la cifra è sbagliata, ridì tutto.`;
@@ -654,7 +690,7 @@ function leggiAMeta(testo, adesso) {
         m = null;
     }
     if (m && !conEuro || m && /^(?:€|euro)\s/i.test(String(testo).trim())) {
-        const chiede = { ripeti: 'manca il pagamento.', soloImporto: m.importo };
+        const chiede = { ripeti: 'manca il pagamento.', soloImporto: m.importo, ancora: true };
         const nonChiaro = { ripeti: `non ho capito il pagamento. ${ESEMPIO}` };
         const p = pagamentoAllInizio(risposta);
         const n = interoAllInizio(risposta);
@@ -679,11 +715,58 @@ function leggiAMeta(testo, adesso) {
     return dimentica(c);
 }
 
+const chiediGiornata = (voce) => `Ripeti: ${inBreve(voce)}, il turno è cominciato oggi o ieri? Di' solo oggi o ieri.`;
+// A «Ripeti» viene naturale ridire tutta la frase: entro quattro minuti, con
+// la stessa cifra e lo stesso pagamento, e' la stessa corsa. Due tratte
+// diverse no, e nemmeno dopo: puo' essere un'altra.
+function eRidetta(voce, c, passati) {
+    const t = x => String(x || '').replace(/(?:^|\s+)(?:di\s+)?(?:oggi|ieri)$/i, '').toLowerCase();
+    return passati >= 0 && passati <= RIDETTA_MS && !!c.metodo && c.importo === voce.importo && c.metodo === voce.metodo
+        && (!t(c.tratta) || !t(voce.tratta) || t(c.tratta) === t(voce.tratta));
+}
+const ANNULLA_CHIARO = /^(?:no[\s,]+)?(?:annulla|cancella)(?:la|re)?(?:\s+(?:(?:la|questa)\s+)?(?:corsa|tutto))?(?:\s+(?:di\s+)?(?:oggi|ieri))?[.!]?$/i;
+// La risposta a «oggi o ieri?». null: non c'e' una domanda aperta, o la frase
+// e' un'altra corsa, e si va avanti come sempre (la prima resta in attesa).
+async function rispondiGiornata(testo, ora) {
+    const { chiesta, detta } = giornataFile();
+    if (!chiesta) return null;
+    const codice = codiceSalvato(), adesso = ora.getTime();
+    const voce = leggiAttesa().find(x => x.id === chiesta.id);
+    const chiudi = (d) => scriviGiornata({ detta: d || detta, ultima: chiesta });
+    if (!codice || !voce || voce.uid !== codice.uid || adesso < chiesta.quando || adesso - chiesta.quando > DOMANDA_VALIDA_MS) { chiudi(); return null; }
+    const ferma = (motivo, forse) => `In attesa: ${inBreve(voce)}. ${motivo}. La corsa è sul telefono e parte la prossima volta: non riscriverla.${forse ? ' Potrebbe essere già arrivata.' : ''}`;
+    // «Oggi alle 6»: l'ora non e' un incasso.
+    const frase = String(testo).trim().replace(/\s+(?:alle|dalle|verso le)\s+(?:ore\s+)?\d{1,2}(?:[:.,]\d{2}|\s+e\s+\d{2})?(?![\d,.:])/i, '');
+    const c = leggiRichiesta(testo);
+    const stessa = eRidetta(voce, c, adesso - chiesta.quando);
+    const scelta = stessa || !/\d/.test(frase) && !c.metodo ? rispostaGiornata(frase) : null;
+    if (!scelta) {
+        if (ANNULLA_CHIARO.test(frase)) { chiudi(); togliDaAttesa(voce.id); return `Annullata: ${inBreve(voce)} non è stata salvata.`; }
+        const altra = !stessa && (/\d/.test(frase) || c.metodo || c.soloImporto || c.tronca);
+        if (altra) { chiudi(); return c.annullata ? ferma('Quella di prima non è annullata') : null; }
+        // Il silenzio e «basta» non cancellano una corsa gia' detta. E dopo due
+        // risposte non capite si smette di chiedere.
+        if (c.annullata || chiesta.volte >= 2) { chiudi(); return ferma('Non so se è di oggi o di ieri'); }
+        scriviGiornata({ detta, chiesta: Object.assign({}, chiesta, { volte: (chiesta.volte || 1) + 1 }) });
+        return chiediGiornata(voce);
+    }
+    const allora = new Date(voce.quando);
+    const giorno = scelta === 'oggi' ? isoDi(allora) : spostaGiorno(isoDi(allora), -1);
+    scriviAttesa(leggiAttesa().map(x => x.id === voce.id ? Object.assign({}, x, { giorno }) : x));
+    chiudi({ uid: codice.uid, data: isoDi(allora), scelta, quando: voce.quando });
+    scadenza = Date.now() + TEMPO_CORSA_MS;
+    const a = await spedisciArretrate(codice);
+    if (a.restano.some(x => x.id === voce.id)) return ferma(perche(a.errore, ora), a.errore.forse);
+    return `Salvata: ${a.fatte.join('; ')}.${a.restano.length ? ` Ancora in attesa: ${a.restano.length} (apri lo script in Scriptable).` : ''}`;
+}
+
 async function nuovaCorsa(testo, ora) {
+    const risposta = await rispondiGiornata(testo, ora);
+    if (risposta) return risposta;
     const c = leggiAMeta(testo, ora.getTime());
     if (c.annullata) return 'Annullata: nessuna corsa salvata.';
     // «Ripeti» in testa: il comando rapido lo riconosce e rifa' la domanda.
-    if (c.ripeti) return daRipetere(testo, c.ripeti, c.soloImporto);
+    if (c.ripeti) return daRipetere(testo, c.ripeti, c.soloImporto, c.ancora);
     if (c.errore) return `NON salvata: ${c.errore}`;
     const codice = codiceSalvato();
     if (!codice) return 'NON salvata: apri Scriptable e collega prima lo script TaxiManager (quello del widget).';
@@ -692,9 +775,13 @@ async function nuovaCorsa(testo, ora) {
             ? `NON salvata: ${euro(c.importo)} per una corsa sola? Se è giusto rifai il comando con la stessa cifra e lo stesso pagamento.`
             : `Ripeti: ${euro(c.importo)} per una corsa sola? Se è giusto di' ancora ${String(c.importo).replace('.', ',')} euro ${nomeMetodo(c.metodo)}, se no la frase corretta.`;
 
-    const voce = { id: String(ora.getTime()) + String(Math.floor(Math.random() * 1000)).padStart(3, '0'),
+    // La domanda si e' chiusa senza risposta e la corsa viene ridetta: e' ancora
+    // in attesa, non se ne crea un'altra.
+    const { ultima } = giornataFile();
+    const ridetta = ultima && leggiAttesa().find(x => x.id === ultima.id && x.uid === codice.uid && !x.giorno && eRidetta(x, c, ora.getTime() - ultima.quando));
+    const voce = ridetta || { id: String(ora.getTime()) + String(Math.floor(Math.random() * 1000)).padStart(3, '0'),
         uid: codice.uid, quando: ora.getTime(), importo: c.importo, metodo: c.metodo, tratta: c.tratta };
-    scriviAttesa(leggiAttesa().concat(voce));
+    if (!ridetta) scriviAttesa(leggiAttesa().concat(voce));
 
     const inizio = Date.now();
     scadenza = inizio + TEMPO_CORSA_MS;
@@ -708,6 +795,10 @@ async function nuovaCorsa(testo, ora) {
             togliDaAttesa(voce.id);
             return `NON salvata: ${perche(e, ora)}. Cambia il tipo di giornata in TaxiManager e rifai il comando.`;
         }
+        if (e.motivo === 'giornata') {
+            scriviGiornata({ chiesta: { id: voce.id, quando: ora.getTime() }, detta: giornataFile().detta });
+            return chiediGiornata(voce);
+        }
         const n = leggiAttesa().filter(x => x.uid === codice.uid).length;
         if (e.motivo === 'dato') return `NON salvata: ${inBreve(voce)}. ${perche(e, ora)}.${rotti}`;
         return `In attesa: ${inBreve(voce)}. ${perche(e, ora)}. La corsa è sul telefono e parte la prossima volta: non riscriverla.${e.forse ? ' Potrebbe essere già arrivata.' : ''}${n > 1 ? ` In attesa: ${n} corse.` : ''}${rotti}`;
@@ -717,8 +808,8 @@ async function nuovaCorsa(testo, ora) {
     // Fuori turno si dice sempre il giorno: di notte, se il turno non e' ancora
     // arrivato sul Cloud, la corsa va su oggi e bisogna accorgersene.
     if (fatta.giorno !== isoDi(ora) || !fatta.inTurno) frase += ` · giornata del ${ggMm(fatta.giorno)}`;
-    if (fatta.aMemoria) frase += ' · turni non controllati (letture del Cloud finite)';
-    else if (!fatta.inTurno) frase += ' · fuori turno';
+    if (fatta.aMemoria && !fatta.detta) frase += ' · turni non controllati (letture del Cloud finite)';
+    else if (!fatta.aMemoria && !fatta.inTurno) frase += ' · fuori turno';
     let a = { fatte: [], errore: null, restano: leggiAttesa().filter(x => x.uid === codice.uid) };
     if (a.restano.length && Date.now() - inizio < SVELTA_MS) {
         scadenza = inizio + TEMPO_ARRETRATE_MS;

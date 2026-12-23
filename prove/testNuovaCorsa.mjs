@@ -395,7 +395,7 @@ await caso('riposo, Cloud al limite, accesso', async () => {
   c('...di notte, coi turni ricordati: sulla giornata di ieri', Z.create().length === 2 && Z.create()[1].data === '2026-12-22', Z.create());
   const Y = telefono({ turni: notturno }); Y.guasto = soloLetture;
   const fy = await (await Y.avvia(true)).nuovaCorsa('11\nPOS\nB', new Date('2026-12-23T02:00:00'));
-  c('...di notte, senza saperli: aspetta', fy.startsWith('In attesa') && fy.includes('quale giornata') && Y.create().length === 0 && Y.attesa().length === 1, fy);
+  c('...di notte, senza saperli: chiede', fy.startsWith('Ripeti: 11,00 € · POS, il turno è cominciato oggi o ieri?') && Y.create().length === 0 && Y.attesa().length === 1, fy);
   const V = telefono({ turni: [{ data: '2026-12-22', inizio: '', fine: '', ore: 0, lavorato: false, turno: 'Riposo' }] }); const WV = await V.avvia(true);
   await WV.nuovaCorsa('11\nPOS\nB', ORA); V.guasto = soloLetture; const fv = await WV.nuovaCorsa('12\nPOS\nB', ORA);
   c('...riposo ricordato: aspetta, non si butta', fv.startsWith('In attesa') && V.attesa().length === 1, fv);
@@ -438,6 +438,69 @@ await caso('riposo, Cloud al limite, accesso', async () => {
   const fr = await (await R.avvia(true)).nuovaCorsa('15\nPOS\n', ORA);
   c('   e lo dice', fr.startsWith('Salvata') && fr.includes('non si legge'), fr);
   c('attesa illeggibile: messa da parte', R.create().length === 1 && [...R.file].some(([k, v]) => k.includes('illeggibili') && v === '[{"id":'));
+});
+
+await caso('ci si ferma a pensare al pagamento', async () => {
+  const W = await telefono({}).avvia(true); const alle = s => new Date(`2026-12-23T12:00:${s}`);
+  const r = [await W.nuovaCorsa('14 euro e 50', alle('00')), await W.nuovaCorsa('boh', alle('10')), await W.nuovaCorsa('POS', alle('20'))];
+  c('prima domanda corta, la seconda con l\'elenco, poi salva', r[0] === 'Ripeti il pagamento: 14,50 €.' && r[1].startsWith('Ripeti: ho sentito «boh». Per 14,50 € manca il pagamento') && r[2].startsWith('Salvata: 14,50 € · POS'), r);
+});
+
+await caso('oggi o ieri?', async () => {
+  const fermo = r => /runQuery|runAggregation/.test(r.url) ? 429 : null;
+  const giro = async (passi, prima) => {
+    const T = telefono({ turni: [] }); T.guasto = fermo; if (prima) prima(T); const W = await T.avvia(true); const out = [];
+    for (const [f, o] of passi) out.push(await W.nuovaCorsa(f, new Date(/T/.test(o) ? o : `2026-12-23T${o}:00`)));
+    return { out, corse: T.create().map(x => `${x.importo} ${x.data.slice(5)} ${x.ora}`), attesa: T.attesa().map(x => x.importo), T };
+  };
+  const va = async (nome, passi, corse, attesa = [], prima) => { const g = await giro(passi, prima); c(nome, g.corse.join() === corse.join() && g.attesa.join() === attesa.join(), g); return g; };
+  let g = await va('alle 7, letture finite: chiede, «oggi», salvata', [['14 euro e 50 POS', '07:00'], ['oggi', '07:01']], ['14.5 12-23 07:00']);
+  c('...e lo dice', g.out[0].startsWith('Ripeti: 14,50 € · POS, il turno è cominciato oggi o ieri?') && g.out[1] === 'Salvata: 14,50 € · POS (23/12).', g.out);
+  g = await va('la corsa dopo non chiede piu\'', [['14 POS', '07:00'], ['di oggi', '07:01'], ['15 POS', '07:40']], ['14 12-23 07:00', '15 12-23 07:40']);
+  c('...e dice la giornata', g.out[2].includes('giornata del 23/12') && g.out[2].startsWith('Salvata'), g.out);
+  await va('«ieri»: sulla giornata di ieri, e la volta dopo richiede', [['14 POS', '03:00'], ['quello di ieri', '03:01'], ['15 POS', '06:30']], ['14 12-22 03:00'], [15]);
+  await va('«oggi» non sposta la corsa della notte rimasta in attesa', [['14 POS', '03:00'], ['15 POS', '06:30'], ['oggi', '06:31']], ['15 12-23 06:30'], [14]);
+  await va('«oggi» di ieri non vale domani', [['14 POS', '07:00'], ['oggi', '07:01'], ['15 POS', '2026-12-24T03:00:00']], ['14 12-23 07:00'], [15]);
+  await va('risposta incomprensibile: richiede', [['14 POS', '07:00'], ['boh', '07:01'], ['oggi', '07:02']], ['14 12-23 07:00']);
+  await va('«annulla»: tolta', [['14 POS', '07:00'], ['annulla', '07:01']], []);
+  await va('un\'altra corsa invece della risposta: annulla poi toglie solo l\'ultima', [['14 POS', '07:00'], ['15 POS', '07:05'], ['annulla', '07:06']], [], [14]);
+  await va('una cifra a meta\' chiude la domanda: annulla non tocca la corsa', [['14 POS', '07:00'], ['20 euro', '07:05'], ['annulla', '07:06']], [], [14]);
+  await va('dopo dieci minuti «oggi» non e\' piu\' una risposta', [['14 POS', '07:00'], ['oggi', '07:11']], [], [14]);
+  await va('«oggi» senza domanda: niente', [['oggi', '07:00']], []);
+  await va('capodanno: va sull\'anno nuovo senza chiedere', [['14 POS', '2027-01-01T02:00:00']], ['14 01-01 02:00']);
+  await va('rifiutata anche la scrittura: resta in attesa, e poi parte senza richiedere', [['14 POS', '07:00'], ['oggi', '07:01']], [], [14], T => { T.guasto = r => r.url.includes('firestore') ? 429 : null; });
+  for (const x of ['', 'no', 'basta', 'stop', 'niente']) { g = await va(`«${x}» non cancella la corsa`, [['14 POS', '07:00'], [x, '07:01']], [], [14]); c('...e non richiede', g.out[1].startsWith('In attesa: 14,00 €'), g.out); }
+  await va('«20 POS annulla» non tocca quella di prima', [['14 POS', '07:00'], ['20 POS annulla', '07:01']], [], [14]);
+  for (const [x, o, d] of [['14 euro e 50 POS', 'ieri', '12-22'], ['14 euro e 50 POS', 'oggi', '12-23']])
+    await va(`ridetta tutta la frase, poi «${o}»: una corsa sola`, [['14 euro e 50 POS', '07:00'], [x, '07:01'], [o, '07:02'], ], [`14.5 ${d} 07:00`]);
+  await va('«14 euro e 50 POS oggi»: e\' la risposta', [['14 euro e 50 POS', '07:00'], ['14 euro e 50 POS oggi', '07:01']], ['14.5 12-23 07:00']);
+  for (const [n, mezzo] of [['detta a pezzi', ['14 euro e 50', 'POS']], ['sentita male e ridetta', ['14 50 POS', '14 euro e 50 POS']], ['silenzio e ridetta', ['', '14 euro e 50 POS']]])
+    await va(`${n}: una corsa sola`, [['14 euro e 50 POS', '07:00'], [mezzo[0], '07:01'], [mezzo[1], '07:02'], ['oggi', '07:03']], ['14.5 12-23 07:00']);
+  await va('«oggi alle 6»', [['14 POS', '07:00'], ['oggi alle 6', '07:01']], ['14 12-23 07:00']);
+  await va('«ieri alle 19»', [['14 POS', '07:00'], ['ieri alle 19', '07:01']], ['14 12-22 07:00']);
+  for (const x of ['ieri no', 'oggi no']) await va(`«${x}»: non salva`, [['14 POS', '07:00'], [x, '07:01']], [], [14]);
+  for (const x of ['annulla oggi', 'annulla la corsa di oggi']) await va(`«${x}»: tolta`, [['14 POS', '07:00'], [x, '07:01']], []);
+  g = await va('«14 POS annulla» a domanda aperta: resta, e lo dice', [['14 POS', '07:00'], ['14 POS annulla', '07:01']], [], [14]);
+  c('...', g.out[1].startsWith('In attesa: 14,00 €') && g.out[1].includes('non è annullata'), g.out);
+  await va('due tratte diverse: due corse', [['10 POS Molinette', '07:00'], ['10 POS Porta Nuova', '07:03'], ['oggi', '07:04']], ['10 12-23 07:03'], [10]);
+  await va('«10 POS Molinette oggi»: la stessa', [['10 POS Molinette', '07:00'], ['10 POS Molinette oggi', '07:01']], ['10 12-23 07:00']);
+  await va('stessa cifra dopo cinque minuti: e\' un\'altra', [['10 POS', '07:00'], ['10 POS', '07:05'], ['oggi', '07:06']], ['10 12-23 07:05'], [10]);
+  await va('«oggi» di notte vale solo per quella corsa', [['14 POS', '01:20'], ['oggi', '01:21'], ['15 POS', '02:00']], ['14 12-23 01:20'], [15]);
+  for (const [x, d] of [['ieri sera', '22'], ['di ieri sera', '22'], ['oggi grazie', '23'], ['per oggi', '23'], ['oggi oggi', '23'], ['stamattina', '23'], ['È cominciato ieri.', '22']])
+    await va(`«${x}»`, [['14 POS', '07:00'], [x, '07:01']], [`14 12-${d} 07:00`]);
+  for (const x of ['non oggi', 'oggi o ieri', 'l\'altro ieri', 'ieri l\'altro']) { g = await va(`«${x}»: richiede`, [['14 POS', '07:00'], [x, '07:01']], [], [14]); c('...', g.out[1].startsWith('Ripeti: 14,00 €'), g.out); }
+  g = await va('due risposte non capite: smette', [['14 POS', '07:00'], ['non lo so', '07:01'], ['non lo so', '07:02']], [], [14]);
+  c('...e il comando rapido si ferma', g.out[2].startsWith('In attesa'), g.out);
+  const riposo = T => T.file.set('/doc/taximanager-corse-turni.json', JSON.stringify({ uid: 'uid-prova', da: '2026-12-21', quando: new Date('2026-12-22T20:00:00').getTime(), turni: [{ data: '2026-12-23', inizio: '', fine: '', ore: 0, lavorato: false, turno: 'Riposo' }] }));
+  await va('riposo ricordato: «oggi» vale anche dopo', [['14 POS', '06:30'], ['oggi', '06:31'], ['15 POS', '07:30'], ['16 POS', '11:30']], ['14 12-23 06:30', '15 12-23 07:30', '16 12-23 11:30'], [], riposo);
+  await va('...e senza averlo detto aspetta', [['15 POS', '07:30']], [], [15], riposo);
+  g = await giro([['14 POS', '08:58']]); g.T.guasto = () => null; const W2 = await g.T.avvia(true); await W2.nuovaCorsa('ieri', new Date('2026-12-23T09:01:00'));
+  c('«ieri» vale anche se intanto tornano le letture', g.T.create().map(x => x.data).join() === '2026-12-22' && !g.T.attesa().length, g.T.create());
+  g = await giro([['14 POS', '01:20'], ['ieri', '01:21']], T => { T.guasto = r => r.url.includes('firestore') ? 429 : null; }); g.T.guasto = () => null; const W3 = await g.T.avvia(true); await W3.nuovaCorsa('15 POS', new Date('2026-12-23T09:30:00'));
+  c('...e se la scrittura era rifiutata', g.T.create().map(x => x.importo + ' ' + x.data.slice(5)).sort().join() === '14 12-22,15 12-23', g.T.create());
+  g = await giro([['14 POS', '07:00']]); g.T.guasto = () => null; g.T.turni.push({ data: '2026-12-22', inizio: '19:00', fine: '07:30', ore: 12.5, lavorato: true, turno: 'La notte' });
+  const W = await g.T.avvia(true); await W.nuovaCorsa('15 POS', new Date('2026-12-23T09:30:00'));
+  c('senza risposta, tornate le letture: ognuna sulla giornata giusta', g.T.create().map(x => x.importo + ' ' + x.data.slice(5)).sort().join() === '14 12-22,15 12-23' && g.T.attesa().length === 0, g.T.create());
 });
 
 await caso('i rilievi della revisione', async () => {

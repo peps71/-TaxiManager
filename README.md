@@ -150,6 +150,13 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## La corsa del mattino presto: «oggi o ieri?» (l'app resta alla 200)
+
+Il 23 dicembre alle 7 la prima corsa del turno restava in attesa: le letture finite il giorno prima
+ripartono alle 9, e senza i turni `NuovaCorsa.js` non sapeva se fosse di oggi o della notte di ieri.
+Ora lo chiede e la salva. «Oggi» detto di mattina vale anche per le corse dopo. Se non si risponde, la corsa resta in attesa.
+E se tra la cifra e il pagamento ci si ferma a pensare, dice solo «Ripeti il pagamento: 14,50 €». Prova: `testNuovaCorsa.mjs`.
+
 ## «Ripeti» dice cosa ha sentito (l'app resta alla 200)
 
 Con «14,50» detto a Siri il comando chiedeva di ripetere senza dire perché: la dettatura può
