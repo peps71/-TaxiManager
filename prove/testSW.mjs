@@ -70,7 +70,21 @@ const leggiRiga = () => p.evaluate(() => {
     tastoButtaVia: /Butta via la copia salvata/.test(t)
   };
 });
-const senzaCopia = await leggiRiga();
+// Si aspetta che la riga ci sia prima di leggerla. Letta di slancio, con la
+// macchina carica - cioe' dentro «sh prove/tutte.sh» e non da sola - si
+// arrivava prima che la scheda Cloud fosse disegnata, si leggeva «(non
+// trovata)» e la prova si accendeva per un difetto che non c'era. Se la riga
+// non compare davvero entro il tempo, si legge lo stesso e il controllo qui
+// sotto la segna: l'attesa toglie la corsa, non il dente alla prova.
+const aspettaRiga = async () => {
+  for (let giro = 0; giro < 50; giro++) {
+    const r = await leggiRiga();
+    if (r.riga !== '(non trovata)') return r;
+    await p.waitForTimeout(100);
+  }
+  return leggiRiga();
+};
+const senzaCopia = await aspettaRiga();
 if (/non ancora installata/.test(senzaCopia.riga)) {
   console.log(`  1a. senza copia dice: «...non ancora installata» ok`);
   console.log(`      e NON offre di buttarla via: ${senzaCopia.tastoButtaVia ? '*** la offre ***' : 'ok'}`);

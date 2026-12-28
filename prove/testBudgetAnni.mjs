@@ -123,7 +123,14 @@ const vistaBudget = async (anno) => {
   return p.evaluate(() => {
     const det = [...document.querySelectorAll('details')].find(d => /Budget dei costi fissi/.test(d.innerText));
     if (!det) return null;
-    const altri = [...det.querySelectorAll('details')].find(d => /Voci di altri anni/.test(d.textContent));
+    // IL PIEGHEVOLE SI AGGANCIA AL SUO <summary>, NON AL TESTO DI TUTTO IL
+    // <details>. Con textContent bastava che una frase qualsiasi dentro la
+    // sezione nominasse «Voci di altri anni» per dirottare la ricerca su un
+    // altro pieghevole: col pannello del budget dell'anno nuovo (v203) e'
+    // successo davvero, e quattro controlli sono diventati rossi senza che
+    // niente si fosse rotto. Il titolo invece sta nel sommario, e li' resta.
+    const altri = [...det.querySelectorAll('details')]
+      .find(d => /Voci di altri anni/.test((d.querySelector(':scope > summary') || {}).textContent || ''));
     const righe = [...det.querySelectorAll('.divide-y > div')].filter(r => !altri || !altri.contains(r));
     const som = det.querySelector('summary');
     // Gli importi escono da Intl, che fra la cifra e l'euro mette uno spazio
@@ -398,7 +405,10 @@ for (const larghezza of [320, 390]) {
   await p.waitForTimeout(250);
   await p.evaluate(() => {
     const det = [...document.querySelectorAll('details')].find(d => /Budget dei costi fissi/.test(d.innerText));
-    const altri = det && [...det.querySelectorAll('details')].find(d => /Voci di altri anni/.test(d.textContent));
+    // Come sopra: il titolo si cerca nel sommario del pieghevole, se no una
+    // frase nuova nella sezione ci manda su un altro <details>.
+    const altri = det && [...det.querySelectorAll('details')]
+      .find(d => /Voci di altri anni/.test((d.querySelector(':scope > summary') || {}).textContent || ''));
     if (altri) altri.open = true;
   });
   await p.waitForTimeout(200);

@@ -150,6 +150,83 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 203 — il budget dell'anno nuovo, proposto sui conti dell'anno che finisce
+
+Chiesto dal titolare, subito dopo la 201: «Mi piacerebbe che il budget del 2027 lo facessi in
+automatico, considerando le spese che ho avuto, dove ho sforato nel 2026, facendo un aumento in
+eccesso consono, e dove ho risparmiato lasciare sempre il solito budget che avevo previsto.»
+
+**La regola di aumento l'ha scelta lui**, fra quattro proposte: lo speso arrotondato in su, nessun
+margine inventato. Dove ha risparmiato, il budget resta la previsione che c'era — non si abbassa da
+solo. Sta tutta in `REGOLA_BUDGET_PROSSIMO` e `regolaAumentoBudget()`, il solo posto dove c'è la
+formula: il confronto è sullo **speso dell'anno**, e si arrotonda a 10 € dai 100 in su, all'euro
+sotto — una PEC da 60 € l'anno sforata a 62,30 diventa 63 e non 70, perché su una voce così piccola
+la decina sarebbe proprio quel margine. Attenzione a non leggerla come una protezione per le voci
+mensili piccole: un lavaggio da 25 € al mese fa 300 € l'anno, quindi sta sopra la soglia e va alla
+decina come le altre. Mai verso il basso: una voce «al giorno» portata a 10,69 fa 3.901,85 all'anno,
+un filo sopra i 3.900 spesi, non sotto.
+
+Lo speso viene da `conguaglioAnno()`, che è letteralmente «di quanto ho sforato rispetto alle mie
+previsioni»: una regola, un posto solo. Non da `annoDellaVoce().pagato`, che conterebbe anche
+pagamenti non coperti dal budget in quella data.
+
+**Niente si salva da solo.** Un pieghevole dentro la scheda del budget, chiuso di suo, con per ogni
+voce previsto 2026, speso 2026 e la cifra proposta già scritta nel campo e modificabile; in cima i
+due totali, in fondo il tasto che dice quante voci cambierà. Si scrive solo quando lo preme lui, e
+passando da `sdoppiaVoceFissa()` della 201: nessuna strada nuova per toccare il budget.
+
+**Dove non si propone, si dice.** Undici motivi, ognuno con la sua frase: mai registrata, attiva solo
+in parte dell'anno (mezzo anno di spese contro un budget di dodici mesi non si confrontano), già
+impostata per l'anno nuovo, chiusa dal titolare, sforo sotto l'euro, anno non abbastanza avanti. A
+marzo non si propone niente. Le voci a consumo (carburante, lavaggio) hanno parole loro: lì lo sforo
+è una previsione, non un prezzo già deciso come per l'assicurazione o il bollo.
+
+**L'avvertenza che non si poteva nascondere.** Per l'anno in corso il conguaglio ferma i movimenti a
+oggi: una rata già registrata con data 30 dicembre non è nello speso, e la proposta per quella voce
+esce più bassa del vero. Il pannello lo scrive in chiaro, con numero e importo, e consiglia di rifare
+il conto il 1° gennaio. Lavora sull'anno dello stacco e non su quello attivo, quindi **il 1° gennaio
+2027 la proposta è ancora «2026 → 2027»**, con dentro le spese di fine dicembre e senza avvertenza.
+
+**Tre trappole, tutte chiuse.** I campi hanno id propri (`bp-imp-…`): con quelli della scheda delle
+voci, `leggiVociFisse()` li avrebbe riletti e scritti sulla voce del 2026 — il budget dell'anno
+chiuso cambiato di nascosto, cioè il guasto che la 201 ha corretto. Con una scheda di voce aperta il
+tasto rifiuta e lo dice, invece di pestarsi i piedi con la domanda «da quando vale». E gli importi si
+leggono tutti prima del primo sdoppiamento, perché il primo ridisegno porta via il pannello. Una
+cifra illeggibile ferma tutto prima di scrivere, così non resta mezza proposta dentro.
+
+Corretto in prova un difetto del conto: su una voce il cui arrotondamento ridà la cifra di adesso, il
+totale «con la proposta» contava un euro di aumento su una voce che non si tocca — e poi calava da
+solo al primo tasto battuto in un campo, perché l'anteprima rifà la somma dalle righe. Due totali
+diversi per la stessa proposta sulla stessa schermata, ed è il numero su cui si decide.
+
+**Il numero a video è il budget che nascerà.** Dopo la revisione: la riga e il totale mostravano il
+*bersaglio* del conto (3.900) e non quello che la gemella varrà davvero (3.901,85, perché la rata si
+arrotonda in su al centesimo e 10,69 × 365 fa qualcosa in più). Adesso mostrano la seconda cifra, e
+l'anteprima usa **la stessa formula prima e dopo** — la rata per le volte che entra nell'anno nuovo —
+quindi niente salto al primo tasto battuto, e il totale «con la proposta» è, al centesimo, il
+`budgetAnno()` che si troverà dopo aver applicato. Le volte si contano sull'anno **nuovo**
+(`volteInUnAnno`): chiudendo un bisestile, ricavare la rata dai 366 giorni dell'anno che finisce
+avrebbe fatto atterrare la gemella *sotto* lo speso, e «mai verso il basso» sarebbe saltata proprio
+lì. Due messaggi più onesti: con una cifra da correggere il tasto dice «Correggi la cifra di …»
+invece di promettere un'applicazione che rifiuterebbe, e se una voce entra nella proposta dopo che il
+pannello è stato disegnato — pannello aperto il 31 dicembre alle 23:59, tasto toccato dopo
+mezzanotte: l'anno si chiude, una spesa del 30 entra nello speso e una voce passa da «sforo minimo»
+ad «aumento» senza avere un campo — dice che la schermata non è più aggiornata, invece di accusarlo
+di aver scritto male una cifra che non ha mai scritto. È l'unica notte dell'anno in cui questa
+schermata si usa davvero.
+
+Prova: `testBudgetProposta.mjs` (182 controlli), e `testBudgetAnni.mjs` agganciata al `<summary>` del
+pieghevole invece che al testo di tutto il blocco — una frase nuova che citasse quel titolo la
+dirottava, e quattro controlli diventavano rossi per niente. Sabotata rimettendo a mano i difetti in
+una copia dell'app (`APP=/percorso/copia.html`): i campi chiamati come quelli della scheda accendono
+i controlli che contano — il conguaglio del 2026 che si muove, `budgetAnno` del 2026 che cambia,
+nessuna gemella nata — e si accendono anche togliendo il controllo della scheda aperta,
+l'arrotondamento girato verso il basso, il taglio dell'anno corto, la rata ricavata dai giorni
+dell'anno che finisce e il messaggio della notte di Capodanno. I conteggi esatti dipendono da come si
+sabota, e stanno accanto a ciascuno nella tabella di `prove/LEGGIMI.md`. Il pannello nasce chiuso,
+quindi `sbordo.mjs` e `testScuro.mjs` non lo incontrano mai: le misure a 320, 390 e 1280 px, campi a
+16 px e contrasto al buio su tutte e 104 le scritte, stanno lì dentro.
+
 ## Versione 202 — scegliendo un giorno dell'anno scorso l'app ci va
 
 Segnalato dal titolare: nella scheda Giornate, scegliendo un giorno dell'anno precedente il giorno

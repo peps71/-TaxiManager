@@ -56,6 +56,7 @@ titolo "indice dei pagamenti";    giro testIndiceVivo.mjs
 titolo "budget e proposte";       giro testBudget118.mjs
 titolo "budget compatto";         giro testBudgetCompatto.mjs
 titolo "budget per anno, le gemelle"; giro testBudgetAnni.mjs
+titolo "budget dell'anno nuovo, la proposta"; giro testBudgetProposta.mjs
 titolo "da quando vale l'importo"; giro testQuandoVale.mjs
 titolo "rinominare una voce";     giro testRinomina.mjs
 titolo "spese senza voce";        giro testOrfane.mjs
