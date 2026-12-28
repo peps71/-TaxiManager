@@ -3128,7 +3128,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 201;
+        const VERSIONE_APP = 202;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -5520,6 +5520,35 @@
             window.giornataAperta = null;
             window.annoScadenze = null;        // il calendario scadenze segue l'anno scelto
             renderContent();
+        }
+
+        // ============================================================
+        //  IL GIORNO SI PORTA DIETRO L'ANNO
+        //  Chi sceglie il 30 giugno dell'anno scorso nel campo della data (o
+        //  arriva al 31 dicembre con la freccia ‹ dal 1° gennaio) sta
+        //  chiedendo QUEL giorno. Fino a qui il giorno veniva buttato via in
+        //  silenzio e si restava sul totale dell'anno in corso: il filtro si
+        //  azzerava sotto le dita, senza una parola.
+        //  La regola giusta e' quella che il tasto «Oggi» aveva gia' da solo:
+        //  prima si cambia anno di esercizio - con cambiaAnno(), che sa tutto
+        //  quello che il cambio d'anno deve azzerare, giorno compreso, quindi
+        //  il giorno si rimette DOPO - e poi si apre il giorno.
+        //  Torna true se il giorno si puo' aprire.
+        //  Un anno senza nemmeno una corsa e nemmeno un turno non compare
+        //  nell'elenco della pastiglia (anniDisponibili): aprirlo lo stesso
+        //  lascerebbe la pastiglia a mostrare un anno diverso da quello
+        //  attivo, e da li' non si tornerebbe indietro - nel menu non c'e' la
+        //  voce da cui uscire. In quel caso non ci si muove, ma lo si dice.
+        // ============================================================
+        function seguiAnnoDelGiorno(iso) {
+            const anno = String(iso || '').slice(0, 4);
+            if (!anno || anno === annoAttivo()) return true;
+            if (!anniDisponibili().includes(anno)) {
+                showToast(`Nel ${anno} non ci sono corse né turni: non c'è un anno da aprire.`);
+                return false;
+            }
+            cambiaAnno(anno);
+            return true;
         }
 
         function nellAnno(x) {
@@ -17409,13 +17438,23 @@
         }
 
         function applyFilterGiornoGiornate(val) {
+            // Il giorno di un altro anno di esercizio tira dietro il suo anno
+            // (seguiAnnoDelGiorno spiega perche'). Se l'anno non si puo' aprire
+            // non si cambia niente, ma si ridisegna lo stesso: nel campo della
+            // data c'e' ancora quello che e' stato appena battuto, e va rimesso
+            // il giorno vero.
+            if (!seguiAnnoDelGiorno(val)) { renderContent(); return; }
             ricordaGiornoGiornate(val);
             renderContent();
         }
 
         function scorriGiornoGiornate(delta) {
             const base = giornoGiornate() || ultimoGiornoConDati() || oggiISO();
-            ricordaGiornoGiornate(spostaGiorno(base, delta));
+            // Il 1° gennaio la freccia ‹ porta al 31 dicembre dell'anno prima:
+            // e' un giorno di un altro anno di esercizio come un altro.
+            const nuovo = spostaGiorno(base, delta);
+            if (!seguiAnnoDelGiorno(nuovo)) return;
+            ricordaGiornoGiornate(nuovo);
             renderContent();
         }
 
@@ -17427,15 +17466,17 @@
         // Il tasto «Oggi» della testata: da un giorno qualsiasi del mese riporta
         // alla giornata di oggi. Se stai guardando un anno di esercizio diverso,
         // oggi non appartiene a quell'anno e giornoGiornate() spegnerebbe il
-        // filtro un istante dopo averlo messo: prima si torna all'anno corrente,
-        // con cambiaAnno() che sa tutto quello che il cambio d'anno deve azzerare.
+        // filtro un istante dopo averlo messo: il cambio d'anno lo fa
+        // applyFilterGiornoGiornate(), che adesso se lo porta dietro per ogni
+        // giorno - prima questa era l'unica strada che ce l'aveva, ed e' per
+        // questo che il tasto funzionava e il campo della data no.
+        // L'anno di oggi c'e' sempre nell'elenco della pastiglia, quindi di qui
+        // non si torna mai indietro a mani vuote.
         // Il filtro per mese si lascia come sta: il giorno gli passa davanti, e
         // chi poi toglie il giorno ritrova il mese che aveva scelto - le frecce
         // ‹ › si comportano da sempre cosi'.
         function vaiAOggiGiornate() {
-            const oggi = oggiISO();
-            if (oggi.slice(0, 4) !== annoAttivo()) cambiaAnno(oggi.slice(0, 4));
-            applyFilterGiornoGiornate(oggi);
+            applyFilterGiornoGiornate(oggiISO());
         }
 
         function applyFilterMeseGiornate(val) {
@@ -17567,14 +17608,22 @@
             return Object.keys(tipi).map(k => tipi[k]).sort((a, b) => b.tot - a.tot);
         }
 
+        // Stessa regola della scheda Giornate: il giorno si porta dietro l'anno
+        // di esercizio. Qui il giorno di un altro anno non si azzerava, ma
+        // l'elenco e' filtrato per anno (nellAnno) e usciva vuoto: il campo
+        // mostrava il 30 giugno dell'anno scorso e sotto non c'era niente,
+        // mentre le spese di quel giorno esistono eccome.
         function applyFilterGiornoUscite(val) {
+            if (!seguiAnnoDelGiorno(val)) { renderContent(); return; }
             window.filterGiornoUscite = val || '';
             renderContent();
         }
 
         function scorriGiornoUscite(delta) {
             const base = giornoFiltroUscite() || ultimoGiornoConDati();
-            window.filterGiornoUscite = spostaGiorno(base, delta);
+            const nuovo = spostaGiorno(base, delta);
+            if (!seguiAnnoDelGiorno(nuovo)) return;
+            window.filterGiornoUscite = nuovo;
             renderContent();
         }
 
