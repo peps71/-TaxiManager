@@ -190,14 +190,31 @@ scadenza negli anni in cui non valeva più, e aggiungendo una voce subito dopo a
 l'app ricordava ancora il nome di quella di prima, e poteva riagganciare le spese alla voce
 sbagliata.
 
-**Scelte dichiarate.** Lo stacco è solo al 1° gennaio: dentro un anno solare una voce copre o tutto o
-niente, il conguaglio resta leggibile e i conti restano giusti anche su un dispositivo non ancora
-aggiornato. Un dispositivo fermo alla 200 però vede la voce doppia e si rifiuta di salvare il budget:
-**aggiornare tutti i dispositivi prima di usare la funzione.** Dal 2 gennaio, per cambiare il budget
-dell'anno in corso restano «Era sbagliato…» o aspettare l'anno dopo. Resta fuori, per una versione
-sua, la proposta automatica del budget dell'anno nuovo a partire dallo speso dell'anno che finisce.
-Caso limite non inseguito: rinominare *e* cambiare l'importo nello stesso giro quando esistono già
-altre gemelle allinea il nome solo sulle due di quel giro.
+**Un dispositivo fermo alla 200.** Misurato, non previsto: caricata la 200 con le gemelle in
+archivio, la previsione dei due anni è giusta, ma **lo speso dell'anno nuovo gli sparisce dal
+conguaglio** e quel pagamento gli pesa due volte sulla giornata, perché non riconosce la voce come
+copertura. Vede anche la voce doppia in elenco e si rifiuta di salvare il budget. Quindi:
+**aggiornare iPhone e Mac prima di usare la funzione.**
+
+L'anno chiuso invece gli resta giusto al centesimo, ma solo per via di come nasce lo slug della
+gemella, che **prolunga** quello di prima (`assic-auto` → `assic-auto-2027`) senza mai accorciare la
+radice. La 200 sceglie la prima voce con quel nome nell'ordine dei documenti, cioè per slug
+crescente: così la vecchia viene sempre prima. Costruendolo dal nome e troncandolo — come faceva la
+prima stesura — per ogni voce con lo slug lungo la gemella finiva **davanti**
+(`assicurazione-infor-2027` < `assicurazione-infortuni`, perché `-` viene prima di `t`), e sulla 200
+il 2026 diceva «speso 0,00» su un budget di 1.387 mentre la giornata di marzo passava da **3,80 a
+48,54 €**: la stessa rata contata due volte, nell'anno chiuso. Cioè il guasto da cui nasce questa
+versione, su un Mac non aggiornato.
+
+**Altre scelte dichiarate.** Lo stacco è solo al 1° gennaio: dentro un anno solare una voce copre o
+tutto o niente, e il conguaglio resta leggibile. Dal 2 gennaio, per cambiare il budget dell'anno in
+corso restano «Era sbagliato…» o aspettare l'anno dopo. Resta fuori, per una versione sua, la
+proposta automatica del budget dell'anno nuovo a partire dallo speso dell'anno che finisce. Dettagli
+noti e non inseguiti: rinominare *e* cambiare l'importo nello stesso giro quando esistono già altre
+gemelle allinea il nome solo sulle due di quel giro; scrivendo una data di fine *e* alzando l'importo
+nello stesso giro il tasto «Vale dal 1° gennaio» compare ma viene poi rifiutato, spiegando perché;
+lasciando la scheda aperta e cambiando scheda i ridisegni dal Cloud restano rimandati fino al gesto
+seguente (i dati sono già salvati, non si perde niente).
 
 Da provare su iPhone (Playwright è Chromium): che VoiceOver legga il riquadro quando compare, e che
 con la tastiera aperta i tre tasti restino sotto il pollice.

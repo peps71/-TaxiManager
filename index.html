@@ -18586,9 +18586,18 @@
         // blocco di Firebase, perche' da li' questo non si vedeva. Adesso sta
         // scritta una volta sola, dalla parte che gira sempre - anche senza
         // rete, anche senza Firebase - e il blocco di Firebase la chiama da qui.
+        // Anche la scheda di una voce di budget: dentro c'e' un importo ancora
+        // solo a video, e window.importoVocePrima dice da quale cifra si era
+        // partiti. Un ridisegno a meta' rimetterebbe nel campo l'importo
+        // arrivato dal Cloud lasciando lo stesso «importo di prima», e
+        // rispondendo «Vale dal 1 gennaio» si riscriverebbe sulla voce vecchia
+        // una cifra che il titolare non ha mai scritto: l'anno chiuso
+        // tornerebbe indietro da solo. Senza contare quello che stava battendo,
+        // che spariva comunque.
         function formConDatiNonSalvati() {
             return !!(window.showCorsaForm || window.showUscitaForm || window.showShiftForm
-                || window.editRecordId || window.editKmId || window.veicoloInModifica);
+                || window.editRecordId || window.editKmId || window.veicoloInModifica
+                || window.voceFissaInModifica);
         }
         window.formConDatiNonSalvati = formConDatiNonSalvati;
 
@@ -19455,22 +19464,45 @@
         //  li legge gia' - non vede mai mezzo anno scoperto.
         // ============================================================
 
-        // Lo slug della gemella: il nome, l'anno in coda, e l'unicita'.
-        // Non deve mai riusare uno slug gia' in giro: e' l'id del documento sul
-        // Cloud, la chiave del registro delle attese e l'id della scadenza che
-        // ne deriva. normalizzaSlug taglia a 24 caratteri, quindi si tronca
-        // PRIMA di attaccarci l'anno, se no l'anno lo perderebbe il taglio.
-        function slugVoceAnno(nome, anno) {
-            const coda = '-' + String(anno);
-            const radice = (normalizzaSlug(nome) || 'voce')
-                .slice(0, Math.max(1, 24 - coda.length))
-                .replace(/-+$/, '') || 'voce';
-            const base = radice + coda;
+        // LO SLUG DELLA GEMELLA PROLUNGA QUELLO DI PRIMA
+        // «assic-auto» diventa «assic-auto-2027»: non riparte dal nome e la
+        // radice non si tronca. Non deve mai riusare uno slug gia' in giro -
+        // e' l'id del documento sul Cloud, la chiave del registro delle attese
+        // e l'id della scadenza che ne deriva - ma soprattutto deve COMINCIARE
+        // con quello vecchio, e il perche' e' grosso.
+        // UNA VERSIONE VECCHIA SU UN ALTRO DISPOSITIVO
+        // Fino alla v200 l'app, fra due voci con lo stesso nome, prende LA
+        // PRIMA nell'ordine in cui le trova, che dopo uno scarico dal Cloud e'
+        // l'ordine degli id. Se lo slug nuovo comincia con quello vecchio la
+        // voce vecchia viene per forza prima («assic-auto» < «assic-auto-2027»,
+        // perche' un prefisso sta sempre davanti): su un Mac fermo alla v200
+        // l'anno CHIUSO resta giusto, e a sbagliare e' solo l'anno nuovo.
+        // Ricavandolo dal nome e troncandolo a 24 caratteri invece la gemella
+        // poteva finire DAVANTI - «assicurazione-infor-2027» viene prima di
+        // «assicurazione-infortuni», perche' il trattino viene prima della «t» -
+        // e la v200 avrebbe mostrato proprio il guasto che questa versione
+        // corregge: la spesa dell'anno chiuso contata due volte sulla giornata
+        // e il conguaglio di quell'anno a «speso 0,00». Misurato, non dedotto.
+        // Il tetto vero di un identificativo e' quello di idBackupBuono: 64
+        // caratteri. I 24 di normalizzaSlug sono una convenzione per gli slug
+        // nati dal nome, non un limite dell'archivio.
+        const LUNGHEZZA_MASSIMA_SLUG = 64;
+
+        function slugVoceAnno(slugVecchio, anno) {
+            const radice = String(slugVecchio || '').trim() || 'voce';
             const presi = new Set(elencoVociFisse().map(v => v.slug));
-            if (!presi.has(base)) return base;
-            let n = 2;
-            while (presi.has(base + '-' + n)) n++;
-            return base + '-' + n;
+            // La coda si accorcia solo se lo slug di prima e' gia' lunghissimo:
+            // la radice non si tocca MAI, se no l'ordine non e' piu' garantito.
+            for (const coda of ['-' + anno, '-' + String(anno).slice(-2), '-b']) {
+                if (radice.length + coda.length > LUNGHEZZA_MASSIMA_SLUG) continue;
+                if (!presi.has(radice + coda)) return radice + coda;
+                for (let n = 2; n < 100; n++) {
+                    const prova = radice + coda + '-' + n;
+                    if (prova.length <= LUNGHEZZA_MASSIMA_SLUG && !presi.has(prova)) return prova;
+                }
+            }
+            // Spazio finito: meglio non inventare un id che non sta nel backup.
+            return '';
         }
 
         // Sdoppia la voce: ritorna la voce nuova, oppure null se non si puo'
@@ -19517,6 +19549,15 @@
                 return null;
             }
 
+            // Lo slug prima di qualsiasi scrittura: se non ci sta piu' si esce
+            // senza aver toccato niente, invece di lasciare la voce vecchia
+            // chiusa a meta' e la gemella mai nata.
+            const slugNuovo = slugVoceAnno(vecchia.slug, anno);
+            if (!slugNuovo) {
+                showToast(`Il nome interno di «${nome}» è troppo lungo per sdoppiarla ancora: inserisci una voce nuova con il periodo che ti serve.`);
+                return null;
+            }
+
             // La voce di prima riprende il SUO importo - quello che si stava
             // scrivendo a video era per l'anno nuovo - e si chiude a fine anno.
             // La data di fine si stringe soltanto: se ce n'era gia' una prima
@@ -19527,7 +19568,7 @@
             // Tutto uguale tranne l'importo e il periodo: nome, unita', tipo e
             // scadenza devono restare identici, se no la gemella e' un'altra spesa.
             const nuova = Object.assign({}, vecchia, {
-                slug: slugVoceAnno(nome, anno),
+                slug: slugNuovo,
                 importo: importo,
                 dataInizio: inizioNuovo,
                 dataFine: fineOriginale
@@ -19724,8 +19765,9 @@
         //  «lascia stare».
         // ============================================================
 
-        // La voce copre giorni gia' passati? Una voce appena creata o che
-        // comincia da domani non ha una previsione vecchia da difendere.
+        // La voce copre giorni gia' passati? Una voce appena creata, o che
+        // comincia oggi o piu' avanti, non ha una previsione vecchia da
+        // difendere: di giorni suoi gia' passati non ne ha nemmeno uno.
         function voceCopreIlPassato(dal) {
             return !(dal && dal >= oggiISO());
         }
@@ -20289,7 +20331,7 @@
             voci.forEach(v => {
                 const k = chiaveNome(v.nome);
                 if (k.length < 4) return;
-                const dentroAnno = periodiSiSovrappongono(v, { dataInizio: `${anno}-01-01`, dataFine: `${anno}-12-31` });
+                const dentroAnno = voceNellAnno(v, anno);
                 const gia = perChiave.get(k);
                 if (!gia || (dentroAnno && !gia.dentroAnno)) perChiave.set(k, { v, k, dentroAnno });
             });
@@ -20845,8 +20887,7 @@
             // Solo le voci che in quest'anno valgono davvero: una voce chiusa il
             // 31 dicembre scorso, o che parte dall'anno prossimo, qui darebbe una
             // riga «budget 0,00» che non vuol dire niente.
-            const nellAnno = elencoVociFisse()
-                .filter(v => periodiSiSovrappongono(v, { dataInizio: da, dataFine: fine }));
+            const nellAnno = elencoVociFisse().filter(v => voceNellAnno(v, anno));
             const perSlug = new Map();
             const righe = nellAnno.map(v => {
                 const b = budgetVocePeriodo(v, da, fine);
