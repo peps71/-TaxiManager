@@ -150,6 +150,48 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 202 — scegliendo un giorno dell'anno scorso l'app ci va
+
+Segnalato dal titolare: nella scheda Giornate, scegliendo un giorno dell'anno precedente il giorno
+«si azzera e va in anno corrente totale». Riprodotto, e c'era dalla versione 166.
+
+L'app lavora su **un anno di esercizio alla volta** — le tasse si calcolano per anno solare, quindi
+sommare più anni darebbe numeri falsi. Ma scegliendo un giorno di un altro anno, invece di seguirlo
+in quell'anno `giornoGiornate()` **buttava via il giorno** e lasciava il totale dell'anno in corso.
+Il tasto «Oggi» aveva già la regola giusta — prima cambia anno, poi va al giorno — e adesso quella
+regola sta in un posto solo, `seguiAnnoDelGiorno()`, che la usano il campo della data, le frecce ‹ ›,
+il tasto «Oggi» e il tasto «Apri nelle giornate» del Calendario. `giornoGiornate()` resta com'era,
+come rete di sicurezza: un giorno di un altro anno rimasto su disco da una versione vecchia continua
+a spegnersi all'avvio.
+
+**Nelle Spese era peggio.** Lì il giorno non si azzerava nemmeno: restava scritto nel campo, ma
+l'elenco è filtrato per anno di esercizio e usciva **vuoto**. L'app diceva «15 giugno 2025: niente»
+mentre il pieno di quel giorno era nell'archivio. Stessa correzione.
+
+**Un anno in cui non c'è niente registrato non si apre**, e lo dice: «Nel 2023 non c'è niente
+registrato: non c'è un anno da aprire.» (Basta una spesa perché l'anno esista: la pastiglia si
+costruisce su corse, spese e turni.) Seguirlo comunque sarebbe stato un vicolo cieco: la pastiglia
+dell'anno è un elenco costruito sugli anni con dati, quindi avrebbe mostrato un anno diverso da
+quello attivo e senza una voce da cui uscire — si resterebbe incastrati, con l'unica via d'uscita
+il tasto «Oggi».
+
+Cercata la stessa trappola dappertutto. Le strade che buttavano via una scelta erano **quattro**:
+il campo della data e le frecce ‹ › delle Giornate, le stesse nelle Spese, e - trovato dalla
+revisione - il tasto «Apri nelle giornate» del pannello del Calendario, che è proprio la strada
+descritta dal titolare (il calendario sfoglia i mesi senza badare all'anno, quindi di lì si arriva
+davvero al giugno dell'anno scorso). Passano tutte e quattro dalla stessa regola. Restano due
+casi di famiglia diversa, **che non falsano nessun numero** e sono lasciati come sono: nell'Andamento
+e nel Calendario, guardando un giorno o un mese di un altro anno i dati a video sono quelli veri di
+quel giorno, solo il titolo e la pastiglia restano sull'anno di esercizio. Tirare l'anno di esercizio
+a ogni tocco su una barra del grafico è una decisione da prendere apposta, non di straforo.
+
+Prova: `testGiornoAltroAnno.mjs` (57 controlli in 9 sezioni, tutti dai tasti veri: il campo della
+data si compila, le frecce, il tasto «Oggi», il tasto del Calendario e le caselle dei giorni si
+premono). Sabotata rimettendo il difetto della v201: se ne accendono **31**, e restano verdi le tre
+sezioni che il difetto non tocca — la partenza su oggi, il tasto «Oggi» e la rete di sicurezza.
+Rimettendo soltanto il difetto del tasto del Calendario se ne accendono **6**, tutti nella sua
+sezione (il settimo che si vede è la frase del messaggio, cambiata insieme).
+
 ## Versione 201 — il budget del 2027 non riscrive quello del 2026
 
 Impostando il budget del 2027 a partire da quello del 2026 — alzare le voci dove si era sforato —

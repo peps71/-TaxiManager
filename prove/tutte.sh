@@ -114,6 +114,7 @@ titolo "turno di notte e cambio d'ora"; giro testNotte.mjs
 titolo "ore del turno";           giro testOreTurno.mjs
 titolo "navigazione da tastiera"; giro testTastiera.mjs
 titolo "il tasto Oggi";           giro testOggi.mjs
+titolo "un giorno di un altro anno"; giro testGiornoAltroAnno.mjs
 titolo "manutenzione programmata"; giro testManutenzione.mjs
 titolo "registro a turno chiuso"; giro testTurnoChiuso.mjs
 titolo "la pausa dello spezzato"; giro testSpezzato.mjs
