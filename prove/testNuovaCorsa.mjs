@@ -62,6 +62,8 @@ function telefono({ turni = [], corse = [], codice = CODICE } = {}) {
     const corpo = JSON.parse(r.body);
     if (dove === CARTELLA + ':runQuery') {
       const da = corpo.structuredQuery.where.fieldFilter.value.stringValue;
+      if (corpo.structuredQuery.from[0].collectionId === 'taxi_records')
+        return { stato: 200, json: [...archivio.values()].filter(x => x.data === da).map(tipato).concat([{ readTime: 'x' }]) };
       return { stato: 200, json: T.turni.filter(t => t.data >= da).map(tipato).concat([{ readTime: 'x' }]) };
     }
     if (dove === CARTELLA + ':runAggregationQuery') {
@@ -121,12 +123,13 @@ await caso('le funzioni ricopiate dal widget sono identiche', async () => {
     if (!m) return (t.match(new RegExp('^const ' + n + ' = .*$', 'm')) || [])[0];
     return m[0].endsWith('}') ? m[0] : t.slice(m.index, t.indexOf('\n}\n', m.index) + 2);
   };
-  for (const n of ['PROGETTO', 'APP_ID', 'SITO', 'CHIAVE_CODICE', 'CHIAVE_TOKEN', 'SPEZZATO', 'due', 'isoDi', 'spostaGiorno', 'isRiposo', 'pausaDelTurno', 'oreFinora',
+  for (const n of ['PROGETTO', 'APP_ID', 'SITO', 'CHIAVE_CODICE', 'CHIAVE_TOKEN', 'SPEZZATO', 'due', 'isoDi', 'spostaGiorno', 'importoDi', 'isRiposo', 'pausaDelTurno', 'oreFinora',
     'turnoVivo', 'giornoDiLavoro', 'ripartenzaLimite', 'euro', 'daBase64', 'leggiCodice', 'Fermo', 'gettone', 'valore', 'interroga', 'filtro']) {
     const a = pezzo(WIDGET, n), b = pezzo(PROGRAMMA, n);
     if (!a || a !== b) c('identica: ' + n, false, { a: a && a.slice(0, 80), b: b && b.slice(0, 80) }); else ok++;
   }
   const W = await telefono().avvia(true);
+  c('sotto il quarto d\'ora niente media, come l\'app', HTML.includes('const ORE_MINIME_EURO_ORA = 0.25;') && PROGRAMMA.includes('const ORE_MINIME_EURO_ORA = 0.25;'));
   c('la soglia e\' quella dell\'app', HTML.includes(`const SOGLIA_CORSA_STRANA = ${W.SOGLIA_CORSA_STRANA};`));
 });
 
@@ -240,7 +243,7 @@ await caso('tratta, fuori turno, solo creazioni', async () => {
   const f = await W.nuovaCorsa('23,50\npos\n  Porta Nuova –\n Caselle ', ORA);
   c('la tratta scritta e\' il nome', T.create()[0].categoria === 'Porta Nuova – Caselle' && f === 'Salvata: 23,50 € · POS · Porta Nuova – Caselle.', f);
   const chi = T.richieste.map(r => r.method + ' ' + r.url.split('?')[0].split('/').pop());
-  c('gettone, turni, creazione: tutte POST', chi.join() === 'POST token,POST uid-prova:runQuery,POST taxi_records', chi);
+  c('gettone, turni, creazione: tutte POST', chi.join() === 'POST token,POST uid-prova:runQuery,POST taxi_records,POST uid-prova:runAggregationQuery', chi);
   const f2 = await W.nuovaCorsa('10\nPOS\n', new Date('2026-12-22T21:00:00'));
   c('fuori turno si salva e lo dice', T.create().length === 2 && f2.includes('fuori turno'), f2);
   c('nessuna modifica o cancellazione', !T.richieste.some(r => r.method !== 'POST' || /:commit|:batchWrite/.test(r.url)));
@@ -444,6 +447,52 @@ await caso('ci si ferma a pensare al pagamento', async () => {
   const W = await telefono({}).avvia(true); const alle = s => new Date(`2026-12-23T12:00:${s}`);
   const r = [await W.nuovaCorsa('14 euro e 50', alle('00')), await W.nuovaCorsa('boh', alle('10')), await W.nuovaCorsa('POS', alle('20'))];
   c('prima domanda corta, la seconda con l\'elenco, poi salva', r[0] === 'Ripeti il pagamento: 14,50 €.' && r[1].startsWith('Ripeti: ho sentito «boh». Per 14,50 € manca il pagamento') && r[2].startsWith('Salvata: 14,50 € · POS'), r);
+});
+
+await caso('il punto ogni cinque corse', async () => {
+  const riga = (data, importo, tipo = 'ENTRATA') => ({ data, tipo, importo, metodo: 'POS', categoria: 'x' });
+  const prima = (n, data = '2026-12-22', importo = 10) => Array.from({ length: n }, () => riga(data, importo));
+  const alle = (o, g = '2026-12-22') => new Date(`${g}T${o}:00`);
+  const di = async (T, frase, ora) => (await T.avvia(true)).nuovaCorsa(frase, ora);
+  const letteCorse = T => T.richieste.filter(r => /runQuery/.test(r.url) && r.body.includes('taxi_records')).length;
+
+  let T = telefono({ turni: TURNO, corse: prima(3).concat(riga('2026-12-22', 99, 'USCITA'), riga('2026-12-21', 50)) });
+  let r = await di(T, '7 euro e 50 POS', alle('09:00'));
+  c('alla quarta niente, e le corse non si leggono', !r.includes('Sei a') && r.startsWith('Salvata: 7,50 €') && letteCorse(T) === 0, r);
+  r = await di(T, '20 euro contanti', alle('10:00'));
+  c('alla quinta totale e media sulle ore fatte finora', r === 'Salvata: 20,00 € · Contanti · Corsa #5. Sei a 5 corse: 57,50 €, media 28,75 € all\'ora.', r);
+  r = await di(T, '20 euro contanti aeroporto', alle('10:30'));
+  c('alla sesta niente', !r.includes('Sei a') && letteCorse(T) === 1, r);
+  for (const x of ['11:00', '11:10', '11:20']) await di(T, '10 POS', alle(x));
+  r = await di(T, '12,50 POS aeroporto', alle('12:00'));
+  c('alla decima, anche con la tratta', r.endsWith('Sei a 10 corse: 120,00 €, media 30,00 € all\'ora.'), r);
+
+  T = telefono({ turni: TURNO, corse: prima(5) }); r = await di(T, '10 POS', alle('10:00'));
+  c('la quinta scritta a mano nell\'app: lo dice alla sesta', r.endsWith('Sei a 6 corse: 60,00 €, media 30,00 € all\'ora.'), r);
+  r = await di(T, '10 POS', alle('10:05')); c('...una volta sola', !r.includes('Sei a'), r);
+
+  T = telefono({ turni: TURNO, corse: prima(4) }); T.guasto = q => /runAggregation/.test(q.url) || /runQuery/.test(q.url) && q.body.includes('taxi_records') ? 429 : null;
+  r = await di(T, '10 POS', alle('10:00')); c('letture finite: salvata, senza punto e senza errori', r.startsWith('Salvata: 10,00 €') && !r.includes('Sei a') && T.create().length === 1 && !T.attesa().length, r);
+  T.guasto = () => null; r = await di(T, '10 POS', alle('10:30')); c('...e lo dice alla prima corsa dopo', r.includes('Sei a 6 corse: 60,00 €, media 24,00 €'), r);
+  for (const g of ['giu', 500, 401]) { T = telefono({ turni: TURNO, corse: prima(4) }); T.guasto = q => /runQuery/.test(q.url) && q.body.includes('taxi_records') ? g : null;
+    r = await di(T, '10 POS', alle('10:00')); c(`conto mancato (${g}): resta salvata`, r === 'Salvata: 10,00 € · POS · Corsa #5.' && T.create().length === 1 && !T.attesa().length, r); }
+
+  T = telefono({ turni: TURNO, corse: prima(4) }); r = await di(T, '10 POS', alle('08:10')); c('sotto il quarto d\'ora: solo il totale', r.endsWith('Sei a 5 corse: 50,00 €.'), r);
+  T = telefono({ turni: TURNO, corse: prima(4) }); r = await di(T, '10 POS', alle('21:00')); c('a turno finito: ore intere', r.endsWith('Sei a 5 corse: 50,00 €, media 4,17 € all\'ora.'), r);
+  T = telefono({ turni: TURNO, corse: prima(4) }); r = await di(T, '10 POS', alle('07:30')); c('prima del turno: solo il totale', r.endsWith('Sei a 5 corse: 50,00 €.'), r);
+  T = telefono({ turni: [], corse: prima(4) }); r = await di(T, '10 POS', alle('10:00')); c('senza turno: solo il totale', r.endsWith('Sei a 5 corse: 50,00 €.'), r);
+  T = telefono({ turni: [{ data: '2026-12-22', inizio: '19:00', fine: '07:00', ore: 12, lavorato: true, turno: 'La notte' }], corse: prima(4) }); r = await di(T, '10 POS', alle('01:00', '2026-12-23'));
+  c('di notte sul turno di ieri', r.endsWith('Sei a 5 corse: 50,00 €, media 8,33 € all\'ora.'), r);
+  T = telefono({ turni: [{ data: '2026-12-22', inizio: '07:30', fine: '21:30', ore: 12, lavorato: true, turno: 'Lo spezzato (7:30-13:00 / 15:00-21:30)' }], corse: prima(4, '2026-12-22', 16) }); r = await di(T, '11 POS', alle('17:00'));
+  c('Spezzato: senza la pausa', r.endsWith('Sei a 5 corse: 75,00 €, media 10,00 € all\'ora.'), r);
+
+  T = telefono({ turni: TURNO, corse: prima(4) }); T.chiavi.set('taximanager_widget_nascosti', 'si'); r = await di(T, '10 POS', alle('10:00'));
+  c('importi nascosti nel widget: solo il numero', r === 'Salvata: 10,00 € · POS · Corsa #5. Sei a 5 corse.' && WIDGET.includes("'taximanager_widget_nascosti'"), r);
+  T = telefono({ turni: [{ data: '2026-12-22', inizio: '08:00', fine: '12:00', ore: 4, lavorato: true }, { data: '2026-12-22', inizio: '15:00', fine: '19:00', ore: 4, lavorato: true }], corse: prima(4) }); r = await di(T, '10 POS', alle('10:00'));
+  c('due turni: il secondo non e\' ancora cominciato', r.endsWith('media 25,00 € all\'ora.'), r);
+  T = telefono({ turni: TURNO, corse: prima(3) }); T.guasto = q => q.url.includes('firestore') ? 'giu' : null; await di(T, '10 POS', alle('09:50'));
+  T.guasto = () => null; r = await di(T, '10 POS', alle('10:00'));
+  c('la quinta era in attesa: contata', r.includes('Sei a 5 corse: 50,00 €, media 25,00 €') && r.includes('Partite anche'), r);
 });
 
 await caso('oggi o ieri?', async () => {

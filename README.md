@@ -150,6 +150,14 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Ogni cinque corse il punto della giornata (l'app resta alla 200)
+
+Il comando vocale, ogni cinque corse, aggiunge alla risposta totale e media oraria: «Sei a 5 corse:
+87,50 €, media 21,90 € all'ora». I conti sono quelli dell'app, salvo che un turno
+non ancora cominciato non abbassa la media. Con gli importi nascosti nel widget dice solo quante corse. Conta anche le corse scritte a mano: se la
+quinta è una di quelle, lo dice alla prima corsa dettata dopo. Costa qualche decina di letture al giorno.
+Se il conto non riesce la corsa è salvata lo stesso. Prova: `testNuovaCorsa.mjs`.
+
 ## La corsa del mattino presto: «oggi o ieri?» (l'app resta alla 200)
 
 Il 23 dicembre alle 7 la prima corsa del turno restava in attesa: le letture finite il giorno prima

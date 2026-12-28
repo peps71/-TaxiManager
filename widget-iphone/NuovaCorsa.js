@@ -46,6 +46,10 @@ function spostaGiorno(iso, delta) {
     const [a, m, g] = iso.split('-').map(Number);
     return isoDi(new Date(a, m - 1, g + delta));
 }
+function importoDi(v) {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : 0;
+}
 function isRiposo(t) { return t && t.lavorato === false; }
 function pausaDelTurno(t) {
     if (t.pausaInizio && t.pausaFine) return { inizio: t.pausaInizio, fine: t.pausaFine };
@@ -189,6 +193,10 @@ const FILE_ATTESA = 'taximanager-corse-in-attesa.json';
 const FILE_STRANA = 'taximanager-corsa-da-confermare.json';
 const FILE_A_META = 'taximanager-corsa-a-meta.json';
 const A_META_VALIDA_MS = 2 * 60000;
+const CHIAVE_NASCOSTI = 'taximanager_widget_nascosti';
+const FILE_PUNTO = 'taximanager-corse-punto.json';
+const PUNTO_OGNI = 5;
+const ORE_MINIME_EURO_ORA = 0.25;   // come l'app: con cinque minuti di turno la media e' falsa
 const FILE_GIORNATA = 'taximanager-corsa-giornata.json';
 const DOMANDA_VALIDA_MS = 10 * 60000;
 const RIDETTA_MS = 4 * 60000;
@@ -464,10 +472,9 @@ async function chiedi(url, metodo, corpo, intestazioni) {
 const cartella = (codice) => `https://firestore.googleapis.com/v1/projects/${PROGETTO}/databases/(default)/documents/artifacts/${APP_ID}/users/${encodeURIComponent(codice.uid)}`;
 const testate = (token) => ({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` });
 
-// «Corsa #5»: quante corse ha gia' la giornata. Il conto lo fa Firestore
-// (una lettura sola, non una per corsa). Se non lo sa fare la corsa si
-// chiama «Corsa» e basta: per un nome non si ferma un incasso.
-async function nomeAutomatico(codice, giorno, token) {
+// Quante corse ha gia' la giornata. Il conto lo fa Firestore (una lettura
+// sola, non una per corsa). NaN se non lo sa fare.
+async function contaCorse(codice, giorno, token) {
     const uguale = (campo, v) => ({ fieldFilter: filtro(campo, 'EQUAL', v) });
     const { stato, risposta } = await chiedi(`${cartella(codice)}:runAggregationQuery`, 'POST', JSON.stringify({
         structuredAggregationQuery: {
@@ -481,7 +488,7 @@ async function nomeAutomatico(codice, giorno, token) {
     if (stato === 401) throw new Fermo('gettone', 'gettone scaduto');
     const riga = stato === 200 && Array.isArray(risposta) ? risposta.find(x => x && x.result && x.result.aggregateFields) : null;
     const n = riga && riga.result.aggregateFields.n ? Number(riga.result.aggregateFields.n.integerValue) : NaN;
-    return Number.isInteger(n) ? `Corsa #${n + 1}` : 'Corsa';
+    return n;
 }
 
 // createDocument: crea e basta. Se l'identificativo c'e' gia' risponde 409
@@ -601,12 +608,50 @@ async function spedisci(codice, voce) {
     // Un riposo ricordato puo' essere stato cambiato intanto: si aspetta.
     if (isRiposo(turno) && aMemoria && !detta) throw new Fermo('turni', 'giornata incerta');
     if (isRiposo(turno) && !aMemoria) throw Object.assign(new Fermo('riposo', String(turno.turno || 'riposo')), { giorno });
-    const categoria = voce.tratta || await prova(t => nomeAutomatico(codice, giorno, t));
+    // «Corsa #5». Senza il conto si chiama «Corsa» e basta: per un nome non si
+    // ferma un incasso.
+    const prima = voce.tratta ? NaN : await prova(t => contaCorse(codice, giorno, t));
+    const categoria = voce.tratta || (Number.isInteger(prima) ? `Corsa #${prima + 1}` : 'Corsa');
     await prova(t => creaCorsa(codice, {
         id: voce.id, data: giorno, tipo: 'ENTRATA', categoria, metodo: voce.metodo, importo: voce.importo,
         ora: `${due(ora.getHours())}:${due(ora.getMinutes())}`
     }, t));
-    return { giorno, categoria, inTurno: turnoVivo(turni, ora) !== null, aMemoria, detta };
+    return { giorno, categoria, inTurno: turnoVivo(turni, ora) !== null, aMemoria, detta, turni, numero: prima + 1 };
+}
+
+// IL PUNTO OGNI CINQUE CORSE
+// Totale e media oraria della giornata, con gli stessi conti dell'app
+// (euroOraVivo): in turno sulle ore fatte finora, a turno finito su quelle
+// intere. Le corse si leggono solo quando tocca dirlo. Si ricorda fin dove si e'
+// arrivati: se la quinta e' stata scritta a mano nell'app, o le letture erano
+// finite, lo dice alla prima corsa dopo. Vuoto se non tocca o non si puo':
+// la corsa e' gia' salvata, e un conto mancato non deve sembrare un errore.
+async function puntoDellaGiornata(codice, fatta, ora) {
+    try {
+        let detto = null;
+        try { detto = fm().fileExists(percorsoDi(FILE_PUNTO)) ? JSON.parse(fm().readString(percorsoDi(FILE_PUNTO))) : null; } catch (e) { /* come se non ci fosse */ }
+        const fino = detto && detto.uid === codice.uid && detto.giorno === fatta.giorno ? Number(detto.corse) || 0 : 0;
+        const tocca = (n) => Math.floor(n / PUNTO_OGNI) > Math.floor(fino / PUNTO_OGNI);
+        const token = await gettone(codice, false);
+        const n = Number.isInteger(fatta.numero) ? fatta.numero : await contaCorse(codice, fatta.giorno, token);
+        if (!tocca(n)) return '';
+        const corse = (await interroga(codice, 'taxi_records', [filtro('data', 'EQUAL', fatta.giorno)], token)).filter(m => m.tipo === 'ENTRATA');
+        if (!tocca(corse.length)) return '';
+        const incasso = corse.reduce((a, m) => a + importoDi(m.importo), 0);
+        const media = euroAllOra(incasso, fatta.turni.filter(t => String(t.data) === fatta.giorno), ora);
+        fm().writeString(percorsoDi(FILE_PUNTO), JSON.stringify({ uid: codice.uid, giorno: fatta.giorno, corse: corse.length }));
+        // Importi nascosti nel widget: c'e' il cliente, e Siri parla forte.
+        if (Keychain.contains(CHIAVE_NASCOSTI) && Keychain.get(CHIAVE_NASCOSTI) === 'si') return `. Sei a ${corse.length} corse`;
+        return `. Sei a ${corse.length} corse: ${euro(incasso)}${media === null ? '' : `, media ${euro(media)} all'ora`}`;
+    } catch (e) { return ''; }
+}
+function euroAllOra(incasso, turni, ora) {
+    const vivo = turni.find(t => oreFinora(t, ora) !== null);
+    // Un turno che deve ancora cominciare non ha ore da dividere. L'app invece le
+    // conta: con due turni nella stessa giornata la sua media e' piu' bassa.
+    const lavorati = turni.filter(t => t !== vivo && !isRiposo(t) && !(new Date(`${t.data}T${t.inizio}`) > ora));
+    const ore = (vivo ? oreFinora(vivo, ora) : 0) + lavorati.reduce((a, t) => a + (parseFloat(t.ore) || 0), 0);
+    return ore >= ORE_MINIME_EURO_ORA ? incasso / ore : null;
 }
 
 // ---------- le risposte ----------
@@ -814,6 +859,12 @@ async function nuovaCorsa(testo, ora) {
     if (a.restano.length && Date.now() - inizio < SVELTA_MS) {
         scadenza = inizio + TEMPO_ARRETRATE_MS;
         a = await spedisciArretrate(codice);
+    }
+    // Con le arretrate il numero e' cambiato: si riconta.
+    if (a.fatte.length) fatta.numero = NaN;
+    if (Date.now() - inizio < SVELTA_MS) {
+        scadenza = inizio + TEMPO_ARRETRATE_MS;
+        frase += await puntoDellaGiornata(codice, fatta, ora);
     }
     if (a.fatte.length) frase += `. Partite anche quelle in attesa: ${a.fatte.join('; ')}`;
     if (a.restano.length) frase += `. Ancora in attesa: ${a.restano.length}${a.errore ? `, ${perche(a.errore, ora)}` : ''} (apri lo script in Scriptable)`;
