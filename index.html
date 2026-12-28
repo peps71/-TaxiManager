@@ -20635,6 +20635,372 @@
                 </div>`;
         }
 
+        // ============================================================
+        //  IL BUDGET DELL'ANNO CHE VIENE, MESSO DAVANTI VOCE PER VOCE
+        //  Il conto lo fa propostaBudgetProssimoAnno, qui si guarda e basta.
+        //  La promessa fatta al titolare e' una sola, e questo disegno serve a
+        //  mantenerla: NIENTE SI SALVA DA SOLO. Il pannello mette davanti, riga
+        //  per riga, la previsione dell'anno che finisce, quanto ha speso
+        //  davvero e la cifra proposta gia' scritta nel campo. Lui guarda,
+        //  corregge dove vuole, e tocca il tasto in fondo: un tocco solo se va
+        //  bene tutto, ma nessuna cifra entra nel budget senza che l'abbia
+        //  vista lui.
+        //  Sta in un pieghevole CHIUSO di suo: chi apre il budget per cambiare
+        //  una voce o per guardare il conguaglio non deve trovarselo in mezzo.
+        //  L'ANTEPRIMA SENZA CAMBIARE ANNO: i numeri dell'anno nuovo si leggono
+        //  da qui. L'anno nuovo non e' ancora selezionabile (anniDisponibili
+        //  elenca solo gli anni con dati piu' quello corrente) e non va
+        //  aggiunto: le pastiglie dell'anno e il confronto fra annate si
+        //  riempirebbero di una colonna a zero.
+        // ============================================================
+
+        // LE PAROLE DEI MOTIVI, tutte qui una sotto l'altra
+        // propostaBudgetProssimoAnno torna una chiave ('risparmiato',
+        // 'parziale', 'gemella'...) e non una frase, apposta: la frase e' roba
+        // di schermata. Stanno insieme cosi' si leggono di fila e si vede
+        // subito se una parla un'altra lingua.
+        // LE VOCI A CONSUMO HANNO LE LORO PAROLE: su carburante e lavaggio lo
+        // sforo non e' un prezzo che qualcuno ha alzato, e' un consumo andato
+        // diverso dalla previsione. Stessa cifra, parole diverse - dire «hai
+        // sforato» a chi ha solo fatto piu' chilometri e' un rimprovero
+        // sbagliato, e il budget di una voce a consumo resta una previsione
+        // anche dopo.
+        function fraseMotivoBudgetNuovo(r, p) {
+            const consumo = r.tipo === 'consumo';
+            const scarto = formatCurrency(Math.abs(r.sforo));
+            const adesso = `${formatCurrency(r.importo)}/${r.unita}`;
+            switch (r.motivo) {
+                case 'aumento':
+                    return consumo
+                        ? `Nel ${p.anno} ne hai consumato ${scarto} più di quanto avevi previsto: la proposta mette a budget il consumo vero, arrotondato in su. Non è un prezzo già deciso, è una previsione: se te l'aspetti diversa, correggila qui.`
+                        : `Nel ${p.anno} hai speso ${scarto} più del previsto: la proposta è quello che hai pagato davvero, arrotondato in su.`;
+                case 'risparmiato':
+                    return consumo
+                        ? `Nel ${p.anno} ne hai consumato ${scarto} meno del previsto: il budget del ${p.annoNuovo} resta la tua previsione, ${adesso}. Non si abbassa da solo.`
+                        : `Nel ${p.anno} sei rimasto dentro il budget, ${scarto} in meno: la previsione del ${p.annoNuovo} resta la tua, ${adesso}.`;
+                case 'sforoMinimo':
+                    return consumo
+                        ? `Ne hai consumato ${scarto} più del previsto: troppo poco per cambiare la previsione. Resta ${adesso}.`
+                        : `Hai sforato di ${scarto}: un budget non si muove per così poco. Resta ${adesso}.`;
+                case 'invariato':
+                    return `Il conto ridà la cifra che hai adesso, ${adesso}: non c'è niente da cambiare, e la voce vale anche nel ${p.annoNuovo}.`;
+                case 'maiRegistrata':
+                    return `Nel ${p.anno} non hai registrato nessuna spesa su questa voce: senza un consuntivo non c'è una cifra da proporre. Se l'hai pagata, registra la spesa e il conto si rifà da sé.`;
+                case 'parziale':
+                    return `Questa voce ha coperto ${r.giorniCoperti} giorni del ${p.anno} su ${r.giorniAnno}: mezzo anno di spese contro un budget di dodici mesi non si confrontano, quindi la cifra non te la propongo. I numeri qui sopra ci sono lo stesso: decidi tu.`;
+                case 'gemella':
+                    // Il rimando al pieghevole e' scritto in prosa e non con il
+                    // suo titolo esatto: testBudgetAnni cerca il pieghevole
+                    // delle voci di altri anni per testo, e trovando quel
+                    // titolo qui dentro scambierebbe questo pannello per
+                    // quello.
+                    return `Il budget del ${p.annoNuovo} per questa voce è già impostato: c'è una seconda riga che vale dal 1° gennaio, e la trovi qui sotto, nel pieghevole delle voci di altri anni. Qui non tocco niente.`;
+                case 'finita':
+                    return `Questa voce l'hai chiusa tu: nel ${p.annoNuovo} non vale più, e non la riapro io.`;
+                case 'annoCorto':
+                    return `Il ${p.anno} è ancora troppo indietro perché il confronto fra previsto e speso voglia dire qualcosa (siamo al ${Math.round(p.quotaAnno * 100)}% dell'anno): se ne riparla da fine ottobre.`;
+                case 'senzaPrevisione':
+                    return `Nel ${p.anno} questa voce non aveva un budget da cui partire: scrivi prima una previsione, poi il conto si può fare.`;
+                case 'contoStorto':
+                    return `Su questa voce il conto non torna - le cifre in archivio sono fuori scala - e una cifra sbagliata è peggio di nessuna cifra: il budget del ${p.annoNuovo} mettilo a mano.`;
+                default:
+                    return '';
+            }
+        }
+
+        // Una riga del pannello: il nome, i tre numeri in colonna (previsto e
+        // speso dell'anno che finisce, poi la cifra per l'anno nuovo) e, dove
+        // la proposta non si fa, la frase al posto del campo.
+        // A 320 px tre numeri e un campo su una riga sola non ci stanno: i due
+        // consuntivi stanno affiancati in due colonne - stessa posizione su
+        // ogni riga, come le cifre del conguaglio - e il campo prende tutta la
+        // larghezza sotto, che e' anche il modo in cui si tocca meglio.
+        function rigaBudgetAnnoNuovo(r, p) {
+            const frase = fraseMotivoBudgetNuovo(r, p);
+            // Le due etichette e le due cifre in una griglia sola di quattro
+            // caselle, non due colonnine affiancate: a 320 px «PREVISTO 2026»
+            // va a capo e «SPESO 2026» no, e le due cifre finivano su due
+            // righe diverse. Cosi' le etichette stanno nella prima riga della
+            // griglia e le cifre nella seconda, sempre appaiate.
+            const consuntivi = `
+                            <span class="grid grid-cols-2 gap-2 max-w-md">
+                                <span class="etichetta block">previsto ${esc(p.anno)}</span>
+                                <span class="etichetta block">speso ${esc(p.anno)}</span>
+                                <span class="block text-sm font-black text-indigo-900 tabular-nums">${formatCurrency(r.previsto)}</span>
+                                <span class="block text-sm font-black ${r.speso > 0.005 ? 'text-red-600' : 'text-gray-400'} tabular-nums">${formatCurrency(r.speso)}</span>
+                            </span>`;
+            return `
+                <div class="bg-white border border-indigo-100 rounded-xl px-3 py-2.5 space-y-2">
+                    <p>
+                        <span class="block nome-voce font-black text-gray-900">${esc(r.nome)}</span>
+                        <span class="block text-[11px] font-bold text-gray-400">oggi ${formatCurrency(r.importo)}/${esc(r.unita)}</span>
+                    </p>
+                    ${consuntivi}
+                    ${r.proponibile ? `
+                        <label class="block max-w-md">
+                            <span class="etichetta block">proposto per il ${esc(p.annoNuovo)} · ogni ${esc(r.unita)}</span>
+                            <input type="text" inputmode="decimal" id="bp-imp-${esc(r.slug)}" value="${esc(importoScritto(r.proposto))}"
+                                   data-imp="${esc(r.importo)}" data-prev="${esc(r.previsto)}"
+                                   data-prop="${esc(r.proposto)}" data-propanno="${esc(r.previstoNuovo)}"
+                                   oninput="ricalcolaAnteprimaBudgetNuovo()"
+                                   aria-label="Budget ${esc(p.annoNuovo)} per ${esc(r.nome)}, in euro ogni ${esc(r.unita)}"
+                                   class="w-full p-2.5 border rounded-lg outline-none font-bold bg-white" style="min-width:0" />
+                            <span class="block text-[11px] font-bold text-gray-400 mt-1">
+                                nel ${esc(p.annoNuovo)} fa <span id="bp-anno-${esc(r.slug)}" class="tabular-nums">${formatCurrency(r.previstoNuovo)}</span>
+                            </span>
+                        </label>` : ''}
+                    ${frase ? `<p class="text-[11px] font-medium text-gray-500 leading-relaxed">${esc(frase)}</p>` : ''}
+                </div>`;
+        }
+
+        function bloccoBudgetAnnoNuovo() {
+            // L'anno su cui si ragiona e' QUELLO CHE FINISCE, e si ricava dallo
+            // stacco possibile e non dall'anno che si sta guardando: il giorno
+            // in cui questo conto e' piu' giusto di tutti e' il 1° gennaio, e
+            // li' l'anno di esercizio e' gia' passato a quello nuovo. Con
+            // annoStaccoVoce() il 1° gennaio 2027 la proposta e' ancora
+            // «2026 → 2027», che e' quella che serve.
+            const annoNuovo = annoStaccoVoce();
+            const anno = annoNuovo - 1;
+            // Guardando un anno gia' chiuso il pannello non c'entra niente: il
+            // budget di un anno cominciato non si sdoppia piu' (lo rifiuta
+            // sdoppiaVoceFissa, e fa bene). Si mostra sull'anno che finisce e
+            // su quello nuovo, che sono i due da cui lo si va a cercare.
+            const attivo = annoAttivo();
+            if (attivo !== String(anno) && attivo !== String(annoNuovo)) return '';
+            const p = propostaBudgetProssimoAnno(anno);
+            if (!p.righe.length) return '';
+
+            const cambio = p.totaleProposto - p.totaleOra;
+            const quante = `${p.daCambiare} ${p.daCambiare === 1 ? 'voce' : 'voci'}`;
+            // La scheda di una voce aperta e questo pannello scrivono la stessa
+            // voce: finche' e' aperta non si applica niente, e lo si dice qui
+            // invece di far toccare un tasto che poi rifiuta.
+            const inModifica = window.voceFissaInModifica
+                ? elencoVociFisse().find(v => String(v.slug) === String(window.voceFissaInModifica))
+                : null;
+            // Le voci gia' impostate per l'anno nuovo e quelle chiuse entrano
+            // nel totale con la cifra dell'anno che finisce: il totale e' «la
+            // previsione di adesso, cambiata dove la proposta la cambia», e
+            // quando ce ne sono va detto invece di lasciarlo intendere.
+            const fuoriConto = p.righe.filter(r => r.motivo === 'gemella' || r.motivo === 'finita').length;
+
+            return `
+                <details class="riquadro-tinto tinta-indaco chiama rounded-xl p-4 space-y-3" ${apertoPieghevole('budget-nuovo', false) ? 'open' : ''} ontoggle="ricordaPieghevole('budget-nuovo', this.open)">
+                    <!-- Il titolo resta testo in riga nel summary, non un blocco: cosi' la
+                         freccetta del pieghevole gli sta accanto come in «Voci di altri
+                         anni». Da blocco finiva su una riga tutta sua, sopra il titolo. -->
+                    <summary class="cursor-pointer select-none text-sm font-black text-indigo-900">Prepara il budget del ${esc(p.annoNuovo)} sui conti del ${esc(p.anno)}
+                        <span class="block text-[11px] font-bold text-gray-500 leading-relaxed mt-0.5">
+                            ${!p.abbastanzaAvanti
+                                ? `Il ${esc(p.anno)} è ancora troppo indietro: la proposta arriva da fine ottobre`
+                                : (p.daCambiare
+                                    ? `${esc(quante)} da alzare · ${formatCurrency(p.totaleOra)} → ${formatCurrency(p.totaleProposto)} all'anno · nessuna cifra si salva da sola`
+                                    : `Niente da alzare · la previsione del ${esc(p.annoNuovo)} resta quella di adesso, ${formatCurrency(p.totaleOra)} all'anno`)}
+                        </span>
+                    </summary>
+
+                    <p class="text-xs text-indigo-800 leading-relaxed">
+                        Voce per voce: quanto avevi previsto nel ${esc(p.anno)}, quanto hai speso davvero, e la cifra per il
+                        ${esc(p.annoNuovo)} già scritta nel campo. <strong>Dove hai sforato</strong> è la spesa vera arrotondata in su;
+                        <strong>dove hai risparmiato resta la tua previsione</strong>. Correggi quello che vuoi, poi tocca il tasto in fondo.
+                    </p>
+
+                    <div class="flex flex-wrap items-end justify-between gap-3">
+                        <span class="block">
+                            <span class="etichetta block">previsione ${esc(p.anno)}, in tutto</span>
+                            <span class="block text-lg font-black text-gray-900 tabular-nums">${formatCurrency(p.totaleOra)}</span>
+                        </span>
+                        <span class="block text-right">
+                            <span class="etichetta block">con la proposta, nel ${esc(p.annoNuovo)}</span>
+                            <span id="bp-totale" data-base="${esc(p.totaleOra)}" class="block text-lg font-black text-indigo-900 tabular-nums">${formatCurrency(p.totaleProposto)}</span>
+                            <span id="bp-diff" class="block text-[11px] font-bold ${cambio > 0.005 ? 'text-red-600' : 'text-gray-400'}">${cambio > 0.005 ? '+' + formatCurrency(cambio) + " all'anno" : 'come adesso'}</span>
+                        </span>
+                    </div>
+
+                    ${fuoriConto ? `
+                        <p class="text-[11px] font-medium text-gray-500 leading-relaxed">
+                            ${fuoriConto === 1
+                                ? `Una voce è già impostata per il ${esc(p.annoNuovo)} oppure l'hai chiusa: nel totale qui sopra ci sta con la cifra del ${esc(p.anno)}, e il suo ${esc(p.annoNuovo)} vero è scritto sulla sua riga.`
+                                : `${fuoriConto} voci sono già impostate per il ${esc(p.annoNuovo)} oppure le hai chiuse: nel totale qui sopra ci stanno con la cifra del ${esc(p.anno)}, e il loro ${esc(p.annoNuovo)} vero è scritto sulle righe.`}
+                        </p>` : ''}
+
+                    ${p.futuri ? `
+                        <div class="riquadro-tinto tinta-gialla chiama rounded-xl p-3">
+                            <p class="text-xs font-bold text-yellow-900 leading-relaxed">
+                                Attenzione: ${p.futuri === 1 ? `c'è 1 spesa già registrata` : `ci sono ${p.futuri} spese già registrate`}
+                                per ${formatCurrency(p.importoFuturi)} con data dopo il ${ggMmAaaa(p.aOggi)} — <strong>non ${p.futuri === 1 ? 'è' : 'sono'} in questo conto</strong>.
+                                Lo «speso ${esc(p.anno)}» qui sotto si ferma a oggi, quindi su quelle voci la proposta è più bassa del vero.
+                                Rifai questo conto il 1° gennaio, quando il ${esc(p.anno)} è chiuso e ci sono dentro tutte.
+                            </p>
+                        </div>` : (p.inCorso ? `
+                        <p class="text-[11px] font-medium text-gray-500 leading-relaxed">
+                            Il ${esc(p.anno)} non è ancora chiuso: lo speso è quello registrato fino al ${ggMmAaaa(p.aOggi)}.
+                            Se rifai questo conto il 1° gennaio è completo, e la proposta è più precisa.
+                        </p>` : '')}
+
+                    ${inModifica ? `
+                        <div class="riquadro-tinto tinta-gialla chiama rounded-xl p-3">
+                            <p class="text-xs font-bold text-yellow-900 leading-relaxed">
+                                Stai modificando «${esc(inModifica.nome || 'una voce')}»: chiudi quella scheda con «Fatto» prima di
+                                applicare la proposta, se no i due importi si pestano i piedi.
+                            </p>
+                        </div>` : ''}
+
+                    <div class="space-y-2">
+                        ${p.righe.map(r => rigaBudgetAnnoNuovo(r, p)).join('')}
+                    </div>
+
+                    ${p.daCambiare ? `
+                        <button type="button" id="bp-tasto" data-anno="${esc(p.annoNuovo)}" onclick="applicaBudgetAnnoNuovo(${esc(p.annoNuovo)})"
+                                class="w-full bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-3 px-4 rounded-xl text-sm">
+                            Imposta il budget ${esc(p.annoNuovo)} su ${esc(quante)}
+                        </button>
+                        <p class="text-[11px] font-medium text-indigo-500 leading-relaxed">
+                            Finché non tocchi il tasto non viene salvato niente. Ogni voce che cambia si sdoppia: quella di
+                            adesso si chiude al 31/12/${esc(p.anno)} con l'importo che ha oggi — <strong>il budget e il
+                            conguaglio del ${esc(p.anno)} non si muovono di un centesimo</strong> — e dal 1° gennaio ne nasce
+                            una uguale, stesso nome, con l'importo nuovo.
+                        </p>` : `
+                        <p class="text-[11px] font-medium text-indigo-500 leading-relaxed">
+                            Non c'è niente da applicare: le cifre qui sopra sono solo da guardare, e il budget del
+                            ${esc(p.annoNuovo)} resta quello che hai previsto tu.
+                        </p>`}
+                </details>`;
+        }
+
+        // L'ANTEPRIMA CHE SI MUOVE MENTRE SCRIVE
+        // Correggendo una cifra a mano, il totale dell'anno nuovo qui sopra
+        // diventerebbe vecchio: un totale vecchio accanto a un campo appena
+        // battuto e' peggio di nessun totale. Qui si rifa' solo l'aritmetica,
+        // coi numeri che ogni campo si porta dietro (data-imp = l'importo di
+        // adesso, data-prev = quanto fa in un anno). Niente renderContent -
+        // sparirebbe quello che sta scrivendo sotto le dita - e niente
+        // conguaglio rifatto a ogni tasto, che gira su tutti i movimenti
+        // dell'anno.
+        function ricalcolaAnteprimaBudgetNuovo() {
+            const totale = document.getElementById('bp-totale');
+            if (!totale) return;
+            let somma = importoDi(totale.getAttribute('data-base'));
+            let cambiate = 0;
+            document.querySelectorAll('input[id^="bp-imp-"]').forEach(el => {
+                const imp = importoDi(el.getAttribute('data-imp'));
+                const prev = importoDi(el.getAttribute('data-prev'));
+                const prop = importoDi(el.getAttribute('data-prop'));
+                const dove = document.getElementById('bp-anno-' + el.id.slice('bp-imp-'.length));
+                const n = numeroScritto(el.value);
+                // Una cifra che non si capisce non fa un totale sbagliato: la
+                // sua riga dice «?» e nel totale resta quella di prima. A
+                // fermare l'applicazione ci pensa applicaBudgetAnnoNuovo.
+                if (!Number.isFinite(n) || n <= 0 || !(imp > 0)) {
+                    if (dove) dove.textContent = '?';
+                    return;
+                }
+                // FINCHE' LA CIFRA E' QUELLA PROPOSTA COMANDANO I NUMERI DEL CONTO
+                // Il valore annuo della proposta lo sa gia'
+                // propostaBudgetProssimoAnno, e non e' esattamente l'importo
+                // per i giorni dell'anno: l'importo proposto e' arrotondato in
+                // su al centesimo, e su una voce al giorno quei centesimi
+                // moltiplicati per 365 fanno un paio di euro. Rifacendo qui la
+                // proporzione, la riga appena disegnata e la stessa riga dopo
+                // un tasto qualsiasi direbbero due cifre diverse. Quindi:
+                // cifra intatta = il numero del conto, al centesimo (e il
+                // totale a video resta esattamente quello calcolato);
+                // cifra cambiata a mano = la proporzione, che e' l'unico modo
+                // di saperlo senza rifare il conguaglio a ogni tasto.
+                const perAnno = Math.abs(n - prop) < 0.005
+                    ? importoDi(el.getAttribute('data-propanno'))
+                    : Math.round(n * (prev / imp) * 100) / 100;
+                if (dove) dove.textContent = formatCurrency(perAnno);
+                somma += perAnno - prev;
+                if (Math.abs(n - imp) >= 0.005) cambiate++;
+            });
+            totale.textContent = formatCurrency(somma);
+            const base = importoDi(totale.getAttribute('data-base'));
+            const diff = document.getElementById('bp-diff');
+            if (diff) {
+                diff.textContent = somma - base > 0.005 ? '+' + formatCurrency(somma - base) + " all'anno" : 'come adesso';
+                diff.classList.toggle('text-red-600', somma - base > 0.005);
+                diff.classList.toggle('text-gray-400', !(somma - base > 0.005));
+            }
+            const tasto = document.getElementById('bp-tasto');
+            if (tasto) {
+                const anno = tasto.getAttribute('data-anno');
+                tasto.textContent = cambiate
+                    ? `Imposta il budget ${anno} su ${cambiate} ${cambiate === 1 ? 'voce' : 'voci'}`
+                    : 'Nessuna cifra da cambiare';
+            }
+        }
+
+        // APPLICARE LA PROPOSTA: UN TOCCO, PIU' VOCI, UN MESSAGGIO SOLO
+        // Tre cose misurate, e sono il perche' di come e' scritta questa
+        // funzione:
+        //  1. i campi del pannello si chiamano «bp-imp-...» e non
+        //     «cf-imp-...». leggiVociFisse() - da cui passa sdoppiaVoceFissa -
+        //     rilegge i campi «cf-» a video e li scrive sulla voce: un campo
+        //     con quel nome avrebbe scritto l'importo dell'anno nuovo sulla
+        //     voce vecchia PRIMA di sdoppiarla, cioe' il budget dell'anno
+        //     chiuso cambiato di nascosto - il guasto che la v201 ha corretto.
+        //  2. niente scheda di voce aperta mentre si applica: due meccanismi
+        //     che scrivono la stessa voce si pestano i piedi. Se c'e', non si
+        //     applica, e si dice quale chiudere.
+        //  3. gli importi si leggono TUTTI PRIMA del primo sdoppiamento:
+        //     sdoppiaVoceFissa finisce con renderContent(), quindi dal primo
+        //     giro in poi i campi del pannello non esistono piu'. Gli slug
+        //     invece restano buoni, perche' window.vociFisse e' sempre lo
+        //     stesso array.
+        // E un messaggio solo alla fine: N sdoppiamenti vogliono dire N
+        // messaggi che si coprono a vicenda e non se ne legge nessuno.
+        function applicaBudgetAnnoNuovo(annoNuovo) {
+            const nuovo = parseInt(annoNuovo, 10);
+            if (!Number.isFinite(nuovo)) return;
+            if (window.voceFissaInModifica || window.domandaQuandoVale) {
+                const v = elencoVociFisse().find(x => String(x.slug) === String(window.voceFissaInModifica));
+                showToast(`Prima chiudi la scheda di «${(v && v.nome) || 'quella voce'}» con «Fatto»: finché è aperta i due importi si pestano i piedi.`);
+                return;
+            }
+            const p = propostaBudgetProssimoAnno(nuovo - 1);
+            const daFare = [];
+            const storte = [];
+            p.righe.filter(r => r.proponibile).forEach(r => {
+                const el = document.getElementById('bp-imp-' + r.slug);
+                // Campo sparito vuol dire pannello non disegnato: non si
+                // applica una cifra che lui non ha avuto davanti.
+                if (!el) { storte.push(r.nome); return; }
+                const n = numeroScritto(el.value);
+                if (!Number.isFinite(n) || n <= 0) { storte.push(r.nome); return; }
+                const importo = Math.round(n * 100) / 100;
+                // Cifra riportata a quella di adesso: non si sdoppia niente,
+                // la voce resta «sempre» e vale anche l'anno nuovo.
+                if (Math.abs(importo - r.importo) < 0.005) return;
+                daFare.push({ slug: r.slug, nome: r.nome, importo });
+            });
+            // Prima si controlla tutto, poi si scrive: con una cifra illeggibile
+            // non si applica NIENTE, invece di lasciare mezza proposta dentro e
+            // mezza fuori.
+            if (storte.length) {
+                showToast(`${storte.length === 1 ? 'La cifra' : 'Le cifre'} di «${storte.join('», «')}» non si ${storte.length === 1 ? 'capisce' : 'capiscono'}: scrivi solo numeri, per esempio 4.200 oppure 350,50. Non ho cambiato niente.`);
+                return;
+            }
+            if (!daFare.length) {
+                showToast(`Non c'è nessuna cifra diversa da quella di adesso: il budget del ${nuovo} resta com'è.`);
+                return;
+            }
+
+            let fatte = 0;
+            const rifiutate = [];
+            daFare.forEach(x => {
+                if (sdoppiaVoceFissa(x.slug, nuovo, x.importo)) fatte++;
+                else rifiutate.push(x.nome);
+            });
+            // Se non e' andata nessuna, il messaggio di sdoppiaVoceFissa dice
+            // gia' il perche' - ed e' piu' utile del nostro: si lascia quello.
+            if (!fatte) return;
+            showToast(`Budget ${nuovo} impostato su ${fatte} ${fatte === 1 ? 'voce' : 'voci'}.`
+                + (rifiutate.length ? ` Su «${rifiutate.join('», «')}» non è andata: prova da quella voce.` : '')
+                + ` Il ${nuovo - 1} non si è mosso.`);
+        }
+
         function sezioneBudgetFissi() {
             const anno = annoAttivo();
             const voci = elencoVociFisse();
@@ -20732,6 +21098,8 @@
                       : (altriAnni.length
                             ? `<p class="text-sm text-gray-400">Nel ${esc(anno)} non vale nessuna voce: quelle che hai sono di altri anni, qui sotto.</p>`
                             : '<p class="text-sm text-gray-400">Nessuna voce: inseriscine una con il tasto qui sopra.</p>')}
+
+                    ${bloccoBudgetAnnoNuovo()}
 
                     ${altriAnni.length ? `
                         <details ${apertoPieghevole('budget-altri', false) || altriAnni.some(v => v.slug === window.voceFissaInModifica) ? 'open' : ''} ontoggle="ricordaPieghevole('budget-altri', this.open)">
