@@ -102,7 +102,29 @@ c('la voce inserita entra nel budget', dopoIns.includes('Lavaggio'));
 const slugNuovo = await p.evaluate(() => ((window.vociFisse || []).find(v => v.nome === 'Lavaggio') || {}).slug);
 await p.evaluate((s) => apriVoceFissa(s), slugNuovo);
 await p.waitForTimeout(300);
+// DA QUI IN POI «FATTO» NON SALVA PIU' DA SOLO L'IMPORTO CAMBIATO.
+// «Lavaggio» vale da sempre, quindi copre anche giorni gia' passati: portarla
+// da 240 a 300 riscriverebbe il budget - e il conguaglio - degli anni gia'
+// chiusi. Dalla v201 l'app chiede prima da quando vale l'importo nuovo, e
+// finche' non si risponde non salva niente (e' il difetto da cui nasce quella
+// versione: il titolare si era ritrovato cambiato il budget del 2026 mentre
+// impostava quello del 2027). Qui interessa solo che la modifica si salvi,
+// quindi si risponde «Era sbagliato: correggi anche gli anni già passati»,
+// che e' la risposta che si comporta come il vecchio «Fatto».
+// Le tre risposte, le cinque strade che fanno la domanda e il passato che non
+// si muove sono materia di testQuandoVale.mjs e testBudgetAnni.mjs.
 await p.evaluate((s) => { document.getElementById('cf-imp-' + s).value = '300'; chiudiVoceFissa(); }, slugNuovo);
+await p.waitForTimeout(400);
+const chiede = await p.evaluate((s) => {
+  const r = document.getElementById('cf-quando-' + s);
+  return !!r && !r.classList.contains('hidden');
+}, slugNuovo);
+c('cambiando l\'importo l\'app chiede prima da quando vale', chiede);
+await p.evaluate((s) => {
+  const t = [...document.querySelectorAll('#cf-quando-' + s + ' button')].find(x => /Era sbagliato/.test(x.textContent));
+  if (!t) throw new Error('il tasto «Era sbagliato» non c\'è');
+  t.click();
+}, slugNuovo);
 await p.waitForTimeout(400);
 const dopoMod = await p.evaluate((s) => ((window.vociFisse || []).find(v => v.slug === s) || {}).importo, slugNuovo);
 c('la modifica si salva', dopoMod === 300);
