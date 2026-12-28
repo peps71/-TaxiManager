@@ -4413,9 +4413,21 @@
         // nome, quindi vanno bene tutte e due le forme.
         function vociBudgetNelMenu() {
             const standard = new Set(CATEGORIE_USCITA.map(c => chiaveNome(c)));
-            return elencoVociFisse()
+            const oggi = oggiISO();
+            // Un nome una volta sola: le gemelle nate da uno sdoppiamento del
+            // budget si chiamano uguali, e nel menu comparivano due volte
+            // identiche, senza modo di capire quale scegliere. Vince quella che
+            // vale oggi - la spesa che stai registrando e' di oggi.
+            const per = new Map();
+            elencoVociFisse()
                 .filter(v => String(v.nome || '').trim())
-                .filter(v => !standard.has(chiaveNome(v.nome)));
+                .filter(v => !standard.has(chiaveNome(v.nome)))
+                .forEach(v => {
+                    const k = chiaveNome(v.nome);
+                    const gia = per.get(k);
+                    if (!gia || (periodoCopreGiorno(v, oggi) && !periodoCopreGiorno(gia, oggi))) per.set(k, v);
+                });
+            return Array.from(per.values());
         }
 
         // Colore della barretta di ogni categoria di spesa nei riepiloghi
@@ -6744,7 +6756,12 @@
                     ancora: v.scadenza,
                     cadenza: 'anno',
                     dalBudget: true,
-                    slug: v.slug
+                    slug: v.slug,
+                    // Il periodo della voce viaggia con la scadenza: una voce
+                    // che vale solo dal 2027 non deve mettere in calendario le
+                    // scadenze del 2026, che quell'anno non erano sue.
+                    dataInizio: v.dataInizio || '',
+                    dataFine: v.dataFine || ''
                 }));
         }
 
@@ -6763,6 +6780,9 @@
             const voci = [];
             (window.scadenze || []).concat(scadenzeDalBudget()).forEach(sc => {
                 occorrenzeAnno(sc, anno).forEach(teorica => {
+                    // Fuori dal periodo della sua voce una scadenza del budget
+                    // non esiste: li' il budget non prevede niente da pagare.
+                    if (sc.dalBudget && !periodoCopreGiorno(sc, teorica)) return;
                     const info = sc.dalBudget
                         ? { teorica, data: teorica, fatta: scadenzaBudgetFatta(sc, teorica) }
                         : occorrenzaInfo(sc, teorica);
@@ -9503,25 +9523,67 @@
             return k;
         }
 
+        // Il periodo di una voce copre questo giorno? Data vuota vuol dire «da
+        // sempre» o «per sempre». Sta qui, in un posto solo, perche' lo
+        // chiedono il budget, il conguaglio, il menu delle spese e il
+        // calendario delle scadenze, e devono rispondere tutti allo stesso modo.
+        function periodoCopreGiorno(v, iso) {
+            if (!v) return false;
+            const g = String(iso || '');
+            if (v.dataInizio && g < v.dataInizio) return false;
+            if (v.dataFine && g > v.dataFine) return false;
+            return true;
+        }
+
+        // Due periodi si accavallano? Serve a decidere se due voci con lo stesso
+        // nome possono convivere: il budget di un anno chiuso e quello dell'anno
+        // nuovo sono la stessa spesa in due periodi diversi, e vanno bene; due
+        // periodi sovrapposti invece raddoppierebbero il budget.
+        function periodiSiSovrappongono(a, b) {
+            const da1 = String((a && a.dataInizio) || '') || '0000-01-01';
+            const al1 = String((a && a.dataFine) || '') || '9999-12-31';
+            const da2 = String((b && b.dataInizio) || '') || '0000-01-01';
+            const al2 = String((b && b.dataFine) || '') || '9999-12-31';
+            return da1 <= al2 && da2 <= al1;
+        }
+
         // Le voci di budget indicizzate per chiave: prima ogni spesa le scorreva
         // tutte ri-normalizzandone il nome, cioe' lo stesso lavoro rifatto per
         // ognuno dei movimenti dell'anno. L'indice si rifa' a ogni disegno, che
         // e' anche quando le voci possono essere cambiate.
+        // Per ogni chiave c'e' un ELENCO, non una voce sola: dopo uno
+        // sdoppiamento del budget due voci portano lo stesso nome - una per
+        // l'anno vecchio e una per il nuovo - e tenere solo la prima
+        // lascerebbe le spese dell'altro periodo fuori dal budget.
         function indiceVociBudget() {
             return memo('indiceVociBudget', () => {
                 const m = new Map();
                 elencoVociFisse().forEach(v => {
                     const k = chiaveNome(v.nome);
-                    if (k && !m.has(k)) m.set(k, v);
+                    if (!k) return;
+                    const elenco = m.get(k);
+                    if (elenco) elenco.push(v); else m.set(k, [v]);
                 });
                 return m;
             });
         }
 
+        // Fra piu' voci che si chiamano allo stesso modo comanda quella il cui
+        // periodo copre il giorno della spesa. Se non la copre nessuna si tiene
+        // la prima, come faceva prima di avere i periodi: cosi' una spesa
+        // vecchia resta agganciata alla sua voce invece di uscire dal budget e
+        // tornare a pesare due volte sulla giornata.
+        function voceDelGiorno(elenco, iso) {
+            if (!elenco || !elenco.length) return null;
+            if (elenco.length === 1) return elenco[0];
+            return elenco.find(v => periodoCopreGiorno(v, iso)) || elenco[0];
+        }
+
         function voceBudgetDiRecord(r) {
             if (!r || r.tipo !== 'USCITA') return null;
             const indice = indiceVociBudget();
-            const cerca = (k) => k ? (indice.get(k) || null) : null;
+            const giorno = String(r.data || '');
+            const cerca = (k) => k ? voceDelGiorno(indice.get(k), giorno) : null;
 
             // 1. il nome scritto nel movimento, cosi' com'e'
             const diretta = cerca(chiaveNome(nomeSpesaDiRecord(r)));
@@ -18916,7 +18978,10 @@
 
         function indicePagamenti() {
             const voci = elencoVociFisse();
-            const firmaVoci = voci.map(v => v.slug + ':' + chiaveNome(v.nome)).join('|');
+            // Anche le date nella firma: due voci con lo stesso nome si
+            // distinguono per il periodo, e spostando una data l'indice
+            // resterebbe quello di prima dando numeri sbagliati senza dirlo.
+            const firmaVoci = voci.map(v => [v.slug, chiaveNome(v.nome), v.dataInizio || '', v.dataFine || ''].join(':')).join('|');
             // Due cose nella chiave, non una: il contatore delle scritture copre
             // l'uso normale, il numero dei movimenti copre chi li cambiasse
             // scavalcando scriviLocale. Un indice vecchio darebbe numeri
@@ -18925,15 +18990,18 @@
             if (indicePagamentiCache && indicePagamentiVersione === versione && indicePagamentiVoci === firmaVoci) {
                 return indicePagamentiCache;
             }
+            // Gli scomparti sono per SLUG, non per nome: due gemelle nate da uno
+            // sdoppiamento portano lo stesso nome, e un unico scomparto avrebbe
+            // dato a tutte e due i pagamenti di tutte e due.
             const per = new Map();
-            voci.forEach(v => per.set(chiaveNome(v.nome), []));
+            voci.forEach(v => per.set(v.slug, []));
             (window.dailyRecords || []).forEach(r => {
                 if (r.tipo !== 'USCITA') return;
                 const imp = importoDi(r.importo);
                 if (!(imp > 0)) return;
                 const trovata = voceBudgetDiRecord(r);
                 if (!trovata) return;
-                const elenco = per.get(chiaveNome(trovata.nome));
+                const elenco = per.get(trovata.slug);
                 if (elenco) elenco.push({ data: String(r.data || ''), importo: imp });
             });
             per.forEach(elenco => elenco.sort(perDataCrescente));
@@ -18945,7 +19013,7 @@
 
         // I pagamenti veri collegati a una voce, in ordine di data.
         function pagamentiVoce(v) {
-            return indicePagamenti().get(chiaveNome(v && v.nome)) || [];
+            return indicePagamenti().get(v && v.slug) || [];
         }
 
         // LE ANNATE
@@ -19338,20 +19406,141 @@
             if (senzaNome) { showToast('Ogni voce deve avere un nome.'); return false; }
             const dateStorte = elenco.filter(v => v.dataInizio && v.dataFine && v.dataFine < v.dataInizio).length;
             if (dateStorte) { showToast('In una voce la data finale viene prima di quella iniziale.'); return false; }
-            // Due voci con lo stesso nome raddoppierebbero il budget e nel
-            // conguaglio le spese finirebbero tutte su una sola delle due.
-            const viste = new Set();
-            const doppia = elenco.find(v => {
+            // Due voci con lo stesso nome vanno bene se coprono periodi diversi:
+            // e' cosi' che il budget dell'anno nuovo cambia senza spostare
+            // quello di un anno gia' chiuso. Sovrapposte invece raddoppiano il
+            // budget, e nel conguaglio le spese finiscono tutte su una sola.
+            const perChiave = new Map();
+            let doppia = null;
+            for (const v of elenco) {
                 const k = chiaveNome(v.nome);
-                if (viste.has(k)) return true;
-                viste.add(k);
-                return false;
-            });
-            if (doppia) { showToast(`Ci sono due voci che si chiamano «${doppia.nome}»: cambiane una.`); return false; }
+                if (!k) continue;
+                const gruppo = perChiave.get(k) || [];
+                if (gruppo.some(x => periodiSiSovrappongono(x, v))) { doppia = v; break; }
+                gruppo.push(v);
+                perChiave.set(k, gruppo);
+            }
+            if (doppia) { showToast(`Ci sono due voci «${doppia.nome}» che valgono negli stessi giorni: cambia un nome, oppure dai loro periodi diversi con «dal» e «al».`); return false; }
             salvaVociFisse();
             if (window.saveVoceFissaToCloud) elenco.forEach(v => window.saveVoceFissaToCloud(v));
             if (!silenzioso) { showToast('Budget salvato.'); renderContent(); }
             return true;
+        }
+
+        // ============================================================
+        //  SDOPPIARE UNA VOCE: IL BUDGET DI UN ANNO CHIUSO NON SI TOCCA
+        //  Cambiare l'importo di una voce che vale «sempre» riscrive anche il
+        //  passato: alzando l'assicurazione per il 2027 cambiava pure il budget
+        //  del 2026, e il conguaglio di un anno gia' chiuso - lo storico di
+        //  quanto si e' sforato rispetto alle previsioni - si spostava sotto i
+        //  piedi. E' successo davvero, ed e' stato rimesso a mano voce per voce.
+        //  Qui la voce si sdoppia: quella di prima si chiude al 31 dicembre
+        //  tenendo l'importo che aveva, e dal 1 gennaio ne nasce una identica
+        //  con l'importo nuovo.
+        //  Lo STESSO NOME, sempre: e' il nome che aggancia una spesa al budget.
+        //  Chiamarla «Assicurazione 2027» scollegherebbe tutte le spese
+        //  dell'anno nuovo, che risulterebbero non coperte dal budget e
+        //  peserebbero due volte sulla giornata - il difetto della v139.
+        //  Lo stacco e' sempre un 1 gennaio, e mai nel passato: dentro un anno
+        //  solare una voce copre o tutto o niente. Cosi' il conguaglio resta
+        //  leggibile, e un dispositivo con una versione vecchia - che i periodi
+        //  li legge gia' - non vede mai mezzo anno scoperto.
+        // ============================================================
+
+        // Lo slug della gemella: il nome, l'anno in coda, e l'unicita'.
+        // Non deve mai riusare uno slug gia' in giro: e' l'id del documento sul
+        // Cloud, la chiave del registro delle attese e l'id della scadenza che
+        // ne deriva. normalizzaSlug taglia a 24 caratteri, quindi si tronca
+        // PRIMA di attaccarci l'anno, se no l'anno lo perderebbe il taglio.
+        function slugVoceAnno(nome, anno) {
+            const coda = '-' + String(anno);
+            const radice = (normalizzaSlug(nome) || 'voce')
+                .slice(0, Math.max(1, 24 - coda.length))
+                .replace(/-+$/, '') || 'voce';
+            const base = radice + coda;
+            const presi = new Set(elencoVociFisse().map(v => v.slug));
+            if (!presi.has(base)) return base;
+            let n = 2;
+            while (presi.has(base + '-' + n)) n++;
+            return base + '-' + n;
+        }
+
+        // Sdoppia la voce: ritorna la voce nuova, oppure null se non si puo'
+        // (e in quel caso dice perche'). Chi chiama non deve salvare niente:
+        // qui dentro si scrive su disco, sul Cloud e si ridisegna.
+        function sdoppiaVoceFissa(slug, annoNuovo, importoNuovo) {
+            // Per primo quello che c'e' scritto nei campi: l'importo nuovo puo'
+            // essere stato appena battuto e non ancora salvato.
+            const elenco = leggiVociFisse();
+            const vecchia = elenco.find(x => String(x.slug) === String(slug));
+            if (!vecchia) return null;
+            const nome = String(vecchia.nome || '').trim();
+            if (!nome) { showToast('Prima dai un nome a questa voce.'); return null; }
+
+            const anno = parseInt(annoNuovo, 10);
+            if (!Number.isFinite(anno) || anno < 2000 || anno > 2999) { showToast('Anno non valido.'); return null; }
+            const inizioNuovo = `${anno}-01-01`;
+            // Mai all'indietro: sdoppiare nel passato sarebbe esattamente il
+            // difetto da correggere, perche' cambierebbe un conguaglio gia' letto.
+            if (inizioNuovo < oggiISO()) {
+                showToast(`Il budget nuovo può valere solo da un 1° gennaio futuro: il ${anno} è già cominciato.`);
+                return null;
+            }
+
+            const n = typeof importoNuovo === 'number' ? importoNuovo : numeroScritto(importoNuovo);
+            if (!Number.isFinite(n) || n < 0) { showToast("L'importo nuovo non si capisce: scrivi solo cifre, per esempio 4.200 oppure 350,50."); return null; }
+            const importo = Math.round(n * 100) / 100;
+            const importoPrima = importoDi(vecchia.importo);
+            if (Math.abs(importo - importoPrima) < 0.005) {
+                showToast(`Il budget del ${anno} è già ${formatCurrency(importoPrima)}: non c'è niente da cambiare.`);
+                return null;
+            }
+
+            const fineVecchia = `${anno - 1}-12-31`;
+            // Se la voce comincia dopo lo stacco, o finisce prima, non c'e'
+            // niente da sdoppiare: l'importo si cambia e basta.
+            if (vecchia.dataInizio && vecchia.dataInizio > fineVecchia) {
+                showToast(`«${nome}» comincia già dopo il 31/12/${anno - 1}: l'importo puoi cambiarlo direttamente.`);
+                return null;
+            }
+            const fineOriginale = String(vecchia.dataFine || '');
+            if (fineOriginale && fineOriginale < inizioNuovo) {
+                showToast(`«${nome}» finisce il ${ggMmAaaa(fineOriginale)}: nel ${anno} non vale più, non c'è niente da sdoppiare.`);
+                return null;
+            }
+
+            // La voce di prima riprende il SUO importo - quello che si stava
+            // scrivendo a video era per l'anno nuovo - e si chiude a fine anno.
+            // La data di fine si stringe soltanto: se ce n'era gia' una prima
+            // del 31 dicembre resta quella, e' una scelta dell'utente.
+            vecchia.importo = importoPrima;
+            if (!vecchia.dataFine || vecchia.dataFine > fineVecchia) vecchia.dataFine = fineVecchia;
+
+            // Tutto uguale tranne l'importo e il periodo: nome, unita', tipo e
+            // scadenza devono restare identici, se no la gemella e' un'altra spesa.
+            const nuova = Object.assign({}, vecchia, {
+                slug: slugVoceAnno(nome, anno),
+                importo: importo,
+                dataInizio: inizioNuovo,
+                dataFine: fineOriginale
+            });
+            elenco.push(nuova);
+            window.vociFisse = elenco;
+            salvaVociFisse();
+            if (window.saveVoceFissaToCloud) {
+                window.saveVoceFissaToCloud(vecchia);
+                window.saveVoceFissaToCloud(nuova);
+            }
+            // La scheda aperta mostrava i campi della voce di prima con dentro
+            // l'importo nuovo: lasciarla aperta vorrebbe dire rileggere quei
+            // campi al prossimo salvataggio e disfare lo sdoppiamento.
+            if (String(window.voceFissaInModifica) === String(slug)) {
+                window.voceFissaInModifica = null;
+                window.nomeVocePrima = null;
+            }
+            showToast(`«${nome}»: ${formatCurrency(importoPrima)} fino al ${ggMmAaaa(vecchia.dataFine)}, ${formatCurrency(importo)} dal ${ggMmAaaa(inizioNuovo)}.`);
+            renderContent();
+            return nuova;
         }
 
         function eliminaVoceFissa(slug) {
@@ -19414,6 +19603,37 @@
             });
         }
 
+        // RINOMINARE UNA GEMELLA LE RINOMINA TUTTE
+        // Due voci con lo stesso nome sono la stessa spesa in due periodi: il
+        // budget di un anno chiuso e quello dell'anno nuovo. Il nome e' quello
+        // che aggancia le spese al budget, quindi cambiarlo su una sola
+        // spezzerebbe la coppia in silenzio - e le spese dell'altro periodo
+        // resterebbero fuori budget, contate due volte sulla giornata.
+        // Importi, date, unita' e scadenza non si toccano: cambia l'etichetta.
+        function allineaNomeGemelle(slug, nomePrima, nomeDopo) {
+            if (!nomePrima || !nomeDopo || chiaveNome(nomePrima) === chiaveNome(nomeDopo)) return 0;
+            const k = chiaveNome(nomePrima);
+            const gemelle = elencoVociFisse()
+                .filter(v => String(v.slug) !== String(slug) && chiaveNome(v.nome) === k);
+            if (!gemelle.length) return 0;
+            // Se col nome nuovo una gemella finisse sopra una voce che si chiama
+            // gia' cosi' nello stesso periodo, il budget di quei giorni
+            // raddoppierebbe: meglio non toccare niente e dirlo.
+            const kDopo = chiaveNome(nomeDopo);
+            const omonime = elencoVociFisse()
+                .filter(v => chiaveNome(v.nome) === kDopo && gemelle.indexOf(v) < 0);
+            if (gemelle.some(g => omonime.some(x => periodiSiSovrappongono(x, g)))) {
+                showToast(`«${nomePrima}» vale anche in un altro periodo, ma con «${nomeDopo}» si accavallerebbe a una voce che si chiama già così: ho lasciato gli altri periodi come stavano.`);
+                return 0;
+            }
+            gemelle.forEach(v => {
+                v.nome = nomeDopo;
+                if (window.saveVoceFissaToCloud) window.saveVoceFissaToCloud(v);
+            });
+            salvaVociFisse();
+            return gemelle.length;
+        }
+
         async function riagganciaSpeseRinominate(nomePrima, nomeDopo) {
             if (!nomePrima || !nomeDopo || chiaveNome(nomePrima) === chiaveNome(nomeDopo)) return;
             const spese = speseAgganciateANome(nomePrima);
@@ -19449,9 +19669,12 @@
             if (salvaModificheVociFisse({ silenzioso: true })) {
                 const v = elencoVociFisse().find(x => String(x.slug) === String(slug));
                 const dopo = v ? String(v.nome || '').trim() : '';
+                // Prima di tutto le gemelle: stesso nome vuol dire stessa spesa.
+                const gemelle = allineaNomeGemelle(slug, prima, dopo);
                 window.voceFissaInModifica = null;
                 window.nomeVocePrima = null;
                 renderContent();
+                if (gemelle) showToast(`Rinominato anche il budget ${gemelle === 1 ? "dell'altro periodo" : 'degli altri periodi'}: è la stessa spesa.`);
                 // Dopo il disegno: la domanda arriva su una schermata gia' a posto.
                 if (prima && dopo) riagganciaSpeseRinominate(prima, dopo);
             }
@@ -19507,6 +19730,10 @@
         function avvisoScadenzaVoce(v) {
             if (tipoVoce(v) !== 'scadenza') return null;
             const oggi = oggiISO();
+            // Fuori dal suo periodo la voce non c'e': il budget di un anno
+            // chiuso non ha piu' niente da pagare, e quello che comincia
+            // l'anno prossimo non ce l'ha ancora.
+            if (!periodoCopreGiorno(v, oggi)) return null;
             const periodo = periodoDaScadenza(v, oggi);
             if (!periodo) return null;
             const annata = annataDelGiorno(v, oggi);
@@ -19809,7 +20036,20 @@
             const voci = elencoVociFisse().filter(v => String(v.nome || '').trim());
             if (!voci.length) return [];
             const anno = annoAttivo();
-            const chiaviVoci = voci.map(v => ({ v, k: chiaveNome(v.nome) })).filter(x => x.k.length >= 4);
+            // Un nome conta per UNA candidata sola: due voci omonime - il budget
+            // di quest'anno e quello dell'anno nuovo - facevano fallire da sole
+            // il test «una voce sola somiglia», e il controllo smetteva di
+            // proporre niente senza dirlo. Si tiene quella che vale nell'anno
+            // guardato: il nome e' lo stesso, il periodo no.
+            const perChiave = new Map();
+            voci.forEach(v => {
+                const k = chiaveNome(v.nome);
+                if (k.length < 4) return;
+                const dentroAnno = periodiSiSovrappongono(v, { dataInizio: `${anno}-01-01`, dataFine: `${anno}-12-31` });
+                const gia = perChiave.get(k);
+                if (!gia || (dentroAnno && !gia.dentroAnno)) perChiave.set(k, { v, k, dentroAnno });
+            });
+            const chiaviVoci = Array.from(perChiave.values());
             if (!chiaviVoci.length) return [];
             const per = new Map();
 
@@ -20134,7 +20374,7 @@
                         <div>
                             <p class="etichetta block mb-1.5">Le voci del ${esc(anno)}</p>
                             <div class="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
-                                ${voci.map(v => rigaVoceFissa(v, perChiave.get(chiaveNome(v.nome)), c.inCorso)).join('')}
+                                ${voci.map(v => rigaVoceFissa(v, perChiave.get(chiaveRigaConguaglio(v)), c.inCorso)).join('')}
                                 ${fuori ? rigaFuoriBudget(fuori, c.inCorso) : ''}
                             </div>
                         </div>`
@@ -20320,6 +20560,14 @@
             return memo('conguaglio:' + anno, () => conguaglioAnnoCalcola(anno));
         }
 
+        // La chiave di una riga del conguaglio identifica LA VOCE, non il suo
+        // nome: due voci omonime - il budget dell'anno chiuso e quello
+        // dell'anno nuovo - devono avere due righe distinte, se no le spese
+        // finiscono tutte su una sola e l'altra sembra mai pagata.
+        function chiaveRigaConguaglio(v) {
+            return 'v:' + ((v && v.slug) || '');
+        }
+
         function conguaglioAnnoCalcola(anno) {
             const oggi = oggiISO();
             const inCorso = String(anno) === oggi.slice(0, 4);
@@ -20330,18 +20578,26 @@
             // finora resta accanto, in piccolo, per capire se sei in linea.
             const aOggi = inCorso ? oggi : fine;
 
-            const righe = elencoVociFisse().map(v => {
+            // Solo le voci che in quest'anno valgono davvero: una voce chiusa il
+            // 31 dicembre scorso, o che parte dall'anno prossimo, qui darebbe una
+            // riga «budget 0,00» che non vuol dire niente.
+            const nellAnno = elencoVociFisse()
+                .filter(v => periodiSiSovrappongono(v, { dataInizio: da, dataFine: fine }));
+            const perSlug = new Map();
+            const righe = nellAnno.map(v => {
                 const b = budgetVocePeriodo(v, da, fine);
-                return {
-                    chiave: chiaveNome(v.nome),
+                const riga = {
+                    chiave: chiaveRigaConguaglio(v),
+                    slug: v.slug,
                     nome: String(v.nome || '').trim() || 'Voce senza nome',
                     budget: b.totale, giorniCoperti: b.giorni,
                     maturato: inCorso ? budgetVocePeriodo(v, da, aOggi).totale : b.totale,
                     speso: 0, movimenti: 0, ultima: '', voci: []
                 };
+                perSlug.set(v.slug, riga);
+                return riga;
             });
-            const perNome = new Map(righe.map(r => [chiaveNome(r.nome), r]));
-            const fuori = { chiave: '__fuori__', nome: 'Altre spese fisse registrate', budget: 0, giorniCoperti: 0,
+            const fuori = { chiave: '__fuori__', slug: '', nome: 'Altre spese fisse registrate', budget: 0, giorniCoperti: 0,
                             maturato: 0, speso: 0, movimenti: 0, ultima: '', voci: [], extra: true };
 
             let futuri = 0, importoFuturi = 0;
@@ -20358,7 +20614,7 @@
                 // tolta dalla media perche' coperta dal budget finisce per forza
                 // nella riga di quella voce, e non fra le "altre".
                 const voce = voceBudgetDiRecord(r);
-                const riga = (voce && perNome.get(chiaveNome(voce.nome))) || fuori;
+                const riga = (voce && perSlug.get(voce.slug)) || fuori;
                 riga.speso += importoDi(r.importo);
                 riga.movimenti++;
                 riga.voci.push(r);
