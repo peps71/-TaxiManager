@@ -19337,6 +19337,12 @@
                 dataInizio: '', dataFine: ''
             });
             salvaVociFisse();
+            // Niente nome ne' importo «di prima»: una voce appena nata non ha
+            // una previsione vecchia da difendere, e i valori rimasti in giro
+            // dalla voce aperta un momento fa non sono suoi.
+            window.nomeVocePrima = '';
+            window.importoVocePrima = null;
+            window.domandaQuandoVale = null;
             window.voceFissaInModifica = elenco[elenco.length - 1].slug;
             renderContent();
             setTimeout(() => {
@@ -19537,6 +19543,8 @@
             if (String(window.voceFissaInModifica) === String(slug)) {
                 window.voceFissaInModifica = null;
                 window.nomeVocePrima = null;
+                window.importoVocePrima = null;
+                window.domandaQuandoVale = null;
             }
             showToast(`«${nome}»: ${formatCurrency(importoPrima)} fino al ${ggMmAaaa(vecchia.dataFine)}, ${formatCurrency(importo)} dal ${ggMmAaaa(inizioNuovo)}.`);
             renderContent();
@@ -19567,10 +19575,34 @@
             return imp;
         }
 
-        function periodoVoce(v) {
+        // La voce vale in qualche giorno dell'anno mostrato? Dopo uno
+        // sdoppiamento l'elenco porta due voci con lo stesso nome, una per
+        // anno: tenerle insieme non farebbe capire quale comanda nell'anno
+        // che si sta guardando.
+        function voceNellAnno(v, anno) {
+            return periodiSiSovrappongono(v, { dataInizio: `${anno}-01-01`, dataFine: `${anno}-12-31` });
+        }
+
+        // Il 1 gennaio da cui puo' valere un importo nuovo: il primo che deve
+        // ancora arrivare. Dentro un anno gia' cominciato non si entra, se no
+        // si riscriverebbe il conguaglio di giorni gia' passati; il 1 gennaio
+        // stesso invece va bene, perche' quell'anno comincia oggi.
+        function annoStaccoVoce() {
+            const oggi = oggiISO();
+            const anno = parseInt(oggi.slice(0, 4), 10);
+            return oggi.slice(5) === '01-01' ? anno : anno + 1;
+        }
+
+        // L'anno si scrive solo quando una data del periodo esce dall'anno
+        // mostrato: su una voce sdoppiata «fino al 31/12» non direbbe di quale
+        // anno, e un budget chiuso sembrerebbe ancora in corso. Dentro l'anno
+        // che si sta guardando l'anno sarebbe rumore, e resta gg/mm.
+        function periodoVoce(v, anno) {
             if (!v.dataInizio && !v.dataFine) return 'sempre';
-            if (v.dataInizio && v.dataFine) return `dal ${ggMm(v.dataInizio)} al ${ggMm(v.dataFine)}`;
-            return v.dataInizio ? `dal ${ggMm(v.dataInizio)}` : `fino al ${ggMm(v.dataFine)}`;
+            const mostrato = String(anno || annoAttivo());
+            const data = (iso) => String(iso).slice(0, 4) === mostrato ? ggMm(iso) : ggMmAaaa(iso);
+            if (v.dataInizio && v.dataFine) return `dal ${data(v.dataInizio)} al ${data(v.dataFine)}`;
+            return v.dataInizio ? `dal ${data(v.dataInizio)}` : `fino al ${data(v.dataFine)}`;
         }
 
         // ============================================================
@@ -19659,13 +19691,118 @@
             const v = elencoVociFisse().find(x => String(x.slug) === String(slug));
             // Il nome di adesso, per accorgersi se al salvataggio e' cambiato.
             window.nomeVocePrima = v ? String(v.nome || '').trim() : '';
+            // E l'importo di adesso: e' la previsione con cui sono stati fatti
+            // i conguagli degli anni gia' passati, e al salvataggio serve per
+            // chiedere da quando vale quello nuovo invece di riscriverli.
+            window.importoVocePrima = v ? importoDi(v.importo) : null;
+            window.domandaQuandoVale = null;
             window.voceFissaInModifica = slug;
             renderContent();
         }
 
-        function chiudiVoceFissa() {
+        // ============================================================
+        //  «DA QUANDO VALE QUESTO IMPORTO»
+        //  Alzare l'assicurazione da 1.387 a 1.500 per l'anno prossimo
+        //  cambiava anche la previsione del 2026, cioe' lo storico di quanto
+        //  si era sforato in un anno ormai chiuso: il titolare se l'e'
+        //  ritrovato cambiato e ha dovuto rimettere tutto a mano.
+        //  Adesso, se l'importo cambia su una voce che copre giorni gia'
+        //  passati, prima si chiede. Le risposte sono tre, quindi niente
+        //  confirm(): il riquadro sta sotto i campi della voce, come l'avviso
+        //  della corsa da 2.350 €, e finche' non si tocca un tasto non si e'
+        //  salvato niente - chiudere la scheda o lasciar perdere vale
+        //  «lascia stare».
+        // ============================================================
+
+        // La voce copre giorni gia' passati? Una voce appena creata o che
+        // comincia da domani non ha una previsione vecchia da difendere.
+        function voceCopreIlPassato(dal) {
+            return !(dal && dal >= oggiISO());
+        }
+
+        function nascondiDomandaQuandoVale(slug) {
+            const riquadro = document.getElementById('cf-quando-' + (slug || ''));
+            if (riquadro) riquadro.classList.add('hidden');
+            window.domandaQuandoVale = null;
+        }
+
+        // Mostra la domanda e dice a chi chiama di fermarsi (true). Si guarda
+        // quello che c'e' scritto nei campi, non la voce salvata: l'importo
+        // nuovo e le date nuove sono ancora solo a video.
+        function chiediDaQuandoVale(slug) {
+            const riquadro = document.getElementById('cf-quando-' + slug);
+            const testo = document.getElementById('cf-quando-testo-' + slug);
+            const campo = document.getElementById('cf-imp-' + slug);
+            if (!riquadro || !testo || !campo) return false;
+            const prima = window.importoVocePrima;
+            // Senza un importo di partenza (voce nata adesso) non c'e' niente
+            // da conservare: si salva e basta, come sempre.
+            if (!Number.isFinite(prima)) return false;
+            const n = numeroScritto(campo.value);
+            // Importo illeggibile: la parola la dice salvaModificheVociFisse.
+            if (!Number.isFinite(n) || n < 0) return false;
+            const nuovo = Math.round(n * 100) / 100;
+            if (Math.abs(nuovo - prima) < 0.005) return false;
+            const v = elencoVociFisse().find(x => String(x.slug) === String(slug));
+            if (!v) return false;
+            const dal = (document.getElementById('cf-dal-' + slug) || {}).value || '';
+            if (!voceCopreIlPassato(dal)) return false;
+            // Senza nome la voce non si salva comunque: la domanda arriverebbe
+            // prima del messaggio che serve davvero.
+            const nome = String((document.getElementById('cf-nome-' + slug) || {}).value || v.nome || '').trim();
+            if (!nome) return false;
+
+            const anno = annoStaccoVoce();
+            const fineVecchia = `${anno - 1}-12-31`;
+            // Il tasto dello stacco c'e' solo se la voce arriva fino al
+            // 1 gennaio: su una voce gia' chiusa prima non ci sarebbe niente
+            // da sdoppiare. Il testo segue il tasto, cosi' non promette
+            // un'azione che non c'e'.
+            const sdoppiabile = !!document.getElementById('cf-quando-stacco-' + slug);
+            testo.textContent = sdoppiabile
+                ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Dal 1° gennaio ${anno} vale ${formatCurrency(nuovo)}; fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e il conguaglio degli anni già passati non si muove.`
+                : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Questa voce vale solo su giorni già passati: cambiarle l'importo cambia la previsione di quegli anni e il conguaglio che ne esce.`;
+            window.domandaQuandoVale = { slug: String(slug), prima, nuovo, anno };
+            riquadro.classList.remove('hidden');
+            riquadro.scrollIntoView({ block: 'center' });
+            return true;
+        }
+
+        // I tre esiti. Il campo dell'importo e' la memoria di quello che si
+        // stava scrivendo, quindi si rimette a posto da qui.
+        function rispondiQuandoVale(scelta) {
+            const d = window.domandaQuandoVale;
+            if (!d) return;
+            if (scelta === 'anchePassato') {
+                // Nel campo c'e' gia' l'importo nuovo: si salva su tutto il
+                // periodo della voce, com'e' sempre stato. Serve a correggere
+                // un errore di battitura, non a cambiare prezzo.
+                nascondiDomandaQuandoVale(d.slug);
+                chiudiVoceFissa({ anchePassato: true });
+                return;
+            }
+            // Negli altri due casi il campo torna all'importo di prima.
+            // Per lo sdoppiamento non e' un dettaglio: sdoppiaVoceFissa rilegge
+            // i campi per sapere quanto valeva la voce vecchia, e trovandoci
+            // l'importo nuovo direbbe che non c'e' niente da cambiare.
+            const campo = document.getElementById('cf-imp-' + d.slug);
+            if (campo) campo.value = String(d.prima).replace('.', ',');
+            nascondiDomandaQuandoVale(d.slug);
+            if (scelta === 'dalPrimoGennaio') {
+                // Se lo sdoppiamento non si puo' fare il perche' l'ha gia'
+                // detto un messaggio, e qui non si e' salvato niente.
+                sdoppiaVoceFissa(d.slug, d.anno, d.nuovo);
+                return;
+            }
+            showToast(`Importo lasciato a ${formatCurrency(d.prima)}: non ho salvato niente.`);
+        }
+
+        function chiudiVoceFissa(opzioni) {
             const slug = window.voceFissaInModifica;
             const prima = window.nomeVocePrima;
+            // Prima di tutto la domanda: l'importo nuovo non deve scivolare
+            // sugli anni gia' chiusi senza che nessuno l'abbia chiesto.
+            if (!(opzioni && opzioni.anchePassato) && chiediDaQuandoVale(slug)) return;
             if (salvaModificheVociFisse({ silenzioso: true })) {
                 const v = elencoVociFisse().find(x => String(x.slug) === String(slug));
                 const dopo = v ? String(v.nome || '').trim() : '';
@@ -19673,6 +19810,8 @@
                 const gemelle = allineaNomeGemelle(slug, prima, dopo);
                 window.voceFissaInModifica = null;
                 window.nomeVocePrima = null;
+                window.importoVocePrima = null;
+                window.domandaQuandoVale = null;
                 renderContent();
                 if (gemelle) showToast(`Rinominato anche il budget ${gemelle === 1 ? "dell'altro periodo" : 'degli altri periodi'}: è la stessa spesa.`);
                 // Dopo il disegno: la domanda arriva su una schermata gia' a posto.
@@ -19765,7 +19904,11 @@
             const scadeTesto = !scadenza ? '' : (scadenza.giorni < 0
                 ? `scaduta il ${ggMmAaaa(scadenza.data)}`
                 : scadenza.giorni === 0 ? 'scade oggi' : `scade fra ${scadenza.giorni} gg`);
-            const periodo = periodoVoce(v);
+            const periodo = periodoVoce(v, anno);
+            // Il peso al giorno si mostra solo se la voce vale in qualche
+            // giorno dell'anno mostrato: su una voce chiusa l'anno scorso
+            // «X €/g» parlerebbe di un anno in cui non pesa piu' niente.
+            const nellAnno = voceNellAnno(v, anno);
             const conMovimenti = !!(cong && cong.movimenti);
             const aperta = conMovimenti && window.conguaglioAperto === cong.chiave;
             // Tutto quello che si legge sta dentro il tasto che apre i
@@ -19774,7 +19917,7 @@
             const dentro = `
                         <span class="flex items-baseline gap-2">
                             <span class="nome-voce font-bold text-gray-900 min-w-0 flex-1">${esc(v.nome || 'Voce senza nome')}</span>
-                            ${alGiorno > 0 ? `<span class="text-[11px] font-black text-indigo-900 whitespace-nowrap shrink-0" title="Quanto pesa al giorno">${formatCurrency(alGiorno)}/g</span>` : ''}
+                            ${alGiorno > 0 && nellAnno ? `<span class="text-[11px] font-black text-indigo-900 whitespace-nowrap shrink-0" title="Quanto pesa al giorno">${formatCurrency(alGiorno)}/g</span>` : ''}
                         </span>
                         <span class="block mt-0.5 text-[11px] font-bold">
                             ${cong ? rigaContiVoce(cong, inCorso, unita !== 'anno' ? `${formatCurrency(imp)}/${unita}` : '')
@@ -19811,6 +19954,15 @@
 
             const val = (x) => x === null || x === undefined ? '' : esc(x);
             const etichetta = (t) => `<span class="block text-xs font-black uppercase tracking-wider text-gray-400 mb-1">${t}</span>`;
+            // La domanda «da quando vale questo importo» sta dentro la scheda,
+            // nascosta: compare al salvataggio senza ridisegnare niente, cosi'
+            // non si perde quello che si sta scrivendo negli altri campi.
+            // Lo stacco possibile per questa voce si calcola come lo calcola
+            // sdoppiaVoceFissa, perche' il tasto non deve promettere
+            // un'azione che poi verrebbe rifiutata.
+            const annoStacco = annoStaccoVoce();
+            const sdoppiabile = !(v.dataFine && v.dataFine < `${annoStacco}-01-01`)
+                             && !(v.dataInizio && v.dataInizio > `${annoStacco - 1}-12-31`);
             return `
                 <div class="border-2 border-gray-900 rounded-xl p-4 space-y-3 bg-white">
                     <label class="block">
@@ -19872,6 +20024,23 @@
                             <input type="date" id="cf-al-${esc(v.slug)}" value="${val(v.dataFine)}"
                                    class="w-full p-2.5 border rounded-lg outline-none text-sm bg-white" />
                         </label>
+                    </div>
+
+                    <p class="text-[11px] font-medium text-gray-400 leading-relaxed">
+                        Se cambi l'importo ti chiedo da quando vale: la previsione degli anni già passati resta com'è.
+                    </p>
+
+                    <div id="cf-quando-${esc(v.slug)}" role="alert" class="hidden riquadro-tinto tinta-gialla chiama rounded-xl p-3 space-y-2">
+                        <p id="cf-quando-testo-${esc(v.slug)}" class="text-sm font-bold text-yellow-900 leading-relaxed"></p>
+                        <div class="flex flex-col gap-2">
+                            ${sdoppiabile ? `
+                                <button type="button" id="cf-quando-stacco-${esc(v.slug)}" onclick="rispondiQuandoVale('dalPrimoGennaio')"
+                                        class="w-full bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-2.5 px-4 rounded-lg text-sm">Vale dal 1° gennaio ${esc(annoStacco)}</button>` : ''}
+                            <button type="button" onclick="rispondiQuandoVale('anchePassato')"
+                                    class="w-full bg-white hover:bg-yellow-50 border border-yellow-200 text-yellow-900 font-bold py-2.5 px-4 rounded-lg text-sm">Era sbagliato: correggi anche gli anni già passati</button>
+                            <button type="button" onclick="rispondiQuandoVale('lasciaStare')"
+                                    class="w-full text-gray-600 hover:text-gray-900 font-bold py-2 px-4 rounded-lg text-sm">Lascia stare</button>
+                        </div>
                     </div>
 
                     ${(() => {
@@ -20310,6 +20479,13 @@
                 ? 'speso più del budget'
                 : (c.inCorso ? 'ancora da spendere' : 'speso meno del budget');
             const nessunaSpesa = c.speso === 0 && c.budget > 0;
+            // Le voci che valgono nell'anno mostrato stanno in elenco; le
+            // altre - il budget con cui si e' chiuso un anno passato, o quello
+            // che comincera' il 1 gennaio - in un pieghevole sotto. Senza
+            // questa divisione, dopo uno sdoppiamento, nel 2027 comparivano
+            // due «Assicurazione auto» indistinguibili.
+            const dellAnno = voci.filter(v => voceNellAnno(v, anno));
+            const altriAnni = voci.filter(v => !voceNellAnno(v, anno));
 
             return `
                 <details class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4 print-card" ${apertoPieghevole('budget', false) || proposteBudget().length || speseOrfaneDiVoce().length ? 'open' : ''} ontoggle="ricordaPieghevole('budget', this.open)">
@@ -20370,15 +20546,28 @@
                             </p>
                         </div>` : ''}
 
-                    ${voci.length || fuori ? `
+                    ${dellAnno.length || fuori ? `
                         <div>
                             <p class="etichetta block mb-1.5">Le voci del ${esc(anno)}</p>
                             <div class="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
-                                ${voci.map(v => rigaVoceFissa(v, perChiave.get(chiaveRigaConguaglio(v)), c.inCorso)).join('')}
+                                ${dellAnno.map(v => rigaVoceFissa(v, perChiave.get(chiaveRigaConguaglio(v)), c.inCorso)).join('')}
                                 ${fuori ? rigaFuoriBudget(fuori, c.inCorso) : ''}
                             </div>
                         </div>`
-                      : '<p class="text-sm text-gray-400">Nessuna voce: inseriscine una con il tasto qui sopra.</p>'}
+                      : (altriAnni.length
+                            ? `<p class="text-sm text-gray-400">Nel ${esc(anno)} non vale nessuna voce: quelle che hai sono di altri anni, qui sotto.</p>`
+                            : '<p class="text-sm text-gray-400">Nessuna voce: inseriscine una con il tasto qui sopra.</p>')}
+
+                    ${altriAnni.length ? `
+                        <details ${apertoPieghevole('budget-altri', false) || altriAnni.some(v => v.slug === window.voceFissaInModifica) ? 'open' : ''} ontoggle="ricordaPieghevole('budget-altri', this.open)">
+                            <summary class="cursor-pointer select-none text-xs font-bold text-gray-500 hover:text-gray-900">Voci di altri anni (${altriAnni.length})</summary>
+                            <div class="mt-1.5 divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+                                ${altriAnni.map(v => rigaVoceFissa(v, perChiave.get(chiaveRigaConguaglio(v)), c.inCorso)).join('')}
+                            </div>
+                            <p class="text-[11px] font-medium text-gray-400 leading-relaxed mt-1.5">
+                                Valgono in un periodo che non tocca il ${esc(anno)}: la previsione con cui si è chiuso un anno passato, o quella che comincerà più avanti. Nel ${esc(anno)} non pesano sulla giornata.
+                            </p>
+                        </details>` : ''}
 
                     ${window.voceFissaInModifica ? `
                         <button onclick="salvaModificheVociFisse()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2 px-4 rounded-xl text-sm">Salva il budget</button>` : ''}
