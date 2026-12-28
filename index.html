@@ -3128,7 +3128,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 202;
+        const VERSIONE_APP = 203;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -21557,6 +21557,15 @@
                 // raddoppia senza motivo.
                 if (Math.abs(riga.proposto - importo) < 0.005) {
                     riga.proposto = importo;
+                    // Il previsto dell'anno nuovo torna quello di prima, come
+                    // fanno «risparmiato» e «sforoMinimo»: se restasse il
+                    // bersaglio arrotondato, il totale «con la proposta»
+                    // conterebbe un aumento su una voce che non si tocca, e
+                    // poi calerebbe da solo al primo tasto battuto in un
+                    // campo, perche' l'anteprima rifa' la somma dalle righe.
+                    // Due totali diversi per la stessa proposta, sulla stessa
+                    // schermata: e' il numero su cui il titolare decide.
+                    riga.previstoNuovo = previsto;
                     riga.motivo = 'invariato';
                     return;
                 }
