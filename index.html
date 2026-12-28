@@ -21003,6 +21003,219 @@
         }
 
         // ============================================================
+        //  LA PROPOSTA DI BUDGET PER L'ANNO CHE VIENE
+        //  A fine anno il conguaglio dice gia' tutto: dove si e' sforato e dove
+        //  si e' risparmiato. Rifare a mano il budget dell'anno nuovo, voce per
+        //  voce, vuol dire ribattere numeri che l'app ha gia' in casa.
+        //  La regola e' quella che ha scelto il titolare, con le sue parole:
+        //  dove ha sforato vale QUANTO HA SPESO DAVVERO, arrotondato in su;
+        //  dove ha risparmiato resta LA PREVISIONE CHE AVEVA MESSO. Nessun
+        //  margine inventato: i margini li ha rifiutati.
+        //  Il confronto e' quello del conguaglio - previsto contro speso - e
+        //  non il pagato dell'anno: «di quanto ho sforato rispetto alle mie
+        //  previsioni» e' letteralmente la riga del conguaglio, e una seconda
+        //  strada per lo stesso numero sarebbe una seconda regola.
+        //  Qui si CALCOLA e basta: non si scrive niente, ne' su disco ne' sul
+        //  Cloud. A scrivere ci pensa sdoppiaVoceFissa, una voce alla volta,
+        //  quando il titolare tocca il tasto.
+        // ============================================================
+
+        // Tutti i numeri della regola stanno qui, e solo qui: cambiare idea
+        // sull'arrotondamento e' cambiare una riga, non rifare la funzione.
+        //  - arrotondaA  a quanto si arrotonda in su uno sforo grosso
+        //  - sogliaSotto sotto questa cifra l'anno si arrotonda all'euro e non
+        //                alla decina: portare a 10 lo sforo di un lavaggio da
+        //                25 euro al mese sarebbe un margine inventato
+        //  - sogliaEuro  uno sforo piu' piccolo di cosi' non fa proposta: non
+        //                si muove un budget per 40 centesimi
+        //  - annoAvanti  quanto dev'essere avanti l'anno perche' il confronto
+        //                voglia dire qualcosa (0,8 = da fine ottobre in poi)
+        const REGOLA_BUDGET_PROSSIMO = { arrotondaA: 10, sogliaSotto: 100, sogliaEuro: 1, annoAvanti: 0.8 };
+
+        // LA FORMULA, nell'unico posto dove sta scritta. Torna quanto dovrebbe
+        // valere la voce NELL'ANNO NUOVO, in euro all'anno.
+        // Mai sotto il previsto: un budget che cala da solo sarebbe una
+        // previsione cambiata di nascosto.
+        function regolaAumentoBudget(previsto, speso, par) {
+            const p = par || REGOLA_BUDGET_PROSSIMO;
+            const prev = importoDi(previsto);
+            const sp = importoDi(speso);
+            // Ha risparmiato: il budget resta la sua previsione, intatta.
+            if (sp <= prev) return prev;
+            // Ha sforato: comanda la spesa vera, arrotondata in su.
+            const passo = sp >= p.sogliaSotto ? p.arrotondaA : 1;
+            // Il pulviscolo dei decimali farebbe salire di un passo intero una
+            // cifra gia' tonda (320,0000001 diventerebbe 330): si taglia prima.
+            const cent = Math.round(sp * 100) / 100;
+            return Math.ceil(cent / passo - 1e-9) * passo;
+        }
+
+        // L'importo proposto si arrotonda al centesimo, verso l'alto: e' la
+        // quota di un giorno o di un mese, non un totale, e arrotondarla a 10
+        // moltiplicherebbe per 365 un margine che nessuno ha chiesto. In giu'
+        // non si va, se no l'anno tornerebbe sotto il bersaglio.
+        function arrotondaImportoProposto(x) {
+            const n = importoDi(x);
+            if (!(n > 0)) return 0;
+            return Math.ceil(n * 100 - 1e-6) / 100;
+        }
+
+        // Quanto dell'anno e' gia' passato, da 0 a 1. Oggi e' il 28 dicembre e
+        // per il 2026 vale 0,99; a marzo varrebbe 0,2 e la proposta non si fa.
+        function quotaAnnoTrascorsa(anno) {
+            const oggi = oggiISO();
+            const corrente = oggi.slice(0, 4);
+            if (String(anno) < corrente) return 1;
+            if (String(anno) > corrente) return 0;
+            return giorniDaInizioAnno(oggi) / giorniDellAnno(anno);
+        }
+
+        // La voce ha gia' una gemella per l'anno nuovo? Stesso nome, periodo
+        // che arriva fin la': il budget dell'anno nuovo e' gia' stato deciso, e
+        // riproporlo vorrebbe dire sdoppiare due volte la stessa spesa.
+        function gemellaPerAnno(v, anno) {
+            const k = chiaveNome(v && v.nome);
+            if (!k) return null;
+            return elencoVociFisse().find(x => String(x.slug) !== String(v.slug)
+                && chiaveNome(x.nome) === k && voceNellAnno(x, anno)) || null;
+        }
+
+        // LA PROPOSTA, riga per riga. «anno» e' quello che finisce: la proposta
+        // e' per anno + 1. Non scrive niente e non chiede niente a video: torna
+        // dei numeri, e il motivo per cui sono quelli. Il motivo e' una chiave,
+        // non una frase: la frase la scrive la schermata.
+        // I motivi possibili, uno per ogni caso in cui la proposta NON si fa
+        // (si dice, non si indovina):
+        //   senzaPrevisione  importo o budget dell'anno a zero: niente da cui partire
+        //   gemella          c'e' gia' una voce per l'anno nuovo: gia' impostato
+        //   finita           la voce non arriva al 1 gennaio: l'hai chiusa tu
+        //   annoCorto        l'anno e' troppo indietro perche' il confronto valga
+        //   parziale         la voce ha coperto solo una parte dell'anno
+        //   maiRegistrata    nessuna spesa registrata: non c'e' un consuntivo
+        //   risparmiato      speso entro il previsto: il budget resta il suo
+        //   sforoMinimo      sforo sotto la soglia: non vale la pena
+        //   contoStorto      il conto non torna (cifre assurde): niente cifra
+        //   invariato        il conto ridarebbe l'importo di adesso
+        //   aumento          l'unico caso con una cifra da applicare
+        function propostaBudgetProssimoAnno(anno) {
+            const annoChiuso = parseInt(anno, 10);
+            const vuota = { anno: String(anno || ''), annoNuovo: '', righe: [], daCambiare: 0,
+                            totaleOra: 0, totaleProposto: 0, quotaAnno: 0, abbastanzaAvanti: false,
+                            inCorso: false, aOggi: '', futuri: 0, importoFuturi: 0 };
+            if (!Number.isFinite(annoChiuso) || annoChiuso < 2000 || annoChiuso > 2998) return vuota;
+            const annoNuovo = annoChiuso + 1;
+            const cong = conguaglioAnno(annoChiuso);
+            const voci = elencoVociFisse();
+            const giorniAnno = giorniDellAnno(annoChiuso);
+            const quotaAnno = quotaAnnoTrascorsa(annoChiuso);
+            const abbastanzaAvanti = quotaAnno >= REGOLA_BUDGET_PROSSIMO.annoAvanti;
+
+            // Giorni e movimenti sono conteggi, non importi: si tengono interi,
+            // se no un dato storto arriverebbe a video con la virgola.
+            const conta = (x) => Math.max(0, Math.round(importoDi(x)));
+
+            const righe = [];
+            cong.righe.forEach(r => {
+                // «Altre spese fisse registrate» non e' una voce di budget: non
+                // ha un importo da sdoppiare.
+                if (r.extra) return;
+                const v = voci.find(x => String(x.slug) === String(r.slug));
+                if (!v) return;
+                const nome = String(v.nome || '').trim();
+                const importo = importoDi(v.importo);
+                // Senza nome o senza importo non c'e' niente da proporre, e
+                // nemmeno niente da far vedere: fuori dall'elenco.
+                if (!nome || !(importo > 0)) return;
+
+                const unita = (v.unita === 'anno' || v.unita === 'mese') ? v.unita : 'giorno';
+                const previsto = Math.round(importoDi(r.budget) * 100) / 100;
+                const speso = Math.round(importoDi(r.speso) * 100) / 100;
+                const giorniCoperti = conta(r.giorniCoperti);
+                const riga = {
+                    slug: v.slug, nome, unita, tipo: tipoVoce(v),
+                    importo, previsto, speso, movimenti: conta(r.movimenti),
+                    giorniCoperti, giorniAnno,
+                    sforo: Math.round((speso - previsto) * 100) / 100,
+                    previstoNuovo: null, proposto: null, proponibile: false, motivo: ''
+                };
+                righe.push(riga);
+
+                const gemella = gemellaPerAnno(v, annoNuovo);
+                if (gemella) { riga.motivo = 'gemella'; riga.gemella = gemella.slug; return; }
+                // Una voce chiusa prima del 1 gennaio e senza gemella l'ha
+                // chiusa il titolare: non si riapre per conto suo.
+                if (!voceNellAnno(v, annoNuovo)) { riga.motivo = 'finita'; return; }
+                if (!(previsto > 0)) { riga.motivo = 'senzaPrevisione'; return; }
+                if (!abbastanzaAvanti) { riga.motivo = 'annoCorto'; return; }
+                // Mezzo anno di voce contro un anno intero di budget non si
+                // confrontano: i numeri grezzi si mostrano, la cifra no.
+                if (giorniCoperti < giorniAnno) { riga.motivo = 'parziale'; return; }
+                if (!(speso > 0)) { riga.motivo = 'maiRegistrata'; return; }
+
+                const previstoNuovo = regolaAumentoBudget(previsto, speso, REGOLA_BUDGET_PROSSIMO);
+                // Ha risparmiato: niente da cambiare, e va detto. E' meta'
+                // della richiesta del titolare, non un errore.
+                if (speso <= previsto) {
+                    riga.previstoNuovo = previsto;
+                    riga.proposto = importo;
+                    riga.motivo = 'risparmiato';
+                    return;
+                }
+                if (riga.sforo < REGOLA_BUDGET_PROSSIMO.sogliaEuro) {
+                    riga.previstoNuovo = previsto;
+                    riga.proposto = importo;
+                    riga.motivo = 'sforoMinimo';
+                    return;
+                }
+                // Il rapporto conserva l'unita': una voce al giorno resta al
+                // giorno, una al mese resta al mese. Cambia solo l'importo -
+                // nome, unita', tipo e scadenza non si toccano, se no la
+                // gemella diventa un'altra spesa.
+                riga.previstoNuovo = previstoNuovo;
+                riga.proposto = arrotondaImportoProposto(importo * previstoNuovo / previsto);
+                // Se il conto non torna - un archivio con cifre assurde, un
+                // rapporto che sfonda i numeri del browser - la proposta non
+                // esce: meglio nessuna cifra che una cifra sbagliata. Dopo uno
+                // sforo l'importo nuovo non puo' essere piu' basso di quello
+                // di adesso, e nemmeno zero.
+                if (!(riga.proposto >= importo)) {
+                    riga.previstoNuovo = null;
+                    riga.proposto = null;
+                    riga.motivo = 'contoStorto';
+                    return;
+                }
+                // Stesso importo di adesso: non si sdoppia niente. La voce
+                // resta «sempre» e vale anche l'anno prossimo, e l'elenco non
+                // raddoppia senza motivo.
+                if (Math.abs(riga.proposto - importo) < 0.005) {
+                    riga.proposto = importo;
+                    riga.motivo = 'invariato';
+                    return;
+                }
+                riga.motivo = 'aumento';
+                riga.proponibile = true;
+            });
+
+            const tondo = (x) => Math.round(importoDi(x) * 100) / 100;
+            return {
+                anno: String(annoChiuso), annoNuovo: String(annoNuovo),
+                righe,
+                daCambiare: righe.filter(x => x.proponibile).length,
+                totaleOra: tondo(righe.reduce((t, x) => t + x.previsto, 0)),
+                totaleProposto: tondo(righe.reduce((t, x) => t + (x.previstoNuovo === null ? x.previsto : x.previstoNuovo), 0)),
+                quotaAnno, abbastanzaAvanti,
+                // L'AVVERTENZA CHE LA SCHERMATA DEVE DIRE
+                // Per l'anno in corso il conguaglio ferma i movimenti a oggi:
+                // una spesa gia' registrata con data futura - il 29, 30 o 31
+                // dicembre - non entra nello «speso», quindi non entra nella
+                // proposta. Non si corregge qui (sarebbe una seconda regola di
+                // conto): si dice, con questi due numeri.
+                inCorso: !!cong.inCorso, aOggi: String(cong.a || ''),
+                futuri: conta(cong.futuri), importoFuturi: tondo(cong.importoFuturi)
+            };
+        }
+
+        // ============================================================
         //  RIASSEGNARE UNA SPESA A UNA VOCE DI BUDGET
         //  Una spesa si aggancia al budget dal nome: "Tasse e Contributi -
         //  INPS" trova la voce "Tasse e Contributi". Quando i due nomi non
