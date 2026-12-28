@@ -19329,6 +19329,8 @@
         }
 
         function aggiungiVoceFissa() {
+            // Anche questa salva quello che c'e' nei campi della scheda aperta.
+            if (primaChiediPoiFai(() => aggiungiVoceFissa())) return;
             const elenco = leggiVociFisse();
             const nome = 'Nuova voce';
             elenco.push({
@@ -19552,6 +19554,10 @@
         }
 
         function eliminaVoceFissa(slug) {
+            // Una domanda alla volta: prima quella sull'importo della scheda
+            // aperta, e la conferma del cestino arriva dopo, com'e' sempre
+            // stato. Sulla voce che si sta cancellando non si chiede niente.
+            if (primaChiediPoiFai(() => eliminaVoceFissa(slug), slug)) return;
             const v = elencoVociFisse().find(x => x.slug === slug);
             if (!v) return;
             if (!confirm(`Tolgo «${v.nome || 'questa voce'}» dall'elenco dei costi fissi?\nI movimenti già generati restano dove sono: puoi eliminarli dalla tabella qui sotto.`)) return;
@@ -19684,8 +19690,12 @@
             renderContent();
         }
 
-        // Apre una voce lasciando intatto quello che si stava scrivendo in un'altra
+        // Apre una voce lasciando intatto quello che si stava scrivendo in
+        // un'altra: nome e date della scheda che si lascia si salvano, come
+        // hanno sempre fatto. L'importo no, se e' cambiato su giorni gia'
+        // passati: quello prima si chiede, e la voce si apre subito dopo.
         function apriVoceFissa(slug) {
+            if (primaChiediPoiFai(() => apriVoceFissa(slug), slug)) return;
             leggiVociFisse();
             salvaVociFisse();
             const v = elencoVociFisse().find(x => String(x.slug) === String(slug));
@@ -19730,8 +19740,12 @@
         // quello che c'e' scritto nei campi, non la voce salvata: l'importo
         // nuovo e le date nuove sono ancora solo a video.
         // «origine» dice da quale tasto si e' arrivati: «Fatto» chiude la
-        // scheda, «Salva il budget» invece vuole la conferma di sempre.
-        function chiediDaQuandoVale(slug, origine) {
+        // scheda, «Salva il budget» vuole la conferma di sempre, «gesto» e'
+        // una delle quattro strade che salvavano di straforo (vedi
+        // primaChiediPoiFai). «azioneDopo» e' il gesto da fare una volta
+        // risposto: i tre tasti decidono dell'importo, non di quello che il
+        // titolare aveva chiesto.
+        function chiediDaQuandoVale(slug, origine, azioneDopo) {
             const riquadro = document.getElementById('cf-quando-' + slug);
             const testo = document.getElementById('cf-quando-testo-' + slug);
             const campo = document.getElementById('cf-imp-' + slug);
@@ -19764,7 +19778,12 @@
             testo.textContent = sdoppiabile
                 ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Dal 1° gennaio ${anno} vale ${formatCurrency(nuovo)}; fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e il conguaglio degli anni già passati non si muove.`
                 : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Questa voce vale solo su giorni già passati: cambiarle l'importo cambia la previsione di quegli anni e il conguaglio che ne esce.`;
-            window.domandaQuandoVale = { slug: String(slug), prima, nuovo, anno, origine: origine || 'scheda' };
+            // Il terzo tasto parla solo dell'importo: quando dietro c'e' un
+            // gesto che si fara' comunque, dirlo «Lascia stare» farebbe
+            // credere di aver annullato anche quello.
+            const tastoNiente = document.getElementById('cf-quando-niente-' + slug);
+            if (tastoNiente) tastoNiente.textContent = origine === 'gesto' ? "Lascia l'importo com'era" : 'Lascia stare';
+            window.domandaQuandoVale = { slug: String(slug), prima, nuovo, anno, origine: origine || 'scheda', azioneDopo: azioneDopo || null };
             riquadro.classList.remove('hidden');
             riquadro.scrollIntoView({ block: 'center' });
             return true;
@@ -19775,6 +19794,9 @@
         function rispondiQuandoVale(scelta) {
             const d = window.domandaQuandoVale;
             if (!d) return;
+            // Il gesto che aspetta si tiene da parte: nascondiDomandaQuandoVale
+            // azzera lo stato, e dopo non ci sarebbe piu'.
+            const azioneDopo = d.azioneDopo;
             if (scelta === 'anchePassato') {
                 // Nel campo c'e' gia' l'importo nuovo: si salva su tutto il
                 // periodo della voce, com'e' sempre stato. Serve a correggere
@@ -19786,22 +19808,50 @@
                 // segno che il salvataggio e' andato: se la validazione
                 // avesse detto di no, sarebbe ancora aperta.
                 if (d.origine === 'tasto' && !window.voceFissaInModifica) showToast('Budget salvato.');
-                return;
+            } else {
+                // Negli altri due casi il campo torna all'importo di prima.
+                // Per lo sdoppiamento non e' un dettaglio: sdoppiaVoceFissa
+                // rilegge i campi per sapere quanto valeva la voce vecchia, e
+                // trovandoci l'importo nuovo direbbe che non c'e' niente da
+                // cambiare.
+                const campo = document.getElementById('cf-imp-' + d.slug);
+                if (campo) campo.value = String(d.prima).replace('.', ',');
+                nascondiDomandaQuandoVale(d.slug);
+                if (scelta === 'dalPrimoGennaio') {
+                    // Se lo sdoppiamento non si puo' fare il perche' l'ha gia'
+                    // detto un messaggio, e qui non si e' salvato niente.
+                    sdoppiaVoceFissa(d.slug, d.anno, d.nuovo);
+                } else if (d.origine === 'gesto') {
+                    // Qui il gesto si fa lo stesso, e insieme a quello nome e
+                    // date si salvano come hanno sempre fatto: dire «non ho
+                    // salvato niente» sarebbe falso.
+                    showToast(`Importo lasciato a ${formatCurrency(d.prima)}.`);
+                } else {
+                    showToast(`Importo lasciato a ${formatCurrency(d.prima)}: non ho salvato niente.`);
+                }
             }
-            // Negli altri due casi il campo torna all'importo di prima.
-            // Per lo sdoppiamento non e' un dettaglio: sdoppiaVoceFissa rilegge
-            // i campi per sapere quanto valeva la voce vecchia, e trovandoci
-            // l'importo nuovo direbbe che non c'e' niente da cambiare.
-            const campo = document.getElementById('cf-imp-' + d.slug);
-            if (campo) campo.value = String(d.prima).replace('.', ',');
-            nascondiDomandaQuandoVale(d.slug);
-            if (scelta === 'dalPrimoGennaio') {
-                // Se lo sdoppiamento non si puo' fare il perche' l'ha gia'
-                // detto un messaggio, e qui non si e' salvato niente.
-                sdoppiaVoceFissa(d.slug, d.anno, d.nuovo);
-                return;
-            }
-            showToast(`Importo lasciato a ${formatCurrency(d.prima)}: non ho salvato niente.`);
+            // Il gesto che il titolare aveva chiesto - aprire un'altra voce,
+            // aggiungerne una, cancellarne una - e' suo ed e' esplicito: si fa
+            // in tutt'e tre i casi, dopo che l'importo e' a posto.
+            if (azioneDopo) azioneDopo();
+        }
+
+        // LE ALTRE PORTE CHE SALVAVANO DI STRAFORO
+        // Aprire un'altra voce, aggiungerne una, cancellarne una e aggiungere
+        // una proposta passano tutte da leggiVociFisse() + salvaVociFisse():
+        // fanno valere quello che c'e' nei campi della scheda aperta, compreso
+        // un importo appena cambiato. Era la strada piu' comune di tutte -
+        // cambio l'assicurazione, poi tocco la matita del radio taxi per
+        // guardarlo, e intanto il 2026 si e' riscritto.
+        // Qui si chiede prima e si rifa' il gesto dopo la risposta. Torna true
+        // se la domanda e' comparsa, e allora chi chiama si ferma.
+        // «slugRisparmiato»: sulla voce che si sta per aprire o cancellare -
+        // cioe' quella stessa della scheda - non c'e' niente da chiedere.
+        function primaChiediPoiFai(azione, slugRisparmiato) {
+            const aperta = window.voceFissaInModifica;
+            if (!aperta) return false;
+            if (slugRisparmiato && String(aperta) === String(slugRisparmiato)) return false;
+            return chiediDaQuandoVale(aperta, 'gesto', azione);
         }
 
         // L'ALTRA PORTA: «SALVA IL BUDGET»
@@ -20062,7 +20112,7 @@
                                         class="w-full bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-2.5 px-4 rounded-lg text-sm">Vale dal 1° gennaio ${esc(annoStacco)}</button>` : ''}
                             <button type="button" onclick="rispondiQuandoVale('anchePassato')"
                                     class="w-full bg-white hover:bg-yellow-50 border border-yellow-200 text-yellow-900 font-bold py-2.5 px-4 rounded-lg text-sm">Era sbagliato: correggi anche gli anni già passati</button>
-                            <button type="button" onclick="rispondiQuandoVale('lasciaStare')"
+                            <button type="button" id="cf-quando-niente-${esc(v.slug)}" onclick="rispondiQuandoVale('lasciaStare')"
                                     class="w-full text-gray-600 hover:text-gray-900 font-bold py-2 px-4 rounded-lg text-sm">Lascia stare</button>
                         </div>
                     </div>
@@ -20194,6 +20244,7 @@
         }
 
         function aggiungiVoceDaProposta(chiave) {
+            if (primaChiediPoiFai(() => aggiungiVoceDaProposta(chiave))) return;
             const p = proposteBudget().find(x => x.chiave === chiave);
             if (!p) return;
             const elenco = leggiVociFisse();
