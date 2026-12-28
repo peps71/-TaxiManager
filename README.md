@@ -150,6 +150,75 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 204 — il budget dell'anno in corso si imposta quando capita
+
+La 203 aveva una trappola, e l'ha trovata lui: «Se il 1° gennaio mi dimentico di fare il budget per
+il 2027 e lo faccio il 2, funziona o devo per forza farlo entro il 1?»
+
+**Non funzionava.** `annoStaccoVoce()` dava «il primo 1° gennaio che deve ancora arrivare»: il 2
+gennaio 2027 diventava il 2028, e il budget del 2027 non era più impostabile né dal pannello della
+proposta né dalla domanda «da quando vale». Gli restava solo «Era sbagliato: correggi anche gli anni
+già passati», che su una voce «sempre» gli rimetteva mano al 2026 — esattamente il guasto da cui
+nasce la 201. **Una finestra di un giorno all'anno**, cioè una trappola travestita da funzione.
+
+Ed era una rigidità nostra, non una necessità. Quando gli è stato chiesto «da quando può valere un
+importo nuovo» e si è deciso «solo dal 1° gennaio», quello riguardava **da quale data parte** il
+nuovo importo, non **entro quando lo può decidere**. Due cose diverse, legate insieme per sbaglio.
+
+**La regola nuova**: si può sempre impostare l'anno in corso, perché sdoppiare al 1° gennaio
+dell'anno in corso **congela comunque l'anno chiuso**, che è la cosa da proteggere. Lo stacco è
+l'anno in corso finché non è passato oltre la soglia che il pannello usa già
+(`REGOLA_BUDGET_PROSSIMO.annoAvanti`, 0,8 → il **19 ottobre**), poi l'anno prossimo: una soglia, un
+posto solo. E il paletto di `sdoppiaVoceFissa` non è più «un 1° gennaio già passato» ma **«un anno
+già chiuso»** — il primo vietava quello che serve, il secondo vieta quello che fa danno. Il divieto
+che conta non si è allentato di un giorno: il budget di un anno chiuso non si tocca, mai, da nessuna
+strada.
+
+**Lo stacco si sceglie per voce, non per calendario.** Con la sola regola sopra, una voce nata dentro
+l'anno in corso — un abbonamento da marzo 2027 — non era più sdoppiabile affatto: lo stacco proposto
+era il 1° gennaio 2027, prima che la voce esistesse, e veniva rifiutato. Nella 203 quella voce si
+staccava al 2028. Era una **funzione persa**, non un testo sbagliato, ed è il motivo per cui esiste
+`annoStaccoDellaVoce(v)`: parte dalla regola e, se la voce comincia dopo quel 1° gennaio, va al primo
+1° gennaio dopo l'inizio della voce. L'uguale conta — una voce nata il 2027-01-01 non si stacca al
+2027-01-01, o la vecchia resterebbe con un periodo vuoto.
+
+Misurato a giugno 2027: «sempre» → 2027, nata a marzo 2027 → 2028, gemella di gennaio → 2028, già
+sdoppiata al 2028 → 2029, finita nel 2026 → nessuno stacco. In tutti gli sdoppiamenti **gli anni
+chiusi non si muovono di un centesimo**: `budgetAnno` e `conguaglioAnno` del 2025 e del 2026, righe
+comprese, e il costo di una giornata, identici prima e dopo. Si muove solo l'anno di destinazione.
+
+**Le parole.** A giugno il tasto diceva «Vale dal 1° gennaio 2027», una data nel passato di sei mesi:
+letta lì sembra un errore dell'app. Adesso dice **«Vale su tutto il 2027»** — su un tasto si legge
+l'effetto, non la meccanica — e il riquadro nomina la sorpresa per prima: il 1° gennaio è già
+passato, il nuovo importo vale anche sui giorni già fatti, **il conguaglio dell'anno in corso
+cambia**, gli anni chiusi no. Il 1° gennaio stesso il testo nuovo non compare: non c'è nessun giorno
+già fatto.
+
+Una voce che comincia **e** finisce dentro l'anno in corso si prendeva «vale solo su giorni già
+passati» mentre le restavano quattro mesi davanti, e il tasto l'accusava di un errore che non c'era:
+adesso ha parole sue, e dice anche perché lì il tasto del 1° gennaio non c'è.
+
+E una parola, un significato: **«anni chiusi»** sono quelli protetti, **«giorni già fatti»** quelli
+dell'anno che si sta vivendo. Prima la riga sopra la scheda e il riquadro dieci pixel sotto usavano
+«già passati» con due significati opposti, uno sotto l'altro.
+
+**Il caso che ha salvato la modifica.** Nel piano il caso «voce tutta dentro l'anno in corso» era
+scritto giusto, ma la condizione no: diceva solo «non è ancora finita», dando per buono che senza
+stacco la voce cominciasse dentro l'anno. **Dopo il 19 ottobre la premessa cade** — una voce
+«sempre» che finisce il 15 dicembre 2027 non ha stacco e non è finita — e si prendeva il testo che
+*rassicura* mentre copre anche gli anni chiusi: il danno per cui esiste tutta la funzione. L'ha
+trovato lo sviluppatore riprovando il caso al 1° novembre invece di fidarsi del piano. La condizione
+adesso dice tutt'e due le cose.
+
+**Conseguenza visibile tutto l'anno**: il pannello della proposta non è più «di fine anno». A marzo
+2027 dice «Prepara il budget del 2027 sui conti del 2026» — ed è esattamente quello che lui ha
+chiesto. Se il budget l'ha già fatto, tutte le righe dicono «già impostata» e non c'è nessun tasto:
+il pannello diventa una fotografia di quello che ha deciso. (La 203 qui sotto dice «a marzo non si
+propone niente»: valeva per quella versione, non più per questa.)
+
+**Da provare su iPhone** (Playwright è Chromium): l'andata a capo di «Vale su tutto il 2027» su
+Safari iOS, il riquadro col testo nuovo a 320 px — è il più alto dei quattro casi, 490 px.
+
 ## Versione 203 — il budget dell'anno nuovo, proposto sui conti dell'anno che finisce
 
 Chiesto dal titolare, subito dopo la 201: «Mi piacerebbe che il budget del 2027 lo facessi in
