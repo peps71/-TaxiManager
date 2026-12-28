@@ -51,6 +51,7 @@ const corse = [
 ].map(c => Object.assign({ tipo: 'ENTRATA', categoria: 'Corsa', metodo: 'Contanti', ora: '10:00' }, c));
 const spese = [
   { id: 's-vecchia', data: `${PRIMA}-06-15`, tipo: 'USCITA', categoria: 'Carburante', metodo: 'Contanti', importo: 55, ora: '11:00' },
+  { id: 's-silvestro', data: `${PRIMA}-12-31`, tipo: 'USCITA', categoria: 'Carburante', metodo: 'Contanti', importo: 88, ora: '18:00' },
   { id: 's-oggi', data: OGGI, tipo: 'USCITA', categoria: 'Carburante', metodo: 'Contanti', importo: 61, ora: '12:00' }
 ];
 const turni = [OGGI, `${ANNO}-01-01`, `${PRIMA}-06-15`, `${PRIMA}-12-31`].map(d => ({
@@ -173,7 +174,10 @@ ok(s.anno === ANNO, 'l\'anno di esercizio non si muove', s.anno);
 ok(s.giorno === OGGI, 'e il giorno nemmeno', s.giorno);
 ok(s.campo === OGGI, 'il campo della data torna al giorno vero', s.campo);
 ok(s.toast.includes(VUOTO), 'un messaggio dice di che anno si parla', s.toast);
-ok(/corse|turni/.test(s.toast), 'e perche\' non si puo\' aprire', s.toast);
+// La frase dice «non c'e' niente registrato», non «non ci sono corse ne'
+// turni»: anche una spesa sola fa esistere l'anno (anniDisponibili guarda
+// tutti i movimenti), e il messaggio non deve promettere il contrario.
+ok(/niente registrato/.test(s.toast), 'e perche\' non si puo\' aprire', s.toast);
 await p.close();
 
 // ------------------------------------------------------------------
@@ -250,6 +254,31 @@ ok(u.anno === PRIMA, 'e l\'anno di esercizio lo segue', u.anno);
 ok(righe.includes('s-vecchia'), 'la spesa di quel giorno e\' in elenco', righe.join(' ') || '(elenco vuoto)');
 ok(!righe.includes('s-oggi'), 'e non ci sono quelle dell\'altro anno', righe.join(' '));
 ok(/55,00/.test(u.elenco), 'col suo importo', '55,00 nella pagina');
+
+// E le frecce ‹ ›, che qui sono codice toccato come il campo: dal 1° gennaio
+// la ‹ deve portare al 31 dicembre dell'anno prima, con l'anno dietro.
+await p.fill('input[aria-label="Giorno da vedere"]', `${ANNO}-01-01`);
+await p.waitForTimeout(350);
+await p.click('button[onclick="scorriGiornoUscite(-1)"]');
+await p.waitForTimeout(350);
+u = await p.evaluate(() => ({
+  giorno: giornoFiltroUscite(),
+  anno: annoAttivo(),
+  elenco: (document.getElementById('main-container') || {}).textContent.replace(/\s+/g, ' ')
+}));
+righe = await righeSpese();
+ok(u.giorno === `${PRIMA}-12-31`, 'la freccia ‹ delle spese scavalca il capodanno', u.giorno || '(vuoto)');
+ok(u.anno === PRIMA, 'e porta con se\' l\'anno di esercizio', u.anno);
+ok(righe.length === 1 && righe[0] === 's-silvestro', 'in elenco c\'e\' la spesa di quella sera', righe.join(' ') || '(elenco vuoto)');
+ok(/88,00/.test(u.elenco), 'col suo importo', '88,00 nella pagina');
+// E la › rientra nell'anno nuovo, senza lasciare per strada niente.
+await p.click('button[onclick="scorriGiornoUscite(1)"]');
+await p.waitForTimeout(350);
+u = await p.evaluate(() => ({ giorno: giornoFiltroUscite(), anno: annoAttivo() }));
+ok(u.giorno === `${ANNO}-01-01` && u.anno === ANNO, 'la freccia › riporta nell\'anno nuovo', `${u.giorno} · ${u.anno}`);
+await p.fill('input[aria-label="Giorno da vedere"]', `${PRIMA}-06-15`);
+await p.waitForTimeout(350);
+
 // L'anno che non si puo' aprire: lo stesso messaggio, anche qui.
 await p.fill('input[aria-label="Giorno da vedere"]', `${VUOTO}-05-03`);
 await p.waitForTimeout(350);
@@ -261,6 +290,62 @@ u = await p.evaluate(() => ({
 }));
 ok(u.anno === PRIMA && u.giorno === `${PRIMA}-06-15`, 'niente si muove', `${u.giorno} · ${u.anno}`);
 ok(u.toast.includes(VUOTO), 'e il messaggio lo dice', u.toast);
+await p.close();
+
+// ------------------------------------------------------------------
+console.log('\n9. DAL CALENDARIO: «APRI NELLE GIORNATE» SU UN ALTRO ANNO');
+// ------------------------------------------------------------------
+// La quarta strada, ed e' quella che il titolare racconta parola per parola:
+// il calendario sfoglia i mesi senza badare all'anno di esercizio (mostra i
+// turni veri di quel mese, ed e' giusto cosi'), quindi di li' si arriva
+// davvero al giugno dell'anno scorso. Si tocca il giorno, il pannello dice
+// «15 giugno · 42,00 €», si preme «Apri nelle giornate» - e fino alla v202 il
+// giorno veniva spento un istante dopo, con la giornata aperta su un giorno
+// che in elenco non c'era: non si apriva niente.
+p = await apri();
+// Il tasto della scheda c'e' due volte - nella barra in basso e nel menu
+// chiuso: si preme quello che si vede davvero.
+await p.locator('button[onclick="switchTab(\'giornata\')"]:visible').first().click();
+await p.waitForTimeout(250);
+await p.click('button[onclick="setVistaGiornata(\'calendario\')"]');
+await p.waitForTimeout(250);
+// Indietro un mese alla volta, dal tasto vero, fino al giugno dell'anno
+// scorso: cosi' si passa davvero dal gennaio di quest'anno.
+for (let giri = 0; giri < 30; giri++) {
+  if (await p.evaluate(() => meseCalendarioAttivo()) === `${PRIMA}-06`) break;
+  await p.click('button[onclick="scorriMeseCalendario(-1)"]');
+  await p.waitForTimeout(120);
+}
+const cal = await p.evaluate(() => ({
+  mese: meseCalendarioAttivo(),
+  anno: annoAttivo(),
+  intestazione: ((document.getElementById('main-container') || {}).textContent || '').replace(/\s+/g, ' ')
+}));
+ok(cal.mese === `${PRIMA}-06`, 'il calendario arriva al giugno dell\'anno scorso', cal.mese);
+ok(/Giugno 2|giugno 2/.test(cal.intestazione), 'e lo scrive in testa', (cal.intestazione.match(/[Gg]iugno \d{4}/) || [''])[0]);
+ok(cal.anno === ANNO, 'l\'anno di esercizio e\' ancora quello corrente: si sta guardando', cal.anno);
+await p.click(`button[onclick="toccaGiornoCalendario('${PRIMA}-06-15')"]`);
+await p.waitForTimeout(300);
+const pannello = await p.evaluate(() => ((document.getElementById('pannello-giorno') || {}).textContent || '').replace(/\s+/g, ' '));
+ok(/15 giugno/.test(pannello), 'il pannello si apre su quella giornata', pannello.slice(0, 50));
+ok(/42,00/.test(pannello), 'e porta l\'incasso vero di quel giorno', '42,00 nel pannello');
+ok(await p.evaluate(() => !!document.querySelector('button[onclick^="apriNellElenco"]')), 'col tasto «Apri nelle giornate»');
+await p.click('button[onclick^="apriNellElenco"]');
+await p.waitForTimeout(400);
+s = await stato(p);
+const aperta = await p.evaluate(() => window.giornataAperta);
+const righeCorse = await p.evaluate(() => Array.from(document.querySelectorAll('button[onclick^="apriModificaRecord"]'))
+  .map(x => (x.getAttribute('onclick').match(/'([^']*)'/) || [])[1]));
+ok(s.giorno === `${PRIMA}-06-15`, 'il giorno e\' quello toccato sul calendario', s.giorno || '(azzerato)');
+ok(s.anno === PRIMA, 'e l\'anno di esercizio lo segue', s.anno);
+ok(s.pastiglia === PRIMA, 'la pastiglia dell\'anno e\' d\'accordo', s.pastiglia);
+ok(s.campo === `${PRIMA}-06-15`, 'il campo della data mostra quel giorno', s.campo);
+ok(!/tutte le giornate/.test(s.eroe), 'non si finisce sul totale dell\'anno', s.eroe.slice(0, 50));
+// Il tasto promette di APRIRE la giornata, non solo di filtrarla: cambiaAnno()
+// azzera giornataAperta, quindi se il cambio d'anno arrivasse dopo la
+// giornata si richiuderebbe subito.
+ok(aperta === `${PRIMA}-06-15`, 'e la giornata resta aperta in elenco', aperta || '(nessuna)');
+ok(righeCorse.includes('c-vecchia'), 'con dentro la corsa di quel giorno', righeCorse.join(' ') || '(niente aperto)');
 await p.close();
 
 await b.close();

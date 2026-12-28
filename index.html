@@ -5534,8 +5534,9 @@
         //  quello che il cambio d'anno deve azzerare, giorno compreso, quindi
         //  il giorno si rimette DOPO - e poi si apre il giorno.
         //  Torna true se il giorno si puo' aprire.
-        //  Un anno senza nemmeno una corsa e nemmeno un turno non compare
-        //  nell'elenco della pastiglia (anniDisponibili): aprirlo lo stesso
+        //  Un anno senza nemmeno un movimento e nemmeno un turno non compare
+        //  nell'elenco della pastiglia (anniDisponibili guarda le corse, le
+        //  spese e i turni: basta una spesa e l'anno si apre): aprirlo lo stesso
         //  lascerebbe la pastiglia a mostrare un anno diverso da quello
         //  attivo, e da li' non si tornerebbe indietro - nel menu non c'e' la
         //  voce da cui uscire. In quel caso non ci si muove, ma lo si dice.
@@ -5544,7 +5545,7 @@
             const anno = String(iso || '').slice(0, 4);
             if (!anno || anno === annoAttivo()) return true;
             if (!anniDisponibili().includes(anno)) {
-                showToast(`Nel ${anno} non ci sono corse né turni: non c'è un anno da aprire.`);
+                showToast(`Nel ${anno} non c'è niente registrato: non c'è un anno da aprire.`);
                 return false;
             }
             cambiaAnno(anno);
@@ -13100,8 +13101,16 @@
             renderContent();
         }
 
-        // Dal calendario all'elenco delle giornate, posizionato su quel giorno
+        // Dal calendario all'elenco delle giornate, posizionato su quel giorno.
+        // Il calendario sfoglia i mesi senza badare all'anno di esercizio
+        // (mostra i turni veri di quel mese, ed e' giusto cosi'), quindi di qui
+        // puo' arrivare il 15 giugno dell'anno scorso: e' una scelta
+        // dell'utente, e come le altre si porta dietro il suo anno. Il
+        // controllo sta prima di tutto il resto perche' cambiaAnno() azzera
+        // anche giornataAperta: messo dopo, la giornata si richiuderebbe
+        // subito e non si aprirebbe niente.
         function apriNellElenco(iso) {
+            if (!seguiAnnoDelGiorno(iso)) return;
             ricordaVista('giornate');
             ricordaGiornoGiornate(iso);
             ricordaMeseGiornate('ALL');
