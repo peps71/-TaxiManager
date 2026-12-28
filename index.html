@@ -19729,7 +19729,9 @@
         // Mostra la domanda e dice a chi chiama di fermarsi (true). Si guarda
         // quello che c'e' scritto nei campi, non la voce salvata: l'importo
         // nuovo e le date nuove sono ancora solo a video.
-        function chiediDaQuandoVale(slug) {
+        // «origine» dice da quale tasto si e' arrivati: «Fatto» chiude la
+        // scheda, «Salva il budget» invece vuole la conferma di sempre.
+        function chiediDaQuandoVale(slug, origine) {
             const riquadro = document.getElementById('cf-quando-' + slug);
             const testo = document.getElementById('cf-quando-testo-' + slug);
             const campo = document.getElementById('cf-imp-' + slug);
@@ -19762,7 +19764,7 @@
             testo.textContent = sdoppiabile
                 ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Dal 1° gennaio ${anno} vale ${formatCurrency(nuovo)}; fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e il conguaglio degli anni già passati non si muove.`
                 : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Questa voce vale solo su giorni già passati: cambiarle l'importo cambia la previsione di quegli anni e il conguaglio che ne esce.`;
-            window.domandaQuandoVale = { slug: String(slug), prima, nuovo, anno };
+            window.domandaQuandoVale = { slug: String(slug), prima, nuovo, anno, origine: origine || 'scheda' };
             riquadro.classList.remove('hidden');
             riquadro.scrollIntoView({ block: 'center' });
             return true;
@@ -19779,6 +19781,11 @@
                 // un errore di battitura, non a cambiare prezzo.
                 nascondiDomandaQuandoVale(d.slug);
                 chiudiVoceFissa({ anchePassato: true });
+                // Da «Salva il budget» ci si aspetta la conferma di sempre, e
+                // chiudiVoceFissa salva in silenzio. La scheda chiusa e' il
+                // segno che il salvataggio e' andato: se la validazione
+                // avesse detto di no, sarebbe ancora aperta.
+                if (d.origine === 'tasto' && !window.voceFissaInModifica) showToast('Budget salvato.');
                 return;
             }
             // Negli altri due casi il campo torna all'importo di prima.
@@ -19795,6 +19802,23 @@
                 return;
             }
             showToast(`Importo lasciato a ${formatCurrency(d.prima)}: non ho salvato niente.`);
+        }
+
+        // L'ALTRA PORTA: «SALVA IL BUDGET»
+        // In fondo alla sezione c'e' un secondo tasto che salva quello che sta
+        // nei campi, e passa da salvaModificheVociFisse senza chiedere niente:
+        // e' la strada piu' comoda per rifare proprio l'errore da cui nasce
+        // tutto questo - cambio l'importo, salvo, e il conguaglio del 2026 si
+        // riscrive. La domanda sta qui sul tasto e non dentro
+        // salvaModificheVociFisse, che la chiamano anche salvataggi silenziosi
+        // e non devono fermarsi ad aspettare una risposta.
+        // Le tre risposte le gestisce rispondiQuandoVale come dalla scheda:
+        // sdoppia (e lo sdoppiamento scrive su disco anche le altre voci),
+        // salva tutto com'e', oppure non salva niente e lo dice.
+        function salvaBudgetDallaSezione() {
+            const slug = window.voceFissaInModifica;
+            if (slug && chiediDaQuandoVale(slug, 'tasto')) return;
+            salvaModificheVociFisse();
         }
 
         function chiudiVoceFissa(opzioni) {
@@ -20570,7 +20594,7 @@
                         </details>` : ''}
 
                     ${window.voceFissaInModifica ? `
-                        <button onclick="salvaModificheVociFisse()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2 px-4 rounded-xl text-sm">Salva il budget</button>` : ''}
+                        <button onclick="salvaBudgetDallaSezione()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2 px-4 rounded-xl text-sm">Salva il budget</button>` : ''}
 
                     ${c.futuri ? `
                         <p class="text-xs text-gray-500 leading-relaxed bg-gray-50 border border-gray-100 rounded-xl px-4 py-3">
