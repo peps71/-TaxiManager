@@ -59,8 +59,10 @@ prova('aperta mostra «Costi fissi - Vecchia voce sparita»', /Vecchia voce spar
 prova('mostra anche la data 20/01/2026', /20\/01\/2026/.test(testo), testo.slice(0,0));
 prova('e spiega perché sono fuori budget', /non corrispondono a nessuna voce/i.test(testo));
 
-// e una riga normale si apre ugualmente
-await p.evaluate(() => alternaDettaglioConguaglio('radio taxi'));
+// e una riga normale si apre ugualmente. La chiave di una riga adesso e'
+// quella della VOCE ('v:' + slug), non il suo nome: due voci omonime - il
+// budget di un anno chiuso e quello dell'anno nuovo - hanno due righe.
+await p.evaluate(() => alternaDettaglioConguaglio('v:radio'));
 await p.waitForTimeout(300);
 r = await p.evaluate(() => {
   const d = document.querySelector('details[ontoggle*="conguaglio"]'); if (d) d.open = true;

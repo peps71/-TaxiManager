@@ -150,6 +150,80 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 201 — il budget del 2027 non riscrive quello del 2026
+
+Impostando il budget del 2027 a partire da quello del 2026 — alzare le voci dove si era sforato —
+cambiava **anche il budget del 2026**: il conguaglio di un anno chiuso, cioè lo storico di quanto si
+era sforato rispetto alle previsioni, si spostava sotto i piedi. Il titolare ha dovuto rimettere a
+mano gli importi del 2026.
+
+**Il budget per anno c'era già a metà, nei dati.** Ogni voce ha un «dal» e un «al», e il conto della
+previsione li rispetta: una voce vale solo nel suo periodo. Mancava che cambiare l'importo
+*chiudesse* la voce invece di riscriverla. Adesso la voce del 2026 finisce il 31 dicembre con il suo
+importo e una **gemella** comincia il 1° gennaio con quello nuovo. Stesso nome, obbligatoriamente:
+una spesa si aggancia al budget dal nome, e chiamarla «Assicurazione 2027» scollegherebbe tutte le
+spese dell'anno. Nessun campo nuovo, nessuna migrazione, nessun cambio di formato: un backup vecchio
+rientra identico, e all'aggiornamento le voci esistenti restano «sempre» com'erano.
+
+**Il grosso del lavoro non è lo sdoppiamento.** Due voci con lo stesso nome l'app le rifiutava, e
+sette punti cercavano le voci *per nome*: indice delle voci, voce di un movimento, indice dei
+pagamenti, conguaglio, scadenze dal budget, menu delle categorie di spesa, spese orfane. Adesso
+guardano anche il periodo, e il controllo dei doppioni vieta i periodi **sovrapposti** invece dei
+nomi uguali. Senza quei sette, una spesa del 2027 non avrebbe trovato la sua voce e sarebbe stata
+contata due volte: è il difetto della versione 139, 8,63 €/giorno diventati 18,01.
+
+**La domanda.** Cambiando un importo su una voce che copre giorni già passati compare un riquadro
+con i numeri in chiaro e tre tasti: «Vale dal 1° gennaio 2027» (sdoppia, il passato resta fermo),
+«Era sbagliato: correggi anche gli anni già passati» (il comportamento di prima, per un errore di
+battitura) e «Lascia stare». Finché non si risponde non si salva niente. Passano dalla domanda tutte
+e sei le strade che salvavano: «Fatto», «Salva il budget», la matita di un'altra voce, «+ Inserisci
+una voce», il cestino, «Aggiungi» di una proposta — le ultime quattro salvavano l'importo di
+straforo, e la prima è il gesto di tutti i giorni. Da lì il gesto si fa comunque, qualunque cosa si
+risponda: i tre tasti parlano solo dell'importo.
+
+Nel budget si vedono solo le voci che toccano l'anno mostrato, le altre in un pieghevole «Voci di
+altri anni»; il periodo scrive l'anno quando non è quello mostrato, così «fino al 31/12/2026» dice a
+colpo d'occhio che quella voce è storia chiusa.
+
+Corretti per strada due difetti che c'erano già: una voce chiusa continuava ad annunciare la sua
+scadenza negli anni in cui non valeva più, e aggiungendo una voce subito dopo averne aperta un'altra
+l'app ricordava ancora il nome di quella di prima, e poteva riagganciare le spese alla voce
+sbagliata.
+
+**Un dispositivo fermo alla 200.** Misurato, non previsto: caricata la 200 con le gemelle in
+archivio, la previsione dei due anni è giusta, ma **lo speso dell'anno nuovo gli sparisce dal
+conguaglio** e quel pagamento gli pesa due volte sulla giornata, perché non riconosce la voce come
+copertura. Vede anche la voce doppia in elenco e si rifiuta di salvare il budget. Quindi:
+**aggiornare iPhone e Mac prima di usare la funzione.**
+
+L'anno chiuso invece gli resta giusto al centesimo, ma solo per via di come nasce lo slug della
+gemella, che **prolunga** quello di prima (`assic-auto` → `assic-auto-2027`) senza mai accorciare la
+radice. La 200 sceglie la prima voce con quel nome nell'ordine dei documenti, cioè per slug
+crescente: così la vecchia viene sempre prima. Costruendolo dal nome e troncandolo — come faceva la
+prima stesura — per ogni voce con lo slug lungo la gemella finiva **davanti**
+(`assicurazione-infor-2027` < `assicurazione-infortuni`, perché `-` viene prima di `t`), e sulla 200
+il 2026 diceva «speso 0,00» su un budget di 1.387 mentre la giornata di marzo passava da **3,80 a
+48,54 €**: la stessa rata contata due volte, nell'anno chiuso. Cioè il guasto da cui nasce questa
+versione, su un Mac non aggiornato.
+
+**Altre scelte dichiarate.** Lo stacco è solo al 1° gennaio: dentro un anno solare una voce copre o
+tutto o niente, e il conguaglio resta leggibile. Dal 2 gennaio, per cambiare il budget dell'anno in
+corso restano «Era sbagliato…» o aspettare l'anno dopo. Resta fuori, per una versione sua, la
+proposta automatica del budget dell'anno nuovo a partire dallo speso dell'anno che finisce. Dettagli
+noti e non inseguiti: rinominare *e* cambiare l'importo nello stesso giro quando esistono già altre
+gemelle allinea il nome solo sulle due di quel giro; scrivendo una data di fine *e* alzando l'importo
+nello stesso giro il tasto «Vale dal 1° gennaio» compare ma viene poi rifiutato, spiegando perché;
+lasciando la scheda aperta e cambiando scheda i ridisegni dal Cloud restano rimandati fino al gesto
+seguente (i dati sono già salvati, non si perde niente).
+
+Da provare su iPhone (Playwright è Chromium): che VoiceOver legga il riquadro quando compare, e che
+con la tastiera aperta i tre tasti restino sotto il pollice.
+
+Prove: `testBudgetAnni.mjs` (58 controlli) e `testQuandoVale.mjs` (145) nuove, `testBudgetCompatto.mjs`
+adattata. Sullo stesso archivio, prima e dopo, nessuna differenza su conguaglio, budget dell'anno,
+costo della giornata, budget del giorno, scadenze, menu delle spese e spese orfane. Le prove sono
+state sabotate per vedere se se ne accorgono: rimettendo il difetto si accendono 77 controlli, 10 e 7.
+
 ## «Ripeti» dice cosa ha sentito (l'app resta alla 200)
 
 Con «14,50» detto a Siri il comando chiedeva di ripetere senza dire perché: la dettatura può
