@@ -159,9 +159,12 @@ eccesso consono, e dove ho risparmiato lasciare sempre il solito budget che avev
 **La regola di aumento l'ha scelta lui**, fra quattro proposte: lo speso arrotondato in su, nessun
 margine inventato. Dove ha risparmiato, il budget resta la previsione che c'era — non si abbassa da
 solo. Sta tutta in `REGOLA_BUDGET_PROSSIMO` e `regolaAumentoBudget()`, il solo posto dove c'è la
-formula: si arrotonda a 10 € dai 100 in su e all'euro sotto, perché arrotondare a 10 un lavaggio da
-25 € al mese sarebbe proprio quel margine. Mai verso il basso: una voce «al giorno» portata a 10,69
-fa 3.901,85 all'anno, un filo sopra i 3.900 spesi, non sotto.
+formula: il confronto è sullo **speso dell'anno**, e si arrotonda a 10 € dai 100 in su, all'euro
+sotto — una PEC da 60 € l'anno sforata a 62,30 diventa 63 e non 70, perché su una voce così piccola
+la decina sarebbe proprio quel margine. Attenzione a non leggerla come una protezione per le voci
+mensili piccole: un lavaggio da 25 € al mese fa 300 € l'anno, quindi sta sopra la soglia e va alla
+decina come le altre. Mai verso il basso: una voce «al giorno» portata a 10,69 fa 3.901,85 all'anno,
+un filo sopra i 3.900 spesi, non sotto.
 
 Lo speso viene da `conguaglioAnno()`, che è letteralmente «di quanto ho sforato rispetto alle mie
 previsioni»: una regola, un posto solo. Non da `annoDellaVoce().pagato`, che conterebbe anche
@@ -196,11 +199,31 @@ totale «con la proposta» contava un euro di aumento su una voce che non si toc
 solo al primo tasto battuto in un campo, perché l'anteprima rifà la somma dalle righe. Due totali
 diversi per la stessa proposta sulla stessa schermata, ed è il numero su cui si decide.
 
-Prova: `testBudgetProposta.mjs` (160 controlli), e `testBudgetAnni.mjs` agganciata al `<summary>` del
+**Il numero a video è il budget che nascerà.** Dopo la revisione: la riga e il totale mostravano il
+*bersaglio* del conto (3.900) e non quello che la gemella varrà davvero (3.901,85, perché la rata si
+arrotonda in su al centesimo e 10,69 × 365 fa qualcosa in più). Adesso mostrano la seconda cifra, e
+l'anteprima usa **la stessa formula prima e dopo** — la rata per le volte che entra nell'anno nuovo —
+quindi niente salto al primo tasto battuto, e il totale «con la proposta» è, al centesimo, il
+`budgetAnno()` che si troverà dopo aver applicato. Le volte si contano sull'anno **nuovo**
+(`volteInUnAnno`): chiudendo un bisestile, ricavare la rata dai 366 giorni dell'anno che finisce
+avrebbe fatto atterrare la gemella *sotto* lo speso, e «mai verso il basso» sarebbe saltata proprio
+lì. Due messaggi più onesti: con una cifra da correggere il tasto dice «Correggi la cifra di …»
+invece di promettere un'applicazione che rifiuterebbe, e se una voce entra nella proposta dopo che il
+pannello è stato disegnato — pannello aperto il 31 dicembre alle 23:59, tasto toccato dopo
+mezzanotte: l'anno si chiude, una spesa del 30 entra nello speso e una voce passa da «sforo minimo»
+ad «aumento» senza avere un campo — dice che la schermata non è più aggiornata, invece di accusarlo
+di aver scritto male una cifra che non ha mai scritto. È l'unica notte dell'anno in cui questa
+schermata si usa davvero.
+
+Prova: `testBudgetProposta.mjs` (182 controlli), e `testBudgetAnni.mjs` agganciata al `<summary>` del
 pieghevole invece che al testo di tutto il blocco — una frase nuova che citasse quel titolo la
-dirottava, e quattro controlli diventavano rossi per niente. Sabotata quattro volte: rimettendo gli
-id della scheda si accendono 36 controlli, togliendo il controllo della scheda aperta 6,
-arrotondando verso il basso 8, togliendo il taglio dell'anno corto 8. Il pannello nasce chiuso,
+dirottava, e quattro controlli diventavano rossi per niente. Sabotata rimettendo a mano i difetti in
+una copia dell'app (`APP=/percorso/copia.html`): i campi chiamati come quelli della scheda accendono
+i controlli che contano — il conguaglio del 2026 che si muove, `budgetAnno` del 2026 che cambia,
+nessuna gemella nata — e si accendono anche togliendo il controllo della scheda aperta,
+l'arrotondamento girato verso il basso, il taglio dell'anno corto, la rata ricavata dai giorni
+dell'anno che finisce e il messaggio della notte di Capodanno. I conteggi esatti dipendono da come si
+sabota, e stanno accanto a ciascuno nella tabella di `prove/LEGGIMI.md`. Il pannello nasce chiuso,
 quindi `sbordo.mjs` e `testScuro.mjs` non lo incontrano mai: le misure a 320, 390 e 1280 px, campi a
 16 px e contrasto al buio su tutte e 104 le scritte, stanno lì dentro.
 

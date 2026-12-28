@@ -126,7 +126,7 @@ const vistaBudget = async (anno) => {
     // IL PIEGHEVOLE SI AGGANCIA AL SUO <summary>, NON AL TESTO DI TUTTO IL
     // <details>. Con textContent bastava che una frase qualsiasi dentro la
     // sezione nominasse «Voci di altri anni» per dirottare la ricerca su un
-    // altro pieghevole: col pannello del budget dell'anno nuovo (v202) e'
+    // altro pieghevole: col pannello del budget dell'anno nuovo (v203) e'
     // successo davvero, e quattro controlli sono diventati rossi senza che
     // niente si fosse rotto. Il titolo invece sta nel sommario, e li' resta.
     const altri = [...det.querySelectorAll('details')]

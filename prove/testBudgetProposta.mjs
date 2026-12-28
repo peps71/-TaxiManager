@@ -1,4 +1,4 @@
-// LA PROPOSTA DI BUDGET PER L'ANNO CHE VIENE (v202)
+// LA PROPOSTA DI BUDGET PER L'ANNO CHE VIENE (v203)
 // Il titolare: «Mi piacerebbe che il budget del 2027 lo facessi in automatico,
 // considerando le spese che ho avuto, dove ho sforato nel 2026, facendo un
 // aumento in eccesso consono, e dove ho risparmiato lasciare sempre il solito
@@ -33,16 +33,14 @@
 // Chromium non e' Safari: il disegno a 320 px e al buio si misura qui, ma il
 // tastierino e lo zoom di Safari vanno visti sull'iPhone vero.
 //
-// QUELLO CHE QUESTA PROVA TROVA ROSSO SUL COMMIT ec39c16 (tre controlli, un
-// difetto solo): il totale grosso «con la proposta, nel 2027» conta la voce
-// «invariato» per il bersaglio arrotondato (80 €) invece che per la sua
-// previsione (79 €) - un euro di aumento su una voce che non si tocca - e
-// appena si batte un tasto in un campo l'anteprima rifa' la somma per bene e
-// la cifra grande cala di quell'euro: due totali diversi sulla stessa
-// schermata per la stessa proposta. Nel ramo 'invariato' di
-// propostaBudgetProssimoAnno manca il «riga.previstoNuovo = previsto» che
-// 'risparmiato' e 'sforoMinimo' hanno. Corretto quello, i tre controlli
-// passano e questa nota si puo' togliere.
+// Scritta per inchiodare due difetti che questa prova ha trovato e che sono
+// stati corretti prima del rilascio, cosi' non tornano: il totale grosso che
+// contava un euro di aumento su una voce «invariato» (e calava da solo al
+// primo tasto battuto in un campo, perche' l'anteprima rifaceva la somma per
+// bene: due totali diversi sulla stessa schermata), e la riga che prometteva
+// il bersaglio prima dell'arrotondamento mentre la gemella nasceva con la
+// rata arrotondata in su - il numero su cui il titolare decide non era quello
+// che gli restava.
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -360,9 +358,17 @@ c('SFORATA SOTTO I 100: la PEC passa da 60 a 63 (lo speso 62,30 in su all\'euro)
 c('A CONSUMO: il carburante passa da 6.500 a 7.120, cioe\' il consumo vero',
   riga('carb')[4] === 7120 && riga('carb')[5] === 7120, riga('carb'));
 c('AL GIORNO: la radio propone 10,69 al giorno (3.900 l\'anno / 365, in su)',
-  riga('radio')[4] === 3900 && riga('radio')[5] === 10.69, riga('radio'));
-c('MAI VERSO IL BASSO: 10,69 x 365 = 3.901,85, non meno del bersaglio 3.900',
-  Math.round(riga('radio')[5] * 365 * 100) / 100 >= riga('radio')[4], riga('radio'));
+  riga('radio')[5] === 10.69, riga('radio'));
+// IL NUMERO A VIDEO E' IL BUDGET CHE NASCERA', NON IL BERSAGLIO
+// Il bersaglio del conto e' 3.900, ma la rata si arrotonda in su al centesimo
+// e 10,69 x 365 fa 3.901,85: e' quello che il titolare si ritrovera' nel
+// budget del 2027, quindi e' quello che dev'essere scritto sulla riga e nel
+// totale. Mostrare 3.900 vorrebbe dire promettere un budget che non nasce, e
+// lo scarto ci sta su ogni voce al giorno e al mese.
+c('e la riga porta quello che la gemella varra\' davvero: 3.901,85, non il bersaglio 3.900',
+  riga('radio')[4] === 3901.85, riga('radio'));
+c('MAI VERSO IL BASSO: 3.901,85 non e\' meno dei 3.900 spesi davvero',
+  riga('radio')[4] >= riga('radio')[3], riga('radio'));
 c('RISPARMIATA: il finanziamento resta 797 al mese, la previsione e\' sua',
   riga('finanz')[4] === 9564 && riga('finanz')[5] === 797 && riga('finanz')[6] === false, riga('finanz'));
 c('SFORO SOTTO L\'EURO: il bollo sforato di 0,40 resta fermo a 120',
@@ -427,9 +433,11 @@ c('il pannello dice che due voci stanno nel totale con la cifra del 2026 (la gia
 // «previsione 2026, in tutto» e' la somma dei dodici previsti:
 //   1.387 + 3.832,50 + 6.500 + 9.564 + 1.642,50 + 150 + 480 + 36 + 120 + 60
 //   + 79 + 0 = 23.851,00 €.
-// «con la proposta, nel 2027» e' la stessa somma con le quattro voci alzate:
-//   +133 (assicurazione) +67,50 (radio) +620 (carburante) +3 (PEC)
-//   = 24.674,50 €. Le altre otto non cambiano di un centesimo - chi ha
+// «con la proposta, nel 2027» e' la stessa somma con le quattro voci alzate,
+// ognuna per quello che varra' DAVVERO (la rata arrotondata in su, per le volte
+// che entra nel 2027) e non per il bersaglio del conto:
+//   +133 (assicurazione) +69,35 (radio: 3.901,85 - 3.832,50) +620 (carburante)
+//   +3 (PEC) = 24.676,35 €. Le altre otto non cambiano di un centesimo - chi ha
 //   risparmiato tiene la sua previsione, la gia' impostata e la chiusa ci
 //   stanno con la cifra del 2026, e la voce «invariato» resta quella che e':
 //   il conto le ridarebbe la cifra che ha adesso, quindi il suo 2027 e' il suo
@@ -443,10 +451,10 @@ const atteso = await p.evaluate(() => {
 });
 c('la previsione del 2026 a video e\' 23.851,00 €, contata a mano',
   /23\.851,00 €/.test(v.testo) && atteso.ora === '23.851,00 €', [atteso.ora, v.testo.slice(0, 200)]);
-c('il totale «con la proposta, nel 2027» e\' 24.674,50 €, contato a mano',
-  v.totale === '24.674,50 €', { aVideo: v.totale, dalConto: atteso.totale, aMano: '24.674,50 €' });
-c('e la differenza e\' l\'aumento vero, +823,50 € all\'anno',
-  v.diff === "+823,50 € all'anno", v.diff);
+c('il totale «con la proposta, nel 2027» e\' 24.676,35 €, contato a mano',
+  v.totale === '24.676,35 €', { aVideo: v.totale, dalConto: atteso.totale, aMano: '24.676,35 €' });
+c('e la differenza e\' l\'aumento vero, +825,35 € all\'anno',
+  v.diff === "+825,35 € all'anno", v.diff);
 c('e ogni riga porta il suo valore annuo del conto',
   atteso.righe.every(([slug, t]) => (v.righe.find(r => r.id === 'bp-imp-' + slug) || { testo: '' }).testo.includes('nel 2027 fa ' + t)),
   atteso.righe);
@@ -495,6 +503,11 @@ v = await pannello(p);
 c('la riga con la cifra illeggibile dice «?» invece di un valore inventato',
   /nel 2027 fa \?/.test((v.righe.find(r => r.id === 'bp-imp-assic') || { testo: '' }).testo),
   (v.righe.find(r => r.id === 'bp-imp-assic') || {}).testo);
+// E il tasto smette di promettere un'applicazione che non puo' fare: con una
+// cifra da correggere, «Imposta il budget 2027 su 4 voci» sarebbe un tasto che
+// dice una cosa e ne fa un'altra (si tocca, e rifiuta).
+c('e il tasto chiede di correggere quella cifra, invece di promettere le 4 voci',
+  /^Correggi la cifra di «Assicurazione auto»$/.test(v.tasto || ''), v.tasto);
 const primaDellaStorta = await impronta(p);
 await p.evaluate(() => { window.__msg = []; });
 await toccaIlTasto(p);
@@ -505,6 +518,59 @@ c('nessuna gemella e\' nata, nemmeno per le altre tre voci',
   (await vociOra(p)).filter(x => /-2027$/.test(x[0])).length === 1, await vociOra(p));
 c('e il messaggio nomina la voce e dice che non ha cambiato niente',
   msg.length === 1 && /«Assicurazione auto»/.test(msg[0]) && /Non ho cambiato niente/.test(msg[0]), msg);
+// LA NOTTE DI CAPODANNO: UNA RIGA CHE NASCE DOPO IL DISEGNO
+// Pannello disegnato il 31 dicembre alle 23:59, tasto toccato un minuto dopo:
+// a mezzanotte l'anno si chiude, una spesa datata 30 dicembre entra nello
+// speso, e il bollo - che era «sforo minimo» per 40 centesimi - diventa
+// «aumento» senza avere un campo in pagina. Qui si rifa' la stessa cosa senza
+// toccare l'orologio: si aggiunge la spesa che manca SENZA ridisegnare, che e'
+// esattamente lo stato in cui si trova la schermata di quella notte.
+// Il titolare non deve sentirsi dire che ha scritto male una cifra che non ha
+// mai scritto: e' l'unica notte dell'anno in cui questa schermata si usa.
+{
+  await semina(p, VOCI, SPESE, '2026');
+  await apriPannello(p);
+  const vPrima = await pannello(p);
+  c('prima: il bollo e\' «sforo minimo» e non ha un campo',
+    !vPrima.righe.some(r => r.id === 'bp-imp-bollo')
+    && /un budget non si muove per così poco/.test((vPrima.righe.find(r => r.nome === 'Bollo auto') || { testo: '' }).testo),
+    vPrima.righe.filter(r => r.id).map(r => r.id));
+  const primaDiMezzanotte = await impronta(p);
+  await p.evaluate(() => {
+    // La schermata resta quella di prima: si cambia solo l'archivio, come fa
+    // mezzanotte spostando il confine dello «speso».
+    window.dailyRecords.push({ id: 'cap', data: '2026-12-15', tipo: 'USCITA', categoria: 'Bollo auto', metodo: 'Carta', importo: 1.40 });
+    localStorage.setItem('taxi_records', JSON.stringify(window.dailyRecords));
+    window.versioneDati = (window.versioneDati || 0) + 1;
+    window.__msg = [];
+  });
+  const q = await p.evaluate(() => propostaBudgetProssimoAnno('2026').righe
+    .filter(r => r.proponibile).map(r => r.slug));
+  c('adesso il bollo e\' nella proposta, ma il suo campo in pagina non c\'e\'',
+    q.includes('bollo') && !(await p.evaluate(() => !!document.getElementById('bp-imp-bollo'))), q);
+  const dopoMezzanotte = await impronta(p);
+  await toccaIlTasto(p);
+  msg = await messaggi(p);
+  console.log('  messaggi: ' + JSON.stringify(msg));
+  c('il tasto non applica niente: archivio intatto', await impronta(p) === dopoMezzanotte);
+  c('e NON lo accusa di aver scritto male una cifra',
+    msg.length === 1 && !/non si capisce/.test(msg[0]) && !/scrivi solo numeri/.test(msg[0]), msg);
+  c('dice invece che la schermata non e\' piu\' aggiornata e di riaprirla',
+    msg.length === 1 && /non è più aggiornata/.test(msg[0]) && /«Bollo auto»/.test(msg[0])
+    && /[Rr]iapri il pannello/.test(msg[0]) && /non ho cambiato niente/i.test(msg[0]), msg);
+  // Riaperto il pannello il bollo ha il suo campo, e si applica senza storie.
+  await p.evaluate(() => { renderContent(); window.__msg = []; });
+  await p.waitForTimeout(300);
+  await apriPannello(p);
+  const vDopo = await pannello(p);
+  c('riaperto, il bollo ha il suo campo con la cifra proposta (130,00)',
+    (vDopo.righe.find(r => r.id === 'bp-imp-bollo') || {}).campo === '130,00',
+    vDopo.righe.filter(r => r.id).map(r => [r.id, r.campo]));
+  // L'archivio torna com'era: le prove che seguono contano sulle stesse cifre.
+  await semina(p, VOCI, SPESE, '2026');
+  c('e l\'archivio di partenza si rimette a posto per le prove che seguono',
+    await impronta(p) === primaDiMezzanotte);
+}
 // Lo zero e il negativo sono illeggibili come «boh»: un budget a zero non si
 // propone, e uno negativo nemmeno.
 for (const cifra of ['0', '-40']) {
@@ -536,9 +602,9 @@ c('l\'anteprima della riga segue la cifra battuta a mano',
   /nel 2027 fa 1\.600,00 €/.test((v.righe.find(r => r.id === 'bp-imp-assic') || { testo: '' }).testo),
   (v.righe.find(r => r.id === 'bp-imp-assic') || {}).testo);
 // Con l'assicurazione portata a 1.600 l'aumento diventa +213 invece di +133:
-// 23.851,00 + 213 + 67,50 + 620 + 3 = 24.754,50 €, contato a mano.
-c('e il totale a video si rifa\' con la cifra nuova (24.754,50 €)',
-  v.totale === '24.754,50 €', { aVideo: v.totale, aMano: '24.754,50 €' });
+// 23.851,00 + 213 + 69,35 + 620 + 3 = 24.756,35 €, contato a mano.
+c('e il totale a video si rifa\' con la cifra nuova (24.756,35 €)',
+  v.totale === '24.756,35 €', { aVideo: v.totale, aMano: '24.756,35 €' });
 c('il tasto dice sempre quante voci cambiera\'', /^Imposta il budget 2027 su 4 voci$/.test(v.tasto || ''), v.tasto);
 
 await p.evaluate(() => { window.__msg = []; });
@@ -717,9 +783,86 @@ console.log('\n--- 11. con l\'orologio al 15 marzo 2026 ---');
 }
 
 // ============================================================
-// 12. IL CONTO CHE NON TORNA: NESSUNA CIFRA, E LO DICE
+// 12. IL BISESTILE: DAL 2028 (366 GIORNI) AL 2029 (365)
+//     La rata di una voce al giorno si ricava dalle volte che entra
+//     NELL'ANNO NUOVO, non dai giorni dell'anno che finisce. Ricavandola dal
+//     calendario vecchio - 3.900 x 365/366 - la gemella atterrerebbe a
+//     3.889,34, cioe' SOTTO quello che ha speso, e la promessa «mai verso il
+//     basso» salterebbe proprio qui. Succede nel dicembre 2028: questa prova
+//     e' l'unica cosa che se ne accorgera'.
+//     Si controlla anche la strada opposta (una voce al mese e una all'anno,
+//     dove le volte sono le stesse in qualunque anno) e il numero vero: dopo
+//     aver applicato, il budget del 2029 dev'essere IDENTICO al totale che il
+//     pannello aveva scritto.
 // ============================================================
-console.log('\n--- 12. cifre fuori scala ---');
+console.log('\n--- 12. il passaggio dal bisestile 2028 al 2029 ---');
+{
+  const { p: p4, ctx: ctx4 } = await apri({ quando: '2028-12-28T11:00:00Z' });
+  // Gli stessi 3.900 € di canone della radio, ma spalmati su 366 giorni: il
+  // previsto del 2028 e' 3.843 (10,50 x 366) e non 3.832,50.
+  const VOCI_2028 = [
+    { slug: 'radio',  nome: 'Radio taxi',            importo: 10.50, unita: 'giorno', tipo: 'scadenza', scadenza: '', dataInizio: '', dataFine: '' },
+    { slug: 'finanz', nome: 'Finanziamento licenza', importo: 797,   unita: 'mese',   tipo: 'scadenza', scadenza: '', dataInizio: '', dataFine: '' },
+    { slug: 'assic',  nome: 'Assicurazione auto',    importo: 1387,  unita: 'anno',   tipo: 'scadenza', scadenza: '', dataInizio: '', dataFine: '' }
+  ];
+  const SPESE_2028 = [
+    { id: 'w1', data: '2028-06-30', tipo: 'USCITA', categoria: 'Radio taxi - canone',   metodo: 'Bonifico', importo: 3900 },
+    { id: 'w2', data: '2028-03-10', tipo: 'USCITA', categoria: 'Finanziamento licenza', metodo: 'Bonifico', importo: 9700 },
+    { id: 'w3', data: '2028-04-12', tipo: 'USCITA', categoria: 'Assicurazione auto',    metodo: 'Bonifico', importo: 1500 }
+  ];
+  await semina(p4, VOCI_2028, SPESE_2028, '2028');
+  const q = await p4.evaluate(() => {
+    const r = propostaBudgetProssimoAnno(2028);
+    return { anno: r.anno, annoNuovo: r.annoNuovo, totaleOra: r.totaleOra, totaleProposto: r.totaleProposto,
+             g28: giorniDellAnno(2028), g29: giorniDellAnno(2029),
+             righe: r.righe.map(x => [x.slug, x.motivo, x.previsto, x.speso, x.volteNellAnno, x.previstoNuovo, x.proposto]) };
+  });
+  const r4 = (s) => q.righe.find(x => x[0] === s) || [];
+  console.log('  ' + JSON.stringify(q.righe));
+  c('il 2028 ha 366 giorni e il 2029 ne ha 365', q.g28 === 366 && q.g29 === 365, [q.g28, q.g29]);
+  c('la voce AL GIORNO conta le volte dell\'anno NUOVO: 365, non 366',
+    r4('radio')[4] === 365, r4('radio'));
+  c('il previsto del 2028 e\' 3.843 (10,50 x 366), e lo speso 3.900',
+    r4('radio')[2] === 3843 && r4('radio')[3] === 3900, r4('radio'));
+  c('la rata proposta e\' 10,69 (3.900 / 365, in su) e non 10,66 (3.900 / 366)',
+    r4('radio')[6] === 10.69, r4('radio'));
+  c('MAI VERSO IL BASSO NEL BISESTILE: 10,69 x 365 = 3.901,85, non 3.889,34',
+    r4('radio')[5] === 3901.85 && r4('radio')[5] >= r4('radio')[3], r4('radio'));
+  c('la voce AL MESE conta 12 volte in qualunque anno, e 9.700 / 12 in su fa 808,34',
+    r4('finanz')[4] === 12 && r4('finanz')[6] === 808.34 && r4('finanz')[5] === 9700.08, r4('finanz'));
+  c('la voce ALL\'ANNO conta una volta sola: 1.500 resta 1.500',
+    r4('assic')[4] === 1 && r4('assic')[6] === 1500 && r4('assic')[5] === 1500, r4('assic'));
+
+  // IL NUMERO DEL PANNELLO E QUELLO DEL BUDGET DEVONO ESSERE LO STESSO
+  await apriPannello(p4);
+  const vista = await pannello(p4);
+  c('a video la riga della radio dice «nel 2029 fa 3.901,85 €»',
+    /nel 2029 fa 3\.901,85 €/.test((vista.righe.find(r => r.id === 'bp-imp-radio') || { testo: '' }).testo),
+    (vista.righe.find(r => r.id === 'bp-imp-radio') || {}).testo);
+  const prima2028 = await conti(p4, '2028', ['2028-02-29', '2028-06-30', '2028-12-31']);
+  const totaleAVideo = vista.totale;
+  await toccaIlTasto(p4);
+  const dopo = await p4.evaluate(() => ({
+    budget2029: budgetAnno('2029'),
+    scritto: String(formatCurrency(budgetAnno('2029'))).replace(/\u00a0/g, ' '),
+    perSlug: conguaglioAnno('2029').righe.map(r => [r.slug, r.budget])
+  }));
+  console.log('  dopo: ' + JSON.stringify(dopo));
+  c('applicata, la gemella della radio vale nel 2029 esattamente i 3.901,85 promessi',
+    (dopo.perSlug.find(x => x[0] === 'radio-2029') || [])[1] === 3901.85, dopo.perSlug);
+  c('e il budget 2029 e\' IDENTICO al totale che il pannello aveva scritto',
+    dopo.scritto === totaleAVideo && Math.abs(dopo.budget2029 - q.totaleProposto) < 0.005,
+    { aVideo: totaleAVideo, budget2029: dopo.budget2029, dalConto: q.totaleProposto });
+  c('e il 2028, che e\' chiuso, non si muove di un centesimo',
+    JSON.stringify(await conti(p4, '2028', ['2028-02-29', '2028-06-30', '2028-12-31'])) === JSON.stringify(prima2028),
+    { prima: prima2028.righe });
+  await ctx4.close();
+}
+
+// ============================================================
+// 13. IL CONTO CHE NON TORNA: NESSUNA CIFRA, E LO DICE
+// ============================================================
+console.log('\n--- 13. cifre fuori scala ---');
 await semina(p, VOCI_STORTE, SPESE_STORTE, '2026');
 {
   const q = await righeProposta(p, 2026);
@@ -734,7 +877,7 @@ await semina(p, VOCI_STORTE, SPESE_STORTE, '2026');
 }
 
 // ============================================================
-// 13. IL DISEGNO: 320 e 390 px, di giorno e al buio
+// 14. IL DISEGNO: 320 e 390 px, di giorno e al buio
 //     Il pannello nasce chiuso, quindi sbordo.mjs e testScuro.mjs non lo
 //     incontrano mai: le sue misure si prendono qui.
 // ============================================================

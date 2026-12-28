@@ -20741,7 +20741,7 @@
                             <span class="etichetta block">proposto per il ${esc(p.annoNuovo)} · ogni ${esc(r.unita)}</span>
                             <input type="text" inputmode="decimal" id="bp-imp-${esc(r.slug)}" value="${esc(importoScritto(r.proposto))}"
                                    data-imp="${esc(r.importo)}" data-prev="${esc(r.previsto)}"
-                                   data-prop="${esc(r.proposto)}" data-propanno="${esc(r.previstoNuovo)}"
+                                   data-anni="${esc(r.volteNellAnno)}" data-nome="${esc(r.nome)}"
                                    oninput="ricalcolaAnteprimaBudgetNuovo()"
                                    aria-label="Budget ${esc(p.annoNuovo)} per ${esc(r.nome)}, in euro ogni ${esc(r.unita)}"
                                    class="w-full p-2.5 border rounded-lg outline-none font-bold bg-white" style="min-width:0" />
@@ -20831,12 +20831,15 @@
                                 Attenzione: ${p.futuri === 1 ? `c'è 1 spesa già registrata` : `ci sono ${p.futuri} spese già registrate`}
                                 per ${formatCurrency(p.importoFuturi)} con data dopo il ${ggMmAaaa(p.aOggi)} — <strong>non ${p.futuri === 1 ? 'è' : 'sono'} in questo conto</strong>.
                                 Lo «speso ${esc(p.anno)}» qui sotto si ferma a oggi, quindi su quelle voci la proposta è più bassa del vero.
-                                Rifai questo conto il 1° gennaio, quando il ${esc(p.anno)} è chiuso e ci sono dentro tutte.
+                                Rifai questo conto il 1° gennaio, quando il ${esc(p.anno)} è chiuso e ci sono dentro tutte:
+                                è anche <strong>l'ultimo giorno utile</strong>, perché dal 2 gennaio il budget nuovo può partire
+                                solo dal 1° gennaio ${esc(Number(p.annoNuovo) + 1)} e questa proposta non si applica più.
                             </p>
                         </div>` : (p.inCorso ? `
                         <p class="text-[11px] font-medium text-gray-500 leading-relaxed">
                             Il ${esc(p.anno)} non è ancora chiuso: lo speso è quello registrato fino al ${ggMmAaaa(p.aOggi)}.
-                            Se rifai questo conto il 1° gennaio è completo, e la proposta è più precisa.
+                            Se rifai questo conto il 1° gennaio è completo, e la proposta è più precisa — ed è anche l'ultimo
+                            giorno utile: dal 2 gennaio il budget nuovo può partire solo dal 1° gennaio ${esc(Number(p.annoNuovo) + 1)}.
                         </p>` : '')}
 
                     ${inModifica ? `
@@ -20874,7 +20877,8 @@
         // diventerebbe vecchio: un totale vecchio accanto a un campo appena
         // battuto e' peggio di nessun totale. Qui si rifa' solo l'aritmetica,
         // coi numeri che ogni campo si porta dietro (data-imp = l'importo di
-        // adesso, data-prev = quanto fa in un anno). Niente renderContent -
+        // adesso, data-prev = quanto fa in un anno quello di adesso, data-anni
+        // = quante volte la rata entra nell'anno nuovo). Niente renderContent -
         // sparirebbe quello che sta scrivendo sotto le dita - e niente
         // conguaglio rifatto a ogni tasto, che gira su tutti i movimenti
         // dell'anno.
@@ -20883,34 +20887,31 @@
             if (!totale) return;
             let somma = importoDi(totale.getAttribute('data-base'));
             let cambiate = 0;
+            const illeggibili = [];
             document.querySelectorAll('input[id^="bp-imp-"]').forEach(el => {
                 const imp = importoDi(el.getAttribute('data-imp'));
                 const prev = importoDi(el.getAttribute('data-prev'));
-                const prop = importoDi(el.getAttribute('data-prop'));
+                const volte = importoDi(el.getAttribute('data-anni'));
                 const dove = document.getElementById('bp-anno-' + el.id.slice('bp-imp-'.length));
                 const n = numeroScritto(el.value);
                 // Una cifra che non si capisce non fa un totale sbagliato: la
                 // sua riga dice «?» e nel totale resta quella di prima. A
-                // fermare l'applicazione ci pensa applicaBudgetAnnoNuovo.
-                if (!Number.isFinite(n) || n <= 0 || !(imp > 0)) {
+                // fermare l'applicazione ci pensa applicaBudgetAnnoNuovo, e il
+                // tasto qui sotto smette di promettere un'applicazione.
+                if (!Number.isFinite(n) || n <= 0 || !(imp > 0) || !(volte > 0)) {
                     if (dove) dove.textContent = '?';
+                    illeggibili.push(el.getAttribute('data-nome') || '');
                     return;
                 }
-                // FINCHE' LA CIFRA E' QUELLA PROPOSTA COMANDANO I NUMERI DEL CONTO
-                // Il valore annuo della proposta lo sa gia'
-                // propostaBudgetProssimoAnno, e non e' esattamente l'importo
-                // per i giorni dell'anno: l'importo proposto e' arrotondato in
-                // su al centesimo, e su una voce al giorno quei centesimi
-                // moltiplicati per 365 fanno un paio di euro. Rifacendo qui la
-                // proporzione, la riga appena disegnata e la stessa riga dopo
-                // un tasto qualsiasi direbbero due cifre diverse. Quindi:
-                // cifra intatta = il numero del conto, al centesimo (e il
-                // totale a video resta esattamente quello calcolato);
-                // cifra cambiata a mano = la proporzione, che e' l'unico modo
-                // di saperlo senza rifare il conguaglio a ogni tasto.
-                const perAnno = Math.abs(n - prop) < 0.005
-                    ? importoDi(el.getAttribute('data-propanno'))
-                    : Math.round(n * (prev / imp) * 100) / 100;
+                // UNA FORMULA SOLA, PRIMA E DOPO
+                // La rata moltiplicata per le volte che entra nell'anno nuovo:
+                // e' lo stesso conto che ha fatto propostaBudgetProssimoAnno
+                // per la cifra proposta, quindi battere un tasto e rimettere la
+                // cifra di prima non fa ballare niente. Ed e' quello che la
+                // voce varra' davvero - la rata arrotondata in su al centesimo,
+                // moltiplicata per 365 - e non il bersaglio del conto: a video
+                // va la cifra che il titolare si ritrovera' nel budget.
+                const perAnno = Math.round(n * volte * 100) / 100;
                 if (dove) dove.textContent = formatCurrency(perAnno);
                 somma += perAnno - prev;
                 if (Math.abs(n - imp) >= 0.005) cambiate++;
@@ -20926,9 +20927,20 @@
             const tasto = document.getElementById('bp-tasto');
             if (tasto) {
                 const anno = tasto.getAttribute('data-anno');
-                tasto.textContent = cambiate
-                    ? `Imposta il budget ${anno} su ${cambiate} ${cambiate === 1 ? 'voce' : 'voci'}`
-                    : 'Nessuna cifra da cambiare';
+                // Con una cifra illeggibile il tasto non applica niente (lo
+                // ferma applicaBudgetAnnoNuovo, e fa bene): dirgli ancora
+                // «Imposta il budget su 3 voci» sarebbe un tasto che promette
+                // una cosa e ne fa un'altra. Dice invece che cosa manca.
+                const nomi = illeggibili.filter(Boolean);
+                if (illeggibili.length) {
+                    tasto.textContent = nomi.length === 1
+                        ? `Correggi la cifra di «${nomi[0]}»`
+                        : `Correggi ${illeggibili.length} cifre che non si capiscono`;
+                } else {
+                    tasto.textContent = cambiate
+                        ? `Imposta il budget ${anno} su ${cambiate} ${cambiate === 1 ? 'voce' : 'voci'}`
+                        : 'Nessuna cifra da cambiare';
+                }
             }
         }
 
@@ -20962,11 +20974,20 @@
             const p = propostaBudgetProssimoAnno(nuovo - 1);
             const daFare = [];
             const storte = [];
+            const senzaCampo = [];
             p.righe.filter(r => r.proponibile).forEach(r => {
                 const el = document.getElementById('bp-imp-' + r.slug);
-                // Campo sparito vuol dire pannello non disegnato: non si
-                // applica una cifra che lui non ha avuto davanti.
-                if (!el) { storte.push(r.nome); return; }
+                // Campo sparito vuol dire che la proposta di adesso non e'
+                // quella disegnata: non si applica una cifra che lui non ha
+                // avuto davanti. Non e' un caso di scuola ed e' proprio la
+                // notte in cui questa schermata si usa - pannello disegnato il
+                // 31 dicembre alle 23:59, tasto toccato un minuto dopo: a
+                // mezzanotte l'anno si chiude, una spesa datata 30 dicembre
+                // entra nello speso, e una voce che era «sforo minimo» diventa
+                // «aumento» senza avere un campo. Accusarlo di aver scritto
+                // male una cifra che non ha mai scritto sarebbe il messaggio
+                // piu' sbagliato della serata.
+                if (!el) { senzaCampo.push(r.nome); return; }
                 const n = numeroScritto(el.value);
                 if (!Number.isFinite(n) || n <= 0) { storte.push(r.nome); return; }
                 const importo = Math.round(n * 100) / 100;
@@ -20978,6 +20999,10 @@
             // Prima si controlla tutto, poi si scrive: con una cifra illeggibile
             // non si applica NIENTE, invece di lasciare mezza proposta dentro e
             // mezza fuori.
+            if (senzaCampo.length) {
+                showToast(`La schermata non è più aggiornata: «${senzaCampo.join('», «')}» ${senzaCampo.length === 1 ? 'è entrata' : 'sono entrate'} nella proposta dopo che l'avevo disegnata — il ${nuovo - 1} si è chiuso mentre la guardavi, oppure è arrivata una spesa. Riapri il pannello e ricontrolla le cifre: non ho cambiato niente.`);
+                return;
+            }
             if (storte.length) {
                 showToast(`${storte.length === 1 ? 'La cifra' : 'Le cifre'} di «${storte.join('», «')}» non si ${storte.length === 1 ? 'capisce' : 'capiscono'}: scrivi solo numeri, per esempio 4.200 oppure 350,50. Non ho cambiato niente.`);
                 return;
@@ -21392,13 +21417,23 @@
         // sull'arrotondamento e' cambiare una riga, non rifare la funzione.
         //  - arrotondaA  a quanto si arrotonda in su uno sforo grosso
         //  - sogliaSotto sotto questa cifra l'anno si arrotonda all'euro e non
-        //                alla decina: portare a 10 lo sforo di un lavaggio da
-        //                25 euro al mese sarebbe un margine inventato
+        //                alla decina, e il confronto si fa con lo SPESO
+        //                DELL'ANNO: una casella PEC da 60 euro l'anno sforata
+        //                a 62,30 va a 63, non a 70 - su una voce che l'anno
+        //                costa meno di 100 euro, la decina sarebbe un margine
+        //                inventato grosso quanto lo sforo. Attenzione: una
+        //                voce da 25 euro AL MESE fa 300 euro l'anno, quindi
+        //                sta sopra la soglia e si arrotonda alla decina lo
+        //                stesso. La soglia guarda l'anno, non la rata.
         //  - sogliaEuro  uno sforo piu' piccolo di cosi' non fa proposta: non
         //                si muove un budget per 40 centesimi
         //  - annoAvanti  quanto dev'essere avanti l'anno perche' il confronto
         //                voglia dire qualcosa (0,8 = da fine ottobre in poi)
-        const REGOLA_BUDGET_PROSSIMO = { arrotondaA: 10, sogliaSotto: 100, sogliaEuro: 1, annoAvanti: 0.8 };
+        //  - tettoAnno   oltre questa cifra all'anno non e' un budget, e' un
+        //                archivio rotto (un importo battuto con dieci zeri di
+        //                troppo): non si propone niente e si dice, come fa
+        //                KM_BACKUP_MAX per i chilometri
+        const REGOLA_BUDGET_PROSSIMO = { arrotondaA: 10, sogliaSotto: 100, sogliaEuro: 1, annoAvanti: 0.8, tettoAnno: 1e9 };
 
         // LA FORMULA, nell'unico posto dove sta scritta. Torna quanto dovrebbe
         // valere la voce NELL'ANNO NUOVO, in euro all'anno.
@@ -21426,6 +21461,20 @@
             const n = importoDi(x);
             if (!(n > 0)) return 0;
             return Math.ceil(n * 100 - 1e-6) / 100;
+        }
+
+        // QUANTE VOLTE L'IMPORTO ENTRA IN UN ANNO
+        // Una voce al giorno pesa 365 volte, o 366 nei bisestili; una al mese
+        // dodici volte in qualunque anno; una all'anno una volta sola.
+        // Si guarda l'anno NUOVO e non quello che finisce, ed e' tutt'altro
+        // che un dettaglio: chiudendo il 2028 (366 giorni) per il 2029 (365),
+        // ricavare la quota dai giorni dell'anno chiuso darebbe 3.900 x 365/366
+        // = 3.889,34 all'anno, cioe' MENO di quello che ha speso - e la
+        // promessa «mai verso il basso» salterebbe proprio li'.
+        function volteInUnAnno(unita, anno) {
+            if (unita === 'anno') return 1;
+            if (unita === 'mese') return 12;
+            return giorniDellAnno(anno);
         }
 
         // Quanto dell'anno e' gia' passato, da 0 a 1. Oggi e' il 28 dicembre e
@@ -21496,11 +21545,15 @@
                 if (!nome || !(importo > 0)) return;
 
                 const unita = (v.unita === 'anno' || v.unita === 'mese') ? v.unita : 'giorno';
+                // Quante volte questo importo entrera' nell'anno NUOVO: e' il
+                // ponte fra la rata e la cifra dell'anno, e la schermata lo usa
+                // per rifare lo stesso conto su una cifra battuta a mano.
+                const volte = volteInUnAnno(unita, annoNuovo);
                 const previsto = Math.round(importoDi(r.budget) * 100) / 100;
                 const speso = Math.round(importoDi(r.speso) * 100) / 100;
                 const giorniCoperti = conta(r.giorniCoperti);
                 const riga = {
-                    slug: v.slug, nome, unita, tipo: tipoVoce(v),
+                    slug: v.slug, nome, unita, tipo: tipoVoce(v), volteNellAnno: volte,
                     importo, previsto, speso, movimenti: conta(r.movimenti),
                     giorniCoperti, giorniAnno,
                     sforo: Math.round((speso - previsto) * 100) / 100,
@@ -21535,40 +21588,57 @@
                     riga.motivo = 'sforoMinimo';
                     return;
                 }
-                // Il rapporto conserva l'unita': una voce al giorno resta al
-                // giorno, una al mese resta al mese. Cambia solo l'importo -
-                // nome, unita', tipo e scadenza non si toccano, se no la
-                // gemella diventa un'altra spesa.
-                riga.previstoNuovo = previstoNuovo;
-                riga.proposto = arrotondaImportoProposto(importo * previstoNuovo / previsto);
-                // Se il conto non torna - un archivio con cifre assurde, un
-                // rapporto che sfonda i numeri del browser - la proposta non
-                // esce: meglio nessuna cifra che una cifra sbagliata. Dopo uno
-                // sforo l'importo nuovo non puo' essere piu' basso di quello
-                // di adesso, e nemmeno zero.
-                if (!(riga.proposto >= importo)) {
-                    riga.previstoNuovo = null;
+                // DAL BERSAGLIO DELL'ANNO ALLA RATA, E RITORNO
+                // Il bersaglio e' una cifra all'anno; quello che si scrive
+                // nella voce e' una rata, e conserva l'unita': una voce al
+                // giorno resta al giorno, una al mese resta al mese. Cambia
+                // solo l'importo - nome, unita', tipo e scadenza non si
+                // toccano, se no la gemella diventa un'altra spesa.
+                // La rata si divide per le volte dell'anno NUOVO, non per
+                // «previsto / importo»: quello e' il calendario dell'anno che
+                // finisce, e in un passaggio da bisestile farebbe atterrare la
+                // gemella SOTTO lo speso (vedi volteInUnAnno).
+                // Se il conto non torna - un archivio con cifre fuori scala -
+                // la proposta non esce: meglio nessuna cifra che una cifra
+                // sbagliata, e un numero di trecento cifre sfonda la schermata.
+                if (!(previstoNuovo > 0) || previstoNuovo > REGOLA_BUDGET_PROSSIMO.tettoAnno) {
+                    riga.motivo = 'contoStorto';
+                    return;
+                }
+                riga.proposto = arrotondaImportoProposto(previstoNuovo / volte);
+                if (!(riga.proposto > 0)) {
                     riga.proposto = null;
                     riga.motivo = 'contoStorto';
                     return;
                 }
-                // Stesso importo di adesso: non si sdoppia niente. La voce
-                // resta «sempre» e vale anche l'anno prossimo, e l'elenco non
-                // raddoppia senza motivo.
-                if (Math.abs(riga.proposto - importo) < 0.005) {
+                // La rata non sale: non si sdoppia niente. Capita quando il
+                // bersaglio sta gia' dentro l'importo di adesso (la rata e' la
+                // stessa al centesimo) e anche entrando in un anno bisestile,
+                // dove lo stesso importo copre un giorno di piu' e quindi
+                // arriva da solo. La voce resta «sempre» e vale anche l'anno
+                // prossimo, e l'elenco non raddoppia senza motivo.
+                // Il previsto dell'anno nuovo torna quello di prima, come fanno
+                // «risparmiato» e «sforoMinimo»: se restasse il bersaglio
+                // arrotondato, il totale «con la proposta» conterebbe un
+                // aumento su una voce che non si tocca, e poi calerebbe da solo
+                // al primo tasto battuto in un campo, perche' l'anteprima rifa'
+                // la somma dalle righe. Due totali diversi per la stessa
+                // proposta, sulla stessa schermata: e' il numero su cui il
+                // titolare decide.
+                if (riga.proposto < importo + 0.005) {
                     riga.proposto = importo;
-                    // Il previsto dell'anno nuovo torna quello di prima, come
-                    // fanno «risparmiato» e «sforoMinimo»: se restasse il
-                    // bersaglio arrotondato, il totale «con la proposta»
-                    // conterebbe un aumento su una voce che non si tocca, e
-                    // poi calerebbe da solo al primo tasto battuto in un
-                    // campo, perche' l'anteprima rifa' la somma dalle righe.
-                    // Due totali diversi per la stessa proposta, sulla stessa
-                    // schermata: e' il numero su cui il titolare decide.
                     riga.previstoNuovo = previsto;
                     riga.motivo = 'invariato';
                     return;
                 }
+                // QUELLO CHE IL BUDGET SARA' DAVVERO, non il bersaglio
+                // La rata e' arrotondata in su al centesimo, e su una voce al
+                // giorno quei centesimi moltiplicati per 365 fanno un paio di
+                // euro: il bersaglio era 3.900, la gemella varra' 3.901,85.
+                // A video va la cifra che il titolare si ritrovera' - e' quella
+                // su cui decide - e la stessa entra nel totale «con la
+                // proposta», se no il totale promette un budget che non nasce.
+                riga.previstoNuovo = Math.round(riga.proposto * volte * 100) / 100;
                 riga.motivo = 'aumento';
                 riga.proponibile = true;
             });
