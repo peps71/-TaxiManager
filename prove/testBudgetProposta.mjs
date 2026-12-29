@@ -24,8 +24,11 @@
 // sforo sotto l'euro -> fermo; mai verso il basso), gli undici motivi con la
 // frase giusta a video, le tre trappole del tasto (scheda di voce aperta, piu'
 // voci di fila, una cifra illeggibile), la correzione a mano, la riapertura,
-// l'avvertenza sulle spese datate dopo oggi, il 1° gennaio e il «a marzo non
-// si propone niente».
+// l'avvertenza sulle spese datate dopo oggi, il 1° gennaio e, a marzo, un
+// anno in corso su cui non si propone niente mentre il pannello prepara
+// l'anno in corso sui conti dell'anno chiuso (v204: lo stacco e' l'anno in
+// corso finche' ha strada davanti, quindi il pannello non sparisce piu' dal 2
+// gennaio a fine ottobre - vedi prove/testStaccoAnnoInCorso.mjs).
 // Orologio fermo al 28/12/2026, mezzogiorno a Torino, come in testBudgetAnni:
 // e' il momento in cui si prepara il budget dell'anno che sta per cominciare,
 // ed e' l'unico modo perche' lo stacco al 01/01/2027 sia sempre quello giusto
@@ -752,8 +755,17 @@ console.log('\n--- 10. con l\'orologio al 1° gennaio 2027 ---');
 }
 
 // ============================================================
-// 11. A MARZO NON SI PROPONE NIENTE
-//     Due mesi di spese contro un budget di dodici non si confrontano.
+// 11. A MARZO, SULL'ANNO IN CORSO, NON SI PROPONE NIENTE
+//     Due mesi di spese contro un budget di dodici non si confrontano: chiesta
+//     sul 2026 la proposta taglia tutto con «annoCorto», e quella regola non
+//     si e' mossa.
+//     QUELLO CHE E' CAMBIATO NELLA v204 E' L'AGGANCIO PANNELLO ↔ ANNO. Il
+//     pannello non guarda piu' l'anno che si sta guardando ma lo stacco: a
+//     marzo 2026 lo stacco e' il 1° gennaio 2026 (l'anno in corso si puo'
+//     impostare tutto l'anno), quindi il conto parte dal 2025 - un anno chiuso
+//     e completo - e il pannello C'E', dove prima spariva. E' la conseguenza
+//     nuova piu' visibile per il titolare: fino alla v203, dal 2 gennaio in
+//     poi, questa schermata non gli serviva piu' a niente fino a fine ottobre.
 // ============================================================
 console.log('\n--- 11. con l\'orologio al 15 marzo 2026 ---');
 {
@@ -773,12 +785,29 @@ console.log('\n--- 11. con l\'orologio al 15 marzo 2026 ---');
   c('e tutte le righe che potrebbero proporre dicono «annoCorto»',
     tagliabili.length >= 9 && tagliabili.every(x => x[1] === 'annoCorto'), q.motivi);
   c('nessuna riga porta una cifra', q.motivi.every(x => x[2] === null), q.motivi.filter(x => x[2] !== null));
+  // E l'anno da cui il pannello parte davvero: il 2025, chiuso.
+  const q2 = await p3.evaluate(() => {
+    const r = propostaBudgetProssimoAnno('2025');
+    return { anno: r.anno, annoNuovo: r.annoNuovo, avanti: r.abbastanzaAvanti, daCambiare: r.daCambiare,
+             motivi: r.righe.map(x => [x.slug, x.motivo]) };
+  });
+  c('lo stacco a marzo e\' il 2026, quindi il pannello parte dal 2025',
+    (await p3.evaluate(() => annoStaccoVoce())) === 2026, await p3.evaluate(() => annoStaccoVoce()));
+  c('e il 2025, che e\' chiuso, e\' abbastanza avanti per essere confrontato',
+    q2.anno === '2025' && q2.annoNuovo === '2026' && q2.avanti === true, q2);
   await apriPannello(p3);
   const vista = await pannello(p3);
-  c('a video il pannello lo dice nel sommario', /Il 2026 è ancora troppo indietro/.test(vista.sommario), vista.sommario);
-  c('e sulle righe spiega che se ne riparla da fine ottobre',
-    /siamo al 20% dell'anno\)/.test(vista.testo) && /se ne riparla da fine ottobre/.test(vista.testo), vista.testo.slice(0, 600));
-  c('non c\'e\' nessun tasto da toccare', vista.tasto === null, vista.tasto);
+  c('IL PANNELLO C\'E\' ANCHE A MARZO (fino alla v203 spariva dal 2 gennaio a fine ottobre)', !!vista, vista);
+  c('e dice «Prepara il budget del 2026 sui conti del 2025»',
+    !!vista && /Prepara il budget del 2026 sui conti del 2025/.test(vista.sommario), vista && vista.sommario);
+  c('non chiama piu\' «troppo indietro» l\'anno da cui parte: quello e\' chiuso',
+    !!vista && !/troppo indietro/.test(vista.sommario) && !/se ne riparla da fine ottobre/.test(vista.testo),
+    vista && vista.sommario);
+  // In questo archivio il 2025 non ha nemmeno una spesa registrata: il
+  // pannello non inventa una cifra, lo dice voce per voce.
+  c('e voce per voce spiega che nel 2025 non c\'e\' un consuntivo da cui partire',
+    !!vista && /Nel 2025 non hai registrato nessuna spesa su questa voce/.test(vista.testo), vista && vista.testo.slice(0, 600));
+  c('non c\'e\' nessun tasto da toccare', !!vista && vista.tasto === null, vista && vista.tasto);
   await ctx3.close();
 }
 

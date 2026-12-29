@@ -21,6 +21,14 @@
 // cosa si risponda sull'importo: e' suo ed e' esplicito. Per questo il terzo
 // tasto, li', dice «Lascia l'importo com'era» e non «Lascia stare» - se no
 // farebbe credere di aver annullato anche il gesto.
+// IL TESTO DEL RIQUADRO SI CONTROLLA IN DUE FACCE, perche' le strade qui
+// sotto battono l'importo INSIEME A UNA DATA: con «Dal» spostato la promessa
+// «gli anni passati non si muovono» sarebbe falsa (corretto dentro la v204: il
+// riquadro avverte invece di promettere), e con le date ferme - il caso di
+// tutti i giorni - il testo dev'essere ancora quello di prima, lettera per
+// lettera (letto dalla v204 pubblicata, d7303bc).
+// Si misurano tutt'e due: senza la seconda si perderebbe la prova che il caso
+// normale non e' cambiato, che e' quella che conta di piu'.
 // Si controlla anche chi NON deve chiedere (una voce nata adesso, una che
 // comincia nel futuro, il cestino e la riapertura della stessa voce) e il
 // riquadro a 320 px, di giorno e al buio: e' un riquadro che compare solo dopo
@@ -33,7 +41,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 const RADICE = dirname(dirname(fileURLToPath(import.meta.url)));
-const APP = 'file://' + join(RADICE, 'index.html');
+// Di norma si prova l'app del repository. APP=/percorso/copia.html serve a una
+// cosa sola: rimettere a mano un difetto in una COPIA di index.html e
+// controllare che questa prova se ne accorga. Il file del repository non si
+// tocca mai.
+const APP = 'file://' + (process.env.APP && existsSync(process.env.APP) ? process.env.APP : join(RADICE, 'index.html'));
 const DOVE_PW = process.env.PLAYWRIGHT || [
   '/opt/node22/lib/node_modules/playwright/index.mjs',
   join(RADICE, 'node_modules/playwright/index.mjs')
@@ -87,6 +99,14 @@ const suDisco = () => p.evaluate(() => JSON.parse(localStorage.getItem('taxi_voc
 // La scheda si apre con la matita vera e l'importo si batte nel campo vero,
 // insieme a una data: la data e' quello che l'app ha sempre salvato senza
 // chiedere, e deve continuare a comportarsi come prima.
+// ATTENZIONE A COSA FA QUESTO AIUTANTE: sposta anche «Dal», da «sempre» al
+// 1° marzo 2020. Spostare «Dal» muove da solo il conguaglio degli anni
+// chiusi - i tre tasti decidono dell'importo, le date le salva comunque
+// leggiVociFisse() - e dentro la v204 il riquadro ha smesso di prometterlo: lo
+// dice in coda al testo.
+// Percio' da qui NON si puo' pretendere la promessa «gli anni passati non si
+// muovono»: in questo caso si muovono. Il caso con le date FERME, dove quella
+// promessa e' vera ed e' il caso normale, sta in apriECambiaSoloImporto.
 const apriECambia = async () => {
   await p.evaluate(() => document.querySelector('[aria-label="Modifica Assicurazione auto"]').click());
   await p.waitForTimeout(300);
@@ -94,6 +114,14 @@ const apriECambia = async () => {
     document.getElementById('cf-imp-assic').value = '1500';
     document.getElementById('cf-dal-assic').value = '2020-03-01';
   });
+};
+// Il gemello: stesso importo nuovo, DATE FERME. E' il caso di tutti i giorni -
+// si cambia solo una cifra - ed e' quello su cui il testo del riquadro si
+// controlla carattere per carattere.
+const apriECambiaSoloImporto = async () => {
+  await p.evaluate(() => document.querySelector('[aria-label="Modifica Assicurazione auto"]').click());
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { document.getElementById('cf-imp-assic').value = '1500'; });
 };
 
 const domanda = () => p.evaluate(() => {
@@ -230,10 +258,43 @@ console.log('  testo:', q && q.testo);
 console.log('  tasti:', q && q.tasti.join(' | '));
 c('dice da quanto a quanto, e fino a quando resta il vecchio',
   !!q && /1\.387,00/.test(q.testo) && /1\.500,00/.test(q.testo) && /31\/12\/2026/.test(q.testo), q && q.testo);
-c('e promette che il conguaglio degli anni passati non si muove',
-  !!q && /conguaglio degli anni già passati non si muove/.test(q.testo), q && q.testo);
+// Qui le date SONO cambiate (apriECambia sposta «Dal» al 01/03/2020), e
+// allora la promessa non ci deve essere: prometterla sarebbe mentire proprio
+// nel caso che fa danno. Fino alla v204 il testo la faceva lo stesso, e due
+// righe sotto la coda la smentiva: «non si muovono» e «si muovono lo stesso»
+// nello stesso riquadro.
+c('con «Dal» spostato la promessa NON c\'è: gli anni chiusi si muovono davvero',
+  !!q && !/non si muovono/.test(q.testo) && !/non si muove/.test(q.testo), q && q.testo);
+c('e al suo posto la coda dice come stanno le cose, e come tornare indietro',
+  !!q && /gli anni chiusi si muovono lo stesso/.test(q.testo)
+      && /Rimetti «Dal» e «Al» com'erano/.test(q.testo), q && q.testo);
 c('i tasti sono tre, e il primo nomina l\'anno',
   !!q && q.tasti.length === 3 && /^Vale dal 1° gennaio 2027$/.test(q.tasti[0]), q && q.tasti);
+await rispondi('Lascia stare');
+
+// IL CASO NORMALE, CHE E' QUELLO CHE CONTA DI PIU': solo l'importo, date
+// ferme. Qui la promessa e' vera e il testo deve essere ancora quello di
+// prima (v204 pubblicata, d7303bc), lettera per lettera - virgole, spazi e
+// punto e virgola compresi. Senza
+// questo controllo, la modifica della coda avrebbe potuto riscrivere il testo
+// di tutti i giorni senza che nessuna prova se ne accorgesse.
+console.log('\n--- e con le date ferme, il testo di sempre ---');
+await semina();
+await apriECambiaSoloImporto();
+await premiNellaScheda('Fatto');
+await p.waitForTimeout(400);
+const qFerme = await domanda();
+console.log('  testo:', qFerme && qFerme.testo);
+const ATTESO_DATE_FERME = '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Dal 1° gennaio 2027 vale 1.500,00 €; fino al 31/12/2026 resta 1.387,00 €, e il conguaglio degli anni già passati non si muove.';
+c('con le date ferme il testo e\' IDENTICO carattere per carattere a quello della v204 pubblicata',
+  !!qFerme && qFerme.testo === ATTESO_DATE_FERME,
+  qFerme && { atteso: ATTESO_DATE_FERME, trovato: qFerme.testo });
+c('e li\' la promessa c\'è, perche\' li\' e\' vera',
+  !!qFerme && /il conguaglio degli anni già passati non si muove/.test(qFerme.testo), qFerme && qFerme.testo);
+c('e nessuna coda sulle date, che nessuno ha toccato',
+  !!qFerme && !/Hai cambiato anche le date/.test(qFerme.testo), qFerme && qFerme.testo);
+c('i tasti restano tre, col primo che nomina l\'anno',
+  !!qFerme && qFerme.tasti.length === 3 && /^Vale dal 1° gennaio 2027$/.test(qFerme.tasti[0]), qFerme && qFerme.tasti);
 await rispondi('Lascia stare');
 
 // ============================================================
@@ -300,7 +361,10 @@ c('e la scheda resta quella', await p.evaluate(() => window.voceFissaInModifica 
 // ============================================================
 // Compare solo dopo aver cambiato un importo: nessuna delle prove che girano
 // la pagina da sole lo incontra mai, quindi la larghezza e il contrasto si
-// misurano qui.
+// misurano qui. Si misura dalla strada di apriECambia, cioe' col testo piu'
+// lungo (quello con la coda sulle date): se i tasti stanno dentro li', stanno
+// dentro dappertutto. Le altezze dei quattro rami, e quelle con la coda, si
+// misurano in testDateCambiate.mjs e in testStaccoAnnoInCorso.mjs.
 console.log('\n--- il riquadro a 320 px, chiaro e scuro ---');
 const luminanza = (rgb) => {
   const v = rgb.map(x => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
