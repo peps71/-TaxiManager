@@ -234,6 +234,28 @@ const premiFatto = async (p, slug) => {
   await p.waitForTimeout(400);
 };
 
+// SI PREME UN TASTO DEL RIQUADRO, MA PRIMA SI GUARDA SE C'E'.
+// Un «p.click» nudo su un tasto che non esiste non segna rosso: la prova MUORE
+// in timeout dopo 30 secondi, e tutto quello che veniva dopo non gira mai -
+// cioe' una prova che muore non misura, ed e' il difetto piu' brutto che una
+// prova possa avere. Qui il tasto si cerca come lo cerca un dito (esistere,
+// non essere «hidden», occupare un rettangolo), si segna un «***» se non c'e',
+// e la prova tira dritto a misurare il resto.
+const premiNelRiquadro = async (p, id, perche) => {
+  const come = await p.evaluate((x) => {
+    const t = document.getElementById(x);
+    if (!t) return 'non c\'è nel DOM';
+    if (t.classList.contains('hidden')) return 'c\'è ma è «hidden»';
+    if (!t.getClientRects().length) return 'c\'è ma non occupa un rettangolo';
+    return '';
+  }, id);
+  c(`si può premere «${id}»${perche ? ' (' + perche + ')' : ''}`, come === '', come);
+  if (come !== '') return false;
+  await p.click('#' + id);
+  await p.waitForTimeout(600);
+  return true;
+};
+
 // ============================================================
 // 1. GLI ANNI CHIUSI NON SI MUOVONO DI UN CENTESIMO
 //    Quattro sdoppiamenti di fila sullo stesso archivio, ognuno al suo stacco:
@@ -447,8 +469,7 @@ console.log('\n--- 4. (C) la voce nata a marzo, sdoppiata dai tasti ---');
     c('e il tasto dello stacco c\'e\', e dice il 2028',
       !!q && q.tasti.some(t => t.id === 'cf-quando-stacco-abb' && t.testo === 'Vale dal 1° gennaio 2028'), q && q.tasti);
     if (q && q.tasti.some(t => t.id === 'cf-quando-stacco-abb')) {
-      await p.click('#cf-quando-stacco-abb');
-      await p.waitForTimeout(600);
+      await premiNelRiquadro(p, 'cf-quando-stacco-abb', 'il tasto dello stacco');
     }
     const disco = await suDisco(p);
     console.log('  sul disco: ' + JSON.stringify(disco));
@@ -533,8 +554,7 @@ console.log('\n--- 6. (E) quello che c\'e\' scritto, il 15 giugno 2027 ---');
       !!q && !/conguaglio degli anni già passati non si muove/.test(q.testo), q && q.testo);
     c('il tasto di mezzo accusa l\'errore di battitura, e nomina gli anni chiusi',
       !!q && q.tasti.some(t => t.id === 'cf-quando-anche-assic' && t.testo === 'Era sbagliato: correggi anche gli anni chiusi'), q && q.tasti);
-    await p.click('#cf-quando-niente-assic');
-    await p.waitForTimeout(400);
+    await premiNelRiquadro(p, 'cf-quando-niente-assic', 'Lascia stare');
   }
   // La voce che comincia E finisce dentro l'anno in corso: niente stacco, e
   // niente accuse - non c'e' nessun anno chiuso da smuovere.
@@ -553,8 +573,7 @@ console.log('\n--- 6. (E) quello che c\'e\' scritto, il 15 giugno 2027 ---');
       !!q && !/solo su giorni già passati/.test(q.testo), q && q.testo);
     c('il tasto di mezzo dice «Cambia l\'importo di questa voce», non piu\' «Era sbagliato»',
       !!q && q.tasti.some(t => t.id === 'cf-quando-anche-abb' && t.testo === "Cambia l'importo di questa voce"), q && q.tasti);
-    await p.click('#cf-quando-niente-abb');
-    await p.waitForTimeout(400);
+    await premiNelRiquadro(p, 'cf-quando-niente-abb', 'Lascia stare');
   }
   // La voce finita in un anno chiuso: li' il testo di sempre e l'accusa sono
   // giusti, e non devono essersi ammorbiditi.
@@ -571,8 +590,7 @@ console.log('\n--- 6. (E) quello che c\'e\' scritto, il 15 giugno 2027 ---');
       !!q && /Questa voce vale solo su giorni già passati/.test(q.testo), q && q.testo);
     c('con il tasto «Era sbagliato: correggi anche gli anni chiusi»',
       !!q && q.tasti.some(t => t.id === 'cf-quando-anche-telepass' && t.testo === 'Era sbagliato: correggi anche gli anni chiusi'), q && q.tasti);
-    await p.click('#cf-quando-niente-telepass');
-    await p.waitForTimeout(400);
+    await premiNelRiquadro(p, 'cf-quando-niente-telepass', 'Lascia stare');
   }
   await ctx.close();
 }
@@ -632,8 +650,7 @@ console.log('\n--- 7. (F) «sempre» che finisce il 15/12/2027, al 1° novembre 
     // E se il tasto si preme, gli anni chiusi si muovono davvero: e' proprio
     // per questo che il testo deve avvertire invece di rassicurare.
     const prima = await anniChiusi(p);
-    await p.click('#cf-quando-anche-assic');
-    await p.waitForTimeout(600);
+    await premiNelRiquadro(p, 'cf-quando-anche-assic', 'Era sbagliato: correggi anche gli anni chiusi');
     const dopo = await anniChiusi(p);
     c('premendolo il conguaglio degli anni chiusi cambia per davvero: l\'avvertenza non e\' decorazione',
       JSON.stringify(dopo.a2026.righe) !== JSON.stringify(prima.a2026.righe),
@@ -672,8 +689,7 @@ console.log('\n--- 7bis. (F) una voce nata nel 2020 che finisce il 15/12/2027 --
       !!q && !/Hai cambiato anche le date/.test(q.testo), q && q.testo);
     // E anche qui si misura che l'avvertenza non e' decorazione.
     const prima = await anniChiusi(p);
-    await p.click('#cf-quando-anche-assic');
-    await p.waitForTimeout(600);
+    await premiNelRiquadro(p, 'cf-quando-anche-assic', 'Era sbagliato: correggi anche gli anni chiusi');
     const dopo = await anniChiusi(p);
     c('premendo il tasto gli anni chiusi cambiano davvero',
       JSON.stringify(dopo.a2026.righe) !== JSON.stringify(prima.a2026.righe),

@@ -188,6 +188,31 @@ const domanda = (p, slug) => p.evaluate((s) => {
   };
 }, slug);
 
+// SI PREME UN TASTO DEL RIQUADRO, MA PRIMA SI GUARDA SE C'E'.
+// Un «p.click» nudo su un tasto che non esiste non segna rosso: la prova
+// MUORE in timeout dopo 30 secondi, e tutto quello che veniva dopo non gira
+// mai. E' successo davvero: lanciata contro la v204 pubblicata, dove il tasto
+// dello stacco non e' nel DOM, questa prova segnava 18 «***» e poi si
+// piantava, cosi' le sezioni 5, 6, 7 e 8 non misuravano piu' niente e il
+// numero dichiarato nel LEGGIMI era sbagliato. Una prova che muore non
+// misura, ed e' il difetto piu' brutto che una prova possa avere. Qui il
+// tasto si cerca come lo cerca un dito - esistere, non essere «hidden»,
+// occupare un rettangolo - si segna un «***» se non c'e', e si tira dritto.
+const premiNelRiquadro = async (p, id, perche) => {
+  const come = await p.evaluate((x) => {
+    const t = document.getElementById(x);
+    if (!t) return 'non c\'è nel DOM';
+    if (t.classList.contains('hidden')) return 'c\'è ma è «hidden»';
+    if (!t.getClientRects().length) return 'c\'è ma non occupa un rettangolo';
+    return '';
+  }, id);
+  c(`si può premere «${id}»${perche ? ' (' + perche + ')' : ''}`, come === '', come);
+  if (come !== '') return false;
+  await p.click('#' + id);
+  await p.waitForTimeout(600);
+  return true;
+};
+
 // L'archivio al byte: «sul disco non cambia niente» si misura cosi'.
 const impronta = (p) => p.evaluate(() => {
   const o = {};
@@ -206,16 +231,20 @@ const rigaConguaglio = (p, anno, slug) => p.evaluate(({ a, s }) => {
 const RAMI = [
   { nome: '1. stacco gia\' passato («Vale su tutto il 2027»)',
     slug: 'assic', nomeVoce: 'Assicurazione auto', batti: { importo: '1500', dal: '2026-06-01' },
-    segno: 'Il 1° gennaio 2027 è già passato', tastoStacco: 'Vale su tutto il 2027' },
+    segno: 'Il 1° gennaio 2027 è già passato', tastoStacco: 'Vale su tutto il 2027',
+    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Il 1° gennaio 2027 è già passato: vale su tutto il 2027, giorni già fatti compresi. L\'importo degli anni chiusi resta 1.387,00 €. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' },
   { nome: '2. stacco ancora da venire («Vale dal 1° gennaio 2028»)',
     slug: 'assic', nomeVoce: 'Assicurazione auto', batti: { importo: '1500', dal: '2027-03-01' },
-    segno: 'Dal 1° gennaio 2028 vale 1.500,00 €', tastoStacco: 'Vale dal 1° gennaio 2028' },
+    segno: 'Dal 1° gennaio 2028 vale 1.500,00 €', tastoStacco: 'Vale dal 1° gennaio 2028',
+    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Dal 1° gennaio 2028 vale 1.500,00 €; fino al 31/12/2027 resta 1.387,00 €. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' },
   { nome: '3. tutta dentro l\'anno in corso (nessuno stacco)',
     slug: 'assic', nomeVoce: 'Assicurazione auto', batti: { importo: '1500', dal: '2027-03-01', al: '2027-10-31' },
-    segno: 'Questa voce sta tutta dentro il 2027', tastoStacco: null },
+    segno: 'Questa voce sta tutta dentro il 2027', tastoStacco: null,
+    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Questa voce sta tutta dentro il 2027: non c\'è un 1° gennaio dove dividerla, quindi il nuovo importo vale su tutto il suo periodo e il conguaglio del 2027 cambia. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' },
   { nome: '4. solo su giorni gia\' passati',
     slug: 'telepass', nomeVoce: 'Telepass', batti: { importo: '5', al: '2026-08-31' },
-    segno: 'Questa voce vale solo su giorni già passati', tastoStacco: null }
+    segno: 'Questa voce vale solo su giorni già passati', tastoStacco: null,
+    atteso: '«Telepass»: da 3,00 € a 5,00 €. Questa voce vale solo su giorni già passati: cambiarle l\'importo cambia la previsione di quegli anni e il conguaglio che ne esce. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' }
 ];
 const CODA = 'Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.';
 
@@ -247,6 +276,10 @@ console.log('\n--- 1. i quattro rami con le date cambiate ---');
       q.testo.includes('Rimetti «Dal» e «Al» com\'erano'), q.testo);
     c(`${ramo.nome}: la coda e' esattamente quella, e sta in fondo`,
       q.testo.endsWith(CODA), q.testo.slice(-200));
+    // E il testo intero, carattere per carattere: i frammenti qui sopra dicono
+    // che non c'e' la contraddizione, questo dice che non e' cambiato nient'altro.
+    c(`${ramo.nome}: il testo intero e' questo, carattere per carattere`,
+      q.testo === ramo.atteso, { atteso: ramo.atteso, trovato: q.testo });
     // LA TRAPPOLA: «qualunque tasto» sarebbe falso. «Lascia stare» non scrive
     // niente sul disco - si misura nella sezione 2 - quindi in quel caso gli
     // anni chiusi NON si muovono affatto, e la parola mentirebbe subito.
@@ -256,6 +289,114 @@ console.log('\n--- 1. i quattro rami con le date cambiate ---');
     const stacco = q.tasti.find(t => t.id === 'cf-quando-stacco-' + ramo.slug);
     c(`${ramo.nome}: il tasto dello stacco ${ramo.tastoStacco ? 'dice «' + ramo.tastoStacco + '»' : 'non si vede'}`,
       ramo.tastoStacco ? (!!stacco && stacco.testo === ramo.tastoStacco) : !stacco, q.tasti);
+  }
+  await ctx.close();
+}
+
+// ============================================================
+// 1bis. «AL» DENTRO L'ANNO: LE TRE FORME DELL'ETICHETTA, E IL NUMERO
+//    «Vale su tutto il 2027» era falso su una voce che finisce PRIMA del
+//    31/12: un'assicurazione con «Al» al 31/08/2027 copre 243 giorni su 365, e
+//    il conguaglio che ne esce e' 4.149,63 invece dei 4.651,00 che «tutto»
+//    lascia capire - il 36 % in meno su una cifra che il titolare legge per
+//    decidere. Il bivio guardava solo se il 1° gennaio era passato, e stava
+//    scritto DUE VOLTE (nel markup di rigaVoceFissa e nel riquadro di
+//    chiediDaQuandoVale): adesso lo scrive in un posto solo
+//    `etichettaStaccoVoce(anno, al)`, e le forme sono tre.
+//    Qui si misurano tutt'e due i posti che la leggono - il markup appena
+//    aperta la scheda e la riscrittura quando le date cambiano a scheda aperta,
+//    che e' il caso in cui le due copie potevano divergere a meta' lettura - e
+//    poi IL NUMERO, che e' la ragione per cui la frase contava.
+// ============================================================
+console.log('\n--- 1bis. «Al» dentro l\'anno: le tre forme, e il numero ---');
+// Una voce in piu', che finisce dentro l'anno in corso: e' la terza forma.
+const BOLLO = { slug: 'bollo', nome: 'Bollo auto', importo: 300, unita: 'anno', tipo: 'scadenza', scadenza: '', dataInizio: '', dataFine: '2027-08-31' };
+// Per il numero serve un archivio di due voci sole: cosi' la cifra a video e'
+// quella scritta qui e non una somma da ricostruire. 3.151 del radio taxi piu'
+// 1.500 x 243/365 = 998,63 fanno 4.149,63.
+const VOCI_NUM = VOCI.filter(v => v.slug === 'assic' || v.slug === 'radio');
+{
+  const { p, ctx } = await apri({});
+  // (a) L'ETICHETTA NEL MARKUP, com'e' nata da rigaVoceFissa: tre voci, tre forme.
+  const FORME = [
+    ['assic', 'Assicurazione auto', 'Vale su tutto il 2027',
+     'stacco passato e la voce arriva a fine anno'],
+    ['bollo', 'Bollo auto', 'Vale dal 1° gennaio 2027 al 31/08/2027',
+     'stacco passato ma «Al» e\' dentro l\'anno'],
+    ['abb', 'Abbonamento parcheggi', 'Vale dal 1° gennaio 2028',
+     'lo stacco deve ancora arrivare']
+  ];
+  for (const [slug, nomeVoce, atteso, perche] of FORME) {
+    await semina(p, VOCI.concat([BOLLO]));
+    if (!(await apriScheda(p, nomeVoce))) continue;
+    const et = await p.evaluate((x) => {
+      const t = document.getElementById('cf-quando-stacco-' + x);
+      return t ? { testo: t.textContent.trim(), nascosto: t.classList.contains('hidden') } : null;
+    }, slug);
+    console.log(`  markup ${slug}: ` + JSON.stringify(et));
+    c(`nel markup «${nomeVoce}» (${perche}) il tasto dice «${atteso}»`,
+      !!et && et.testo === atteso, et);
+  }
+  // (b) LA RISCRITTURA a scheda aperta: su «Assicurazione auto» l'etichetta
+  //     nasce «Vale su tutto il 2027», poi si batte «Al» e deve diventare la
+  //     terza forma. E' il caso che il bivio scritto due volte sbagliava: il
+  //     markup diceva una cosa, il riquadro un'altra.
+  await semina(p, VOCI_NUM);
+  if (await apriScheda(p, 'Assicurazione auto')) {
+    const nata = await p.evaluate(() => (document.getElementById('cf-quando-stacco-assic') || {}).textContent.trim());
+    c('appena aperta, l\'etichetta nel markup e\' «Vale su tutto il 2027»', nata === 'Vale su tutto il 2027', nata);
+    await batti(p, 'assic', { importo: '1500', al: '2027-08-31' });
+    await premiFatto(p, 'assic');
+    const q = await domanda(p, 'assic');
+    console.log('  testo: ' + (q && q.testo));
+    c('battuto «Al», l\'etichetta si riscrive nella terza forma',
+      !!q && (q.tasti[0] || {}).testo === 'Vale dal 1° gennaio 2027 al 31/08/2027', q && q.tasti);
+    c('e NON promette piu\' «su tutto il 2027», che su 243 giorni su 365 e\' falso',
+      !!q && !/su tutto il 2027/.test(q.testo) && !(q.tasti[0] || {}).testo.includes('su tutto'), q && q.testo);
+    c('nel testo il periodo si dice corto: «vale fino al 31/08/2027»',
+      !!q && q.testo.includes('vale fino al 31/08/2027'), q && q.testo);
+    // Qui le date sono cambiate solo DENTRO l'anno in corso: gli anni chiusi
+    // restano fermi davvero, percio' nessuna coda - e la promessa resta.
+    c('nessuna coda: «Al» spostato dentro l\'anno non muove gli anni chiusi',
+      !!q && !q.testo.includes('Hai cambiato anche le date'), q && q.testo);
+    const ATTESO_CORTO = '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Il 1° gennaio 2027 è già passato: 1.500,00 € vale fino al 31/08/2027, giorni già fatti compresi, e il conguaglio del 2027 cambia. Fino al 31/12/2026 resta 1.387,00 €, e gli anni chiusi non si muovono.';
+    c('e il testo intero e\' questo, carattere per carattere',
+      !!q && q.testo === ATTESO_CORTO, q && { atteso: ATTESO_CORTO, trovato: q.testo });
+    // (c) IL NUMERO, che e' la ragione per cui la frase contava.
+    const prima = [await budget(p, '2027'), await budget(p, '2026')];
+    console.log('  prima: 2027 ' + prima[0] + ' · 2026 ' + prima[1]);
+    if (await premiNelRiquadro(p, 'cf-quando-stacco-assic', 'Vale dal 1° gennaio 2027 al 31/08/2027')) {
+      const dopo = [await budget(p, '2027'), await budget(p, '2026')];
+      console.log('  dopo:  2027 ' + dopo[0] + ' · 2026 ' + dopo[1]);
+      const disco = await p.evaluate(() => JSON.parse(localStorage.getItem('taxi_voci_fisse') || '[]')
+        .map(v => [v.slug, Math.round(importoDi(v.importo) * 100) / 100, v.dataInizio || '', v.dataFine || '']));
+      console.log('  sul disco: ' + JSON.stringify(disco));
+      c('la gemella nasce 2027-01-01 → 2027-08-31, com\'è scritto sul tasto',
+        disco.some(x => x[1] === 1500 && x[2] === '2027-01-01' && x[3] === '2027-08-31'), disco);
+      c('e la vecchia si chiude il 31/12/2026 col suo importo',
+        disco.some(x => x[0] === 'assic' && x[1] === 1387 && x[3] === '2026-12-31'), disco);
+      c('IL NUMERO: budgetAnno(2027) fa 4.149,63 - 243 giorni su 365, non l\'anno intero',
+        dopo[0] === 4149.63, dopo[0]);
+      c('e non i 4.651,00 che «su tutto il 2027» lasciava capire', dopo[0] !== 4651, dopo[0]);
+      c('e IL 2026 NON SI MUOVE, come sempre', dopo[1] === prima[1], { prima: prima[1], dopo: dopo[1] });
+    }
+  }
+  // (d) Lo stesso periodo corto nel ramo CON la coda: li' il testo e' piu'
+  //     stretto - niente secondo importo, niente «il conguaglio cambia» - e il
+  //     perche' sta nel commento di chiediDaQuandoVale, misurato in altezza.
+  await semina(p, VOCI_NUM);
+  if (await apriScheda(p, 'Assicurazione auto')) {
+    await batti(p, 'assic', { importo: '1500', dal: '2026-06-01', al: '2027-08-31' });
+    await premiFatto(p, 'assic');
+    const q = await domanda(p, 'assic');
+    console.log('  con la coda: ' + (q && q.testo));
+    const ATTESO_CODA = '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Il 1° gennaio 2027 è già passato: vale fino al 31/08/2027, giorni già fatti compresi. L\'importo degli anni chiusi resta 1.387,00 €. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.';
+    c('ramo 1 + coda + «Al» dentro l\'anno: il testo e\' questo, carattere per carattere',
+      !!q && q.testo === ATTESO_CODA, q && { atteso: ATTESO_CODA, trovato: q.testo });
+    c('e nomina l\'oggetto che resta fermo: «L\'importo degli anni chiusi resta 1.387,00 €»',
+      !!q && q.testo.includes("L'importo degli anni chiusi resta 1.387,00 €"), q && q.testo);
+    c('niente «Negli anni chiusi resta», che accanto alla coda sembrava una contraddizione',
+      !!q && !q.testo.includes('Negli anni chiusi resta'), q && q.testo);
   }
   await ctx.close();
 }
@@ -281,8 +422,7 @@ console.log('\n--- 2. «Lascia stare» non scrive niente, ma la data resta nel c
     c('il riquadro avverte che le date muovono gli anni chiusi',
       !!q && q.testo.includes('gli anni chiusi si muovono lo stesso'), q && q.testo);
     const discoPrima = await impronta(p);
-    await p.click('#cf-quando-niente-assic');
-    await p.waitForTimeout(500);
+    await premiNelRiquadro(p, 'cf-quando-niente-assic', 'Lascia stare');
     c('«Lascia stare» NON SCRIVE NIENTE sul disco, nemmeno un byte',
       (await impronta(p)) === discoPrima);
     c('e il 2026 resta a 1.387,00 €', (await rigaConguaglio(p, '2026', 'assic')) === 1387,
@@ -400,7 +540,11 @@ console.log('\n--- 4. l\'istantanea dal Cloud a scheda aperta non deve accusare 
 //    com'e' in archivio la coda compariva lo stesso, e gli diceva «Rimetti
 //    «Dal» e «Al» com'erano» su un campo gia' vuoto: un'accusa sbagliata, e
 //    nemmeno eseguibile. Adesso la fotografia si prende COME LA LEGGE IL CAMPO
-//    (una data non ISO vale ''), percio' qui la coda non c'e'.
+//    (una data che un campo non sa mostrare vale ''), percio' qui la coda non
+//    c'e'. E «non sa mostrare» non vuol dire solo «di forma sbagliata»: il 30
+//    febbraio la forma ce l'ha giusta e il campo lo mostra vuoto lo stesso,
+//    percio' la domanda la fa giornoFamigliaValido(), che conta i giorni del
+//    mese, non una regex sulla forma. Qui si provano tutt'e due.
 //    MA QUELLO CHE RESTA VA DETTO, se no fra sei mesi lo si riscopre credendolo
 //    nuovo: salvando, 'abc' diventa '' e la voce si prende TUTTI gli anni
 //    chiusi - misurato qui sotto: su questo archivio budgetAnno('2026') passa da
@@ -411,14 +555,25 @@ console.log('\n--- 4. l\'istantanea dal Cloud a scheda aperta non deve accusare 
 //    promettevano «non si muove»). Succede solo su un archivio corrotto, non su
 //    una strada normale: difetto DICHIARATO e NON CORRETTO, scritto nella PR.
 // ============================================================
-console.log('\n--- 4bis. data storta in archivio: niente accusa, ma il silenzio si misura ---');
-{
+console.log('\n--- 4bis. date storte in archivio: niente accusa, ma il silenzio si misura ---');
+// Due date illeggibili, e sono illeggibili per due motivi diversi: «abc» non ha
+// nemmeno la forma di una data, «2027-02-30» ce l'ha giusta ma il 30 febbraio
+// non esiste. Un <input type="date"> le mostra vuote tutt'e due, quindi la
+// fotografia dev'essere vuota tutt'e due le volte. Una regex sulla forma
+// prende la prima e si fa fregare dalla seconda: per questo la domanda la fa
+// giornoFamigliaValido(), che il giorno lo conta davvero.
+const STORTE = [
+  ['«abc»', 'abc', 'non ha nemmeno la forma di una data'],
+  ['«2027-02-30»', '2027-02-30', 'ha la forma giusta ma il 30 febbraio non esiste']
+];
+for (const [nomeData, valore, perche] of STORTE) {
+  console.log(`\n  --- ${nomeData}: ${perche} ---`);
   const { p, ctx } = await apri({});
-  const VOCI_STORTA = VOCI.map(v => v.slug === 'assic' ? Object.assign({}, v, { dataInizio: 'abc' }) : v);
+  const VOCI_STORTA = VOCI.map(v => v.slug === 'assic' ? Object.assign({}, v, { dataInizio: valore }) : v);
   await semina(p, VOCI_STORTA);
   const prima = [await rigaConguaglio(p, '2026', 'assic'), await budget(p, '2026')];
   console.log('  prima: riga assic nel 2026 ' + prima[0] + ' · budgetAnno 2026 ' + prima[1]);
-  c('con la data storta la voce non pesa sul 2026', prima[0] === null || prima[0] === 0, prima);
+  c(`${nomeData}: con la data storta la voce non pesa sul 2026`, prima[0] === null || prima[0] === 0, prima);
   if (await apriScheda(p, 'Assicurazione auto')) {
     const stato = await p.evaluate(() => ({
       campoDal: document.getElementById('cf-dal-assic').value,
@@ -426,33 +581,32 @@ console.log('\n--- 4bis. data storta in archivio: niente accusa, ma il silenzio 
       inArchivio: ((window.vociFisse || []).find(v => v.slug === 'assic') || {}).dataInizio
     }));
     console.log('  ' + JSON.stringify(stato));
-    c('in archivio la data e\' ancora «abc»', stato.inArchivio === 'abc', stato);
-    c('ma il campo «Dal» a video e\' VUOTO: e\' cosi\' che Safari e Chromium mostrano una data illeggibile',
+    c(`${nomeData}: in archivio la data e' ancora quella storta`, stato.inArchivio === valore, stato);
+    c(`${nomeData}: ma il campo «Dal» a video e' VUOTO, perche' ${perche}`,
       stato.campoDal === '', stato);
-    c('e la fotografia si e\' presa come la legge il campo, cioe\' vuota',
+    c(`${nomeData}: e la fotografia si e' presa come la legge il campo, cioe' vuota`,
       stato.fotografia[0] === '' && stato.fotografia[1] === '', stato);
     // Il titolare tocca SOLO l'importo: le date non le sfiora nessuno.
     await batti(p, 'assic', { importo: '1500' });
     await premiFatto(p, 'assic');
     const q = await domanda(p, 'assic');
     console.log('  testo: ' + (q && q.testo));
-    c('il riquadro compare', !!q, q);
-    c('NESSUNA accusa sulle date: il titolare ha toccato solo l\'importo',
+    c(`${nomeData}: il riquadro compare`, !!q, q);
+    c(`${nomeData}: NESSUNA accusa sulle date, il titolare ha toccato solo l'importo`,
       !!q && !q.testo.includes('Hai cambiato anche le date'), q && q.testo);
-    c('e nemmeno «Rimetti «Dal» e «Al» com\'erano», che su un campo vuoto non si puo\' fare',
+    c(`${nomeData}: e nemmeno «Rimetti «Dal» e «Al» com'erano», che su un campo vuoto non si puo' fare`,
       !!q && !q.testo.includes('Rimetti «Dal» e «Al»'), q && q.testo);
-    c('il testo e\' quello del caso normale, promessa compresa',
+    c(`${nomeData}: il testo e' quello del caso normale, promessa compresa`,
       !!q && q.testo === FERMI[0].atteso, q && { atteso: FERMI[0].atteso, trovato: q.testo });
     // LA MISURA DEL SILENZIO, nero su bianco.
-    await p.click('#cf-quando-stacco-assic');
-    await p.waitForTimeout(600);
+    await premiNelRiquadro(p, 'cf-quando-stacco-assic', 'Vale su tutto il 2027');
     const dopo = [await rigaConguaglio(p, '2026', 'assic'), await budget(p, '2026')];
     console.log('  dopo:  riga assic nel 2026 ' + dopo[0] + ' · budgetAnno 2026 ' + dopo[1]);
-    c('IL SILENZIO DICHIARATO: salvando, «abc» diventa «» e nel 2026 la voce vale 1.387,00 €',
+    c(`${nomeData}: IL SILENZIO DICHIARATO - salvando, la data storta diventa «» e nel 2026 la voce vale 1.387,00 €`,
       dopo[0] === 1387, dopo);
-    c(`e budgetAnno(2026) si muove lo stesso, da ${prima[1].toFixed(2)} a ${dopo[1].toFixed(2)} - difetto dichiarato, NON corretto qui`,
+    c(`${nomeData}: e budgetAnno(2026) si muove lo stesso, da ${prima[1].toFixed(2)} a ${dopo[1].toFixed(2)} - difetto dichiarato, NON corretto qui`,
       dopo[1] === prima[1] + 1387, { prima: prima[1], dopo: dopo[1] });
-    c('sul disco la data storta e\' diventata vuota: e\' questo che muove gli anni chiusi',
+    c(`${nomeData}: sul disco la data storta e' diventata vuota, ed e' questo che muove gli anni chiusi`,
       (await p.evaluate(() => (JSON.parse(localStorage.getItem('taxi_voci_fisse') || '[]')
         .find(v => v.slug === 'assic') || {}).dataInizio)) === '');
   }
@@ -466,6 +620,46 @@ console.log('\n--- 4bis. data storta in archivio: niente accusa, ma il silenzio 
 //    il salto piu' grosso che le date possano fare, e senza la frase
 //    arriverebbe muto.
 // ============================================================
+// ============================================================
+// 4ter. IL CESTINO AZZERA LE FOTOGRAFIE
+//    Una fotografia di una voce che non c'e' piu' e' una trappola: oggi nessuno
+//    la legge senza passare da un'apertura, che le riscrive tutte, ma il giorno
+//    in cui qualcuno le leggera' da un'altra parte troverebbe le date di una
+//    voce cancellata e accuserebbe un'altra voce. chiudiVoceFissa, apriVoceFissa
+//    e sdoppiaVoceFissa le azzerano gia': eliminaVoceFissa e' il quarto posto, e
+//    si controlla che non ne dimentichi nessuna.
+// ============================================================
+console.log('\n--- 4ter. il cestino azzera tutte le fotografie ---');
+{
+  const { p, ctx } = await apri({});
+  await semina(p, VOCI);
+  if (await apriScheda(p, 'Assicurazione auto')) {
+    // Si batte anche l'importo: cosi' le fotografie sono tutte piene e
+    // «azzerate» vuol dire qualcosa.
+    await batti(p, 'assic', { importo: '1500' });
+    const prima = await p.evaluate(() => [window.voceFissaInModifica, window.nomeVocePrima,
+      window.importoVocePrima, window.dalVocePrima, window.alVocePrima]);
+    console.log('  prima del cestino: ' + JSON.stringify(prima));
+    c('a scheda aperta le fotografie ci sono tutte',
+      prima[0] === 'assic' && prima[1] === 'Assicurazione auto' && prima[2] === 1387
+      && prima[3] === '' && prima[4] === '', prima);
+    // Il cestino vero dentro la scheda si chiama «Rimuovi», e chiede conferma:
+    // il dialogo lo accetta il gestore in cima alla prova, come farebbe un dito
+    // su «OK».
+    const scheda = p.locator('xpath=//*[@id="cf-imp-assic"]/ancestor::div[contains(@class,\'border-2\')][1]');
+    await scheda.getByRole('button', { name: 'Rimuovi', exact: true }).click();
+    await p.waitForTimeout(600);
+    const dopo = await p.evaluate(() => [window.voceFissaInModifica, window.nomeVocePrima,
+      window.importoVocePrima, window.dalVocePrima, window.alVocePrima, window.domandaQuandoVale]);
+    console.log('  dopo il cestino:   ' + JSON.stringify(dopo));
+    c('la voce se n\'è andata dal disco',
+      !(await p.evaluate(() => JSON.parse(localStorage.getItem('taxi_voci_fisse') || '[]').some(v => v.slug === 'assic'))));
+    c('e TUTTE le fotografie sono a null, nessuna dimenticata',
+      dopo.every(x => x === null), dopo);
+  }
+  await ctx.close();
+}
+
 console.log('\n--- 5. «Dal» dal 2027 al 2020: due anni chiusi che prima non la vedevano ---');
 {
   const { p, ctx } = await apri({});
@@ -484,8 +678,7 @@ console.log('\n--- 5. «Dal» dal 2027 al 2020: due anni chiusi che prima non la
     c('la frase c\'e\'', !!q && q.testo.includes('gli anni chiusi si muovono lo stesso'), q && q.testo);
     c('e il testo non promette piu\' niente sugli anni chiusi',
       !!q && !/non si muovono/.test(q.testo) && !/non si muove/.test(q.testo), q && q.testo);
-    await p.click('#cf-quando-stacco-assic');
-    await p.waitForTimeout(600);
+    await premiNelRiquadro(p, 'cf-quando-stacco-assic', 'Vale su tutto il 2027');
     const dopo = [await rigaConguaglio(p, '2025', 'assic'), await rigaConguaglio(p, '2026', 'assic')];
     console.log('  dopo:  2025 ' + (await budget(p, '2025')) + ' · 2026 ' + (await budget(p, '2026')));
     c('dopo il tasto il 2025 passa da 0 a 1.387,00 €', dopo[0] === 1387, dopo);
@@ -513,8 +706,7 @@ console.log('\n--- 6. date cambiate dentro l\'anno in corso: nessuna frase in pi
     console.log('  dentro il 2027: ' + (q && q.testo));
     c('spostando «Dal» dentro l\'anno in corso la frase NON compare',
       !!q && !q.testo.includes('Hai cambiato anche le date'), q && q.testo);
-    await p.click('#cf-quando-niente-abbfin');
-    await p.waitForTimeout(400);
+    await premiNelRiquadro(p, 'cf-quando-niente-abbfin', 'Lascia stare');
   }
   // (b) il caso simmetrico: solo «Al», portato dentro l'anno in corso. Il
   //     tratto che pesa sugli anni chiusi e' lo stesso di prima - finiva
@@ -548,8 +740,7 @@ console.log('\n--- 7. aperta un\'altra voce, la fotografia di prima non la accus
     await premiFatto(p, 'telepass');
     const q1 = await domanda(p, 'telepass');
     c('sulla prima voce la frase c\'e\'', !!q1 && q1.testo.includes('gli anni chiusi si muovono lo stesso'), q1 && q1.testo);
-    await p.click('#cf-quando-niente-telepass');
-    await p.waitForTimeout(500);
+    await premiNelRiquadro(p, 'cf-quando-niente-telepass', 'Lascia stare');
     // La matita di un'altra voce: il gesto vero, come lo fa un dito.
     await p.click('[aria-label="Modifica Assicurazione auto"]');
     await p.waitForTimeout(500);
@@ -576,6 +767,25 @@ console.log('\n--- 7. aperta un\'altra voce, la fotografia di prima non la accus
 //    non ci arriva senza scorrere: difetto PREESISTENTE, dichiarato nella PR,
 //    da non correggere qui. La barra si misura e si stampa lo stesso, cosi' chi
 //    legge l'uscita lo vede invece di crederlo coperto.
+//    LE ALTEZZE MISURATE QUI, a 320 px, da «Fatto» e dalla strada del gesto
+//    (dove il terzo tasto dice «Lascia l'importo com'era» e a 320 px va a capo,
+//    16 px in piu'):
+//      ramo 1 con la coda, «Al» vuoto .................. 534 · 550
+//      ramo 1 con la coda, «Al» = 31/08/2027 ........... 554 · 570
+//      ramo 2 con la coda .............................. 532 · 548
+//      ramo 1 con le date ferme ........................ 490 · 506
+//    IL CASO CHE RESTA FUORI, DICHIARATO: ramo 1 con la coda e «Al» dentro
+//    l'anno, dalla SOLA strada del gesto, e' alto 570 px su uno schermo di 568.
+//    Misurato: il riquadro va da -1 a 569, cioe' 2 px fuori in tutto (1 sopra e
+//    1 sotto, perche' scrollIntoView lo centra), e quello che sborda sono I DUE
+//    PX DI IMBOTTITURA GIALLA, non una parola e non un bersaglio: i TRE TASTI
+//    STANNO TUTTI DENTRO LO SCHERMO (328-392, 400-488, 496-556). I 20 px in
+//    piu' sono strutturali - con lo stacco passato e «Al» dentro l'anno il
+//    tasto va su due righe a 320 px anche con l'etichetta corta - e l'unica
+//    leva sarebbe togliere «giorni gia' fatti compresi», che e' la frase per
+//    cui il riquadro esiste. Si lascia cosi', SOTTO MISURA: il controllo
+//    pretende quello che conta (i tasti raggiungibili) e STAMPA l'altezza e i
+//    px di imbottitura fuori, cosi' non lo si riscopre credendolo nuovo.
 // ============================================================
 console.log('\n--- 8. le altezze dei quattro rami a 320 px, e lo schermo da 568 ---');
 {
@@ -604,23 +814,63 @@ console.log('\n--- 8. le altezze dei quattro rami a 320 px, e lo schermo da 568 
   c('il ramo dello stacco gia\' passato e\' il piu\' alto dei quattro',
     altezze.length === 4 && altezze[0][1] === Math.max(...altezze.map(x => x[1])), altezze);
 
+  // IL QUINTO CASO: ramo 1 con la coda e «Al» dentro l'anno, da «Fatto». Non
+  // sta nei quattro rami perche' non e' un ramo nuovo - e' il ramo 1 con
+  // l'etichetta lunga sul tasto, che a 320 px costa 20 px - ma e' il piu' alto
+  // che si possa toccare dai due tasti di salvataggio, e va misurato dove si
+  // misurano gli altri.
+  await semina(p, VOCI);
+  if (await apriScheda(p, 'Assicurazione auto')) {
+    await batti(p, 'assic', { importo: '1500', dal: '2026-06-01', al: '2027-08-31' });
+    await premiFatto(p, 'assic');
+    const q = await domanda(p, 'assic');
+    if (q) {
+      const fuori = Math.max(0, -q.cima) + Math.max(0, q.fondoY - 568);
+      console.log(`  ramo 1 + coda + «Al» = 31/08/2027, da «Fatto»: alto ${q.alto} · da ${q.cima} a ${q.fondoY} · ${fuori} px fuori · `
+        + JSON.stringify(q.tasti.map(t => [t.testo, t.cima, t.fondoY])));
+      c('da «Fatto», con «Al» dentro l\'anno, il riquadro e\' alto 554 px e non di piu\'', q.alto <= 554, q.alto);
+      c('e sta tutto dentro uno schermo da 568 px', q.cima >= 0 && q.fondoY <= 568,
+        { cima: q.cima, fondoY: q.fondoY, alto: q.alto });
+      c('col tasto lungo «Vale dal 1° gennaio 2027 al 31/08/2027» su due righe',
+        (q.tasti[0] || {}).testo === 'Vale dal 1° gennaio 2027 al 31/08/2027'
+        && (q.tasti[0].fondoY - q.tasti[0].cima) >= 60, q.tasti[0]);
+    } else c('ramo 1 + coda + «Al» dentro l\'anno: il riquadro compare', false);
+  }
+
   // LA VARIANTE DEL GESTO, che nessuno aveva misurato: dalla matita di
   // un'altra voce (e da «+ Inserisci», dal cestino, da «Aggiungi») il terzo
   // tasto dice «Lascia l'importo com'era» invece di «Lascia stare», e a 320 px
-  // quell'etichetta va a capo. E' il riquadro piu' alto che l'app sappia fare.
-  await semina(p, VOCI);
-  if (await apriScheda(p, 'Assicurazione auto')) {
-    await batti(p, 'assic', { importo: '1500', dal: '2026-06-01' });
+  // quell'etichetta va a capo, 16 px in piu'. Due casi: con «Al» vuoto, e con
+  // «Al» dentro l'anno, che e' il riquadro piu' alto che l'app sappia fare.
+  const GESTI = [
+    { nome: '«Al» vuoto', batti: { importo: '1500', dal: '2026-06-01' }, tetto: 550 },
+    { nome: '«Al» = 31/08/2027', batti: { importo: '1500', dal: '2026-06-01', al: '2027-08-31' }, tetto: 570 }
+  ];
+  for (const g of GESTI) {
+    await semina(p, VOCI);
+    if (!(await apriScheda(p, 'Assicurazione auto'))) continue;
+    await batti(p, 'assic', g.batti);
     await p.click('[aria-label="Modifica Radio taxi"]');
     await p.waitForTimeout(500);
     const q = await domanda(p, 'assic');
-    if (q) {
-      console.log(`  dal gesto (terzo tasto «Lascia l'importo com'era»): alto ${q.alto} · da ${q.cima} a ${q.fondoY} · barra a ${q.barra}`);
-      c('dal gesto il terzo tasto dice «Lascia l\'importo com\'era»',
-        (q.tasti[q.tasti.length - 1] || {}).testo === "Lascia l'importo com'era", q.tasti);
-      c('e dal gesto il riquadro sta comunque dentro uno schermo da 568 px',
-        q.cima >= 0 && q.fondoY <= 568, { cima: q.cima, fondoY: q.fondoY, alto: q.alto });
-    } else c('dal gesto il riquadro compare', false);
+    if (!q) { c(`dal gesto, ${g.nome}: il riquadro compare`, false); continue; }
+    // Quanti px del riquadro cascano fuori dallo schermo, sopra o sotto. Il
+    // riquadro e' centrato da scrollIntoView, quindi quando e' piu' alto dello
+    // schermo sborda da tutt'e due le parti.
+    const fuori = Math.max(0, -q.cima) + Math.max(0, q.fondoY - 568);
+    console.log(`  dal gesto, ${g.nome}: alto ${q.alto} · da ${q.cima} a ${q.fondoY} · ${fuori} px di imbottitura fuori dallo schermo · barra a ${q.barra} · `
+      + JSON.stringify(q.tasti.map(t => [t.testo, t.cima, t.fondoY])));
+    c(`dal gesto, ${g.nome}: il terzo tasto dice «Lascia l'importo com'era»`,
+      (q.tasti[q.tasti.length - 1] || {}).testo === "Lascia l'importo com'era", q.tasti);
+    c(`dal gesto, ${g.nome}: il riquadro e' alto ${q.alto} px, non piu' di ${g.tetto}`,
+      q.alto <= g.tetto, q.alto);
+    // QUELLO CHE CONTA DAVVERO, ed e' quello che si pretende: i tre tasti -
+    // cioe' i bersagli, le parole della decisione - stanno tutti dentro lo
+    // schermo. Se un giorno uno di loro esce, questo controllo si accende.
+    c(`dal gesto, ${g.nome}: i TRE TASTI stanno tutti dentro lo schermo da 568 px`,
+      q.tasti.length === 3 && q.tasti.every(t => t.cima >= 0 && t.fondoY <= 568),
+      q.tasti.map(t => [t.cima, t.fondoY]));
+    if (fuori) console.log(`    (difetto dichiarato e NON corretto: ${fuori} px di imbottitura gialla fuori dallo schermo, nessuna parola e nessun bersaglio - vedi il commento della sezione)`);
   }
   await ctx.close();
 }

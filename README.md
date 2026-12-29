@@ -194,6 +194,16 @@ passato, il nuovo importo vale anche sui giorni già fatti, **il conguaglio dell
 cambia**, gli anni chiusi no. Il 1° gennaio stesso il testo nuovo non compare: non c'è nessun giorno
 già fatto.
 
+«Su tutto il 2027» però è vero solo se la voce arriva a fine anno, e il primo bivio non guardava
+«Al»: con una voce chiusa al 31/08/2027 il tasto prometteva tutto l'anno mentre l'importo nuovo ne
+copriva 243 giorni su 365 — `budgetAnno('2027')` 4.149,63 invece dei 4.651 che la frase lasciava
+capire, **il 36 % in meno di quello che c'era scritto**. Trovato in revisione, dentro questa versione.
+L'etichetta ha adesso **tre forme**, decise in un posto solo da `etichettaStaccoVoce(anno, al)`: «Vale
+dal 1° gennaio 2027» quando quel giorno deve ancora arrivare, «Vale su tutto il 2027» quando è
+passato e la voce arriva in fondo all'anno, «Vale dal 1° gennaio 2027 al 31/08/2027» quando è passato
+e la voce finisce prima. A 320 px l'etichetta lunga **costa zero pixel**, misurato: anche quella corta
+va a capo lo stesso.
+
 Una voce che comincia **e** finisce dentro l'anno in corso si prendeva «vale solo su giorni già
 passati» mentre le restavano quattro mesi davanti, e il tasto l'accusava di un errore che non c'era:
 adesso ha parole sue, e dice anche perché lì il tasto del 1° gennaio non c'è.
@@ -210,13 +220,23 @@ stacco la voce cominciasse dentro l'anno. **Dopo il 19 ottobre la premessa cade*
 trovato lo sviluppatore riprovando il caso al 1° novembre invece di fidarsi del piano. La condizione
 adesso dice tutt'e due le cose.
 
+**Quello che in cambio non si fa più in un tocco**, e va saputo: fino alla v203, a giugno, il riquadro
+di una voce «sempre» offriva «Vale dal 1° gennaio 2028» — si poteva alzare il prezzo per l'anno
+venturo lasciando fermo l'anno in corso. Adesso offre il 2027, che è quello che è stato chiesto. Il
+2028 resta raggiungibile in **due passi** (si sdoppia al 2027, poi la gemella offre il 2028) o
+scrivendo a mano «Dal» e «Al», strada mai chiusa; e **dal 19 ottobre** in poi il tasto torna a offrire
+l'anno venturo da solo, cioè proprio nella stagione in cui il budget dell'anno dopo lo si fa davvero.
+Portata al titolare come scelta, con l'alternativa di due tasti quando i due anni sono diversi: **ha
+deciso di lasciarla così**, perché un quarto tasto costerebbe una cinquantina di pixel su un riquadro
+che a 320 px è già a 534 su uno schermo da 568.
+
 **Conseguenza visibile tutto l'anno**: il pannello della proposta non è più «di fine anno». A marzo
 2027 dice «Prepara il budget del 2027 sui conti del 2026» — ed è esattamente quello che lui ha
 chiesto. Se il budget l'ha già fatto, tutte le righe dicono «già impostata» e non c'è nessun tasto:
 il pannello diventa una fotografia di quello che ha deciso. (La 203 qui sotto dice «a marzo non si
 propone niente»: valeva per quella versione, non più per questa.)
 
-Prova: `testStaccoAnnoInCorso.mjs` nuova, **222 controlli**. Il primo è quello che vale da solo
+Prova: `testStaccoAnnoInCorso.mjs` nuova, **228 controlli**. Il primo è quello che vale da solo
 tutta la prova: quattro sdoppiamenti di fila e, dopo ognuno, `conguaglioAnno` del 2025 e del 2026
 identico **riga per riga** (budget, maturato, speso, movimenti, differenza, giorni coperti), più
 `budgetAnno`, `budgetDelGiorno` e `costoGiornata` di otto giorni sparsi — e gli anni di destinazione
@@ -229,7 +249,7 @@ resta** (sdoppiare a un anno chiuso), col verso opposto aggiunto.
 
 Sabotata cinque volte, una per volta, su una copia (`APP=/percorso/copia.html`), col modo accanto al
 numero perché i conteggi dipendono da come si sabota: **22** controlli riportando `annoStaccoVoce()`
-alla riga della v203, **25** togliendo da `annoStaccoDellaVoce` la riga che guarda `dataInizio`, **10**
+alla riga della v203, **26** togliendo da `annoStaccoDellaVoce` la riga che guarda `dataInizio`, **10**
 rimettendo il paletto di `sdoppiaVoceFissa` su «1° gennaio già passato» (condizione e messaggio; 8
 con la sola condizione), **5** togliendo la guardia finale da `voceAncoraInCorso` — che è il caso del
 1° novembre — e **2** allentando quella stessa guardia in `&& !!dal`. Gli ultimi due numeri sono
@@ -270,23 +290,62 @@ niente: il periodo cade al salvataggio dopo. E nei due rami dello stacco la rass
 oggetto — «Negli anni chiusi resta 1.387,00 €» invece di «non si muovono» — così a video il verbo
 «muoversi» compare **una volta sola**: prima la schermata diceva «gli anni chiusi non si muovono» e
 due righe sotto «si muovono lo stesso». Accorciando, il riquadro a 320 px è sceso da 710 px (su uno
-schermo da 568: le prime righe non si vedevano) a 534.
+schermo da 568: le prime righe non si vedevano) a 534. E nomina l'oggetto — «**l'importo** degli anni
+chiusi resta 1.387,00 €» — se no accanto alla coda sembrava contraddirsi: resta l'importo, si muove il
+periodo.
 
-Prova: `testDateCambiate.mjs` nuova, **112 controlli**, orologio fermo al 15/06/2027 — l'unica data in
+Quel riquadro vive dentro **534 px**, e il tetto va difeso a ogni frase. In revisione era stata
+chiesta anche la reintroduzione di «e il conguaglio del 2027 cambia», tolta insieme alla promessa
+sbagliata: **costa tre righe** a 320 px (534 → 600, e 550 → 616 dalla strada del gesto) e manda i tasti
+**fuori dallo schermo**, dove nella versione prima restavano dentro. Un riquadro che chiede una
+decisione sui conti e tiene i tasti fuori dallo schermo è peggio di un riquadro che dice una frase in
+meno — e quella frase non manca: «vale su tutto il 2027, giorni già fatti compresi» dice già che
+l'anno in corso si rifà, la coda dice già cosa succede agli anni chiusi. Scritto nel commento col
+costo misurato, perché non lo rimetta qualcuno credendo di correggere una dimenticanza. Anche
+l'ordine delle parole è misurato: «L'importo degli anni chiusi resta …» ha **gli stessi caratteri** di
+«Negli anni chiusi l'importo resta …» ma va a capo meglio, perché `formatCurrency` scrive `1.387,00 €`
+con uno spazio unificatore e lì la riga non si spezza — vale **22 px**, una riga intera.
+
+Prova: `testDateCambiate.mjs` nuova, **170 controlli**, orologio fermo al 15/06/2027 — l'unica data in
 cui i quattro rami del testo esistono tutti insieme. Il controllo che vale di più non è la coda nuova
 ma la **non-regressione**: con le date ferme i quattro testi sono identici **carattere per carattere**
-a quelli della v204, letti dalla versione vera e non da una copia di lavoro, perché il caso di tutti i
-giorni è «cambio solo una cifra» e doveva restare intatto. `testQuandoVale.mjs` sale a 150.
-Sabotata cinque volte: **15** controlli togliendo la coda, **18** con `chiusiSiMuovono` sempre falso,
-**2** leggendo le date dalla voce in memoria invece che dalla fotografia (sono esattamente i due del
-falso positivo dell'istantanea), **4** prendendo la fotografia dall'archivio invece che come la legge
-il campo, più quelli che si accendono di rimbalzo sullo stacco.
+a quelli della versione prima, letti dalla versione vera e non da una copia di lavoro, perché il caso
+di tutti i giorni è «cambio solo una cifra» e doveva restare intatto. `testQuandoVale.mjs` sale a 150.
+
+Sabotata, una riga per volta, su una copia (`APP=/percorso/copia.html`): **20** controlli togliendo la
+coda, **24** con `chiusiSiMuovono` sempre falso, **8** leggendo le date dalla voce in memoria invece
+che dalla fotografia, **8** togliendo il filtro alla fotografia, **4** rimettendo la sola regex al
+posto di `giornoFamigliaValido` — e sono tutti e quattro il 30 febbraio, perché `'abc'` lo prende
+anche la regex: è esattamente il buco —, **7** rimettendo il bivio che ignora «Al», **4** rimettendo
+«Negli anni chiusi resta …» al posto di «L'importo degli anni chiusi resta …», più quelli che si
+accendono di rimbalzo sullo stacco (19 e 11 per le due righe della regola dell'anno).
+
+Quei sette del bivio su «Al» si accendono **solo** qui: su `testStaccoAnnoInCorso` sono **zero**,
+perché lì la voce con «Al» dentro l'anno comincia anche dentro l'anno e casca nel ramo senza stacco,
+dove l'etichetta non la legge nessuno. È la misura del perché serviva una prova nuova.
+
+**Una prova che muore non misura.** `testDateCambiate.mjs`, lanciata contro la versione pubblicata,
+cascava in un `click` non protetto su un tasto che lì non esiste: 30 secondi di attesa, poi morta, e
+quattro sezioni non giravano mai — quindi il numero dichiarato non si otteneva. Adesso tutti i tocchi
+delle due prove passano da un aiutante che guarda come guarda un dito (esistere, non essere `hidden`,
+occupare un rettangolo), **segna il rosso e tira dritto**. Rimisurato: sulla versione prima di tutta
+questa storia si accendono **40** controlli, e **15** su quella prima delle correzioni della revisione.
 
 Il difetto è emerso perché una **prova** lo inchiodava invece di scoprirlo: `testQuandoVale.mjs`
 controllava che il riquadro promettesse «il conguaglio degli anni già passati non si muove», ma il
 suo scenario sposta anche «Dal» — pretendeva la promessa proprio nel caso in cui è falsa, e passava
 perché il testo mentiva. Il verde non si guarda, si guarda il rosso: quella riga è diventata rossa
 solo correggendo la frase.
+
+**Due silenzi preesistenti, dichiarati e non corretti qui.** Il più grosso: se «Dal» viene portato nel
+**futuro** insieme all'importo, il riquadro non compare affatto e gli anni chiusi si muovono lo stesso
+— misurato, `budgetAnno('2026')` e `budgetAnno('2025')` da 4.538 a 3.151 — perché la guardia
+`voceCopreIlPassato` guarda solo il «Dal» nuovo. Succede **con dati sani**, viene dalla v201 e la
+guardia non è stata toccata qui; a coprirlo c'è solo la riga fissa sotto i campi, riscritta in questa
+versione. La correzione vera è far scattare la guardia anche sulla fotografia. Il secondo, minore:
+dopo il 19 ottobre, su una voce senza «Dal» che finisce il 15 dicembre, il ramo scelto è quello giusto
+— avverte invece di rassicurare — ma la parola «solo» in «vale solo su giorni già passati» è falsa, le
+restano due mesi.
 
 **Difetto preesistente dichiarato e non corretto qui**: a 320 px il terzo tasto del riquadro finisce
 sotto la barra di navigazione fissa (`barra-basso`, da 503 px) e ci si arriva scorrendo. Succedeva
@@ -305,11 +364,19 @@ da 3.169,00 a 4.556,00. È un **silenzio**, non una bugia — e sulle versioni p
 promessa sbagliata, quindi è comunque meglio di prima. Succede solo con un archivio corrotto, quindi
 resta **dichiarato e non corretto**.
 
-**Da provare su iPhone** (Playwright è Chromium): l'andata a capo di «Vale su tutto il 2027» su
-Safari iOS, il riquadro col testo nuovo a 320 px — è il più alto dei quattro casi, 534 px. E, dalla
-strada del **gesto**, dove il terzo tasto dice «Lascia l'importo com'era» e a 320 px va a capo, il
-riquadro arriva a **550 px**: su uno schermo da 568 ci sta per 9 px, su Safari iOS quei 9 px
-possono non esserci.
+**Un caso resta fuori dai 568 px, dichiarato**: ramo con la coda, «Al» dentro l'anno, **dalla sola
+strada del gesto**, il riquadro è alto **570 px** e `scrollIntoView` lo centra da −1 a 569. I 20 px in
+più sono strutturali — con lo stacco già passato e «Al» dentro l'anno il tasto va su due righe a 320 px
+anche con l'etichetta corta — e quello che sborda sono **2 px di imbottitura gialla**, uno sopra e uno
+sotto: nessuna parola e nessun bersaglio, i tre tasti stanno tutti dentro lo schermo e l'ultimo
+finisce a 556. L'unica leva misurata sarebbe togliere «giorni già fatti compresi», che è la frase per
+cui il riquadro esiste: non si tocca.
+
+**Da provare su iPhone** (Playwright è Chromium): l'andata a capo dell'etichetta su due righe su
+Safari iOS, e le altezze a 320 px — 534 px il riquadro col testo nuovo dai tasti normali (17 → 551),
+550 px dalla strada del **gesto**, dove il terzo tasto dice «Lascia l'importo com'era» e va a capo
+(9 → 559). Su iPhone il carattere di sistema è un altro, quindi **i 2 px di imbottitura fuori possono
+diventare di più**.
 
 ## Versione 203 — il budget dell'anno nuovo, proposto sui conti dell'anno che finisce
 
