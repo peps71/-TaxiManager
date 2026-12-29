@@ -20887,6 +20887,15 @@
                          anni». Da blocco finiva su una riga tutta sua, sopra il titolo. -->
                     <summary class="cursor-pointer select-none text-sm font-black text-indigo-900">Prepara il budget del ${esc(p.annoNuovo)} sui conti del ${esc(p.anno)}
                         <span class="block text-[11px] font-bold text-gray-500 leading-relaxed mt-0.5">
+                            <!-- Dalla v204 questo primo ramo non si vede piu': l'anno di
+                                 partenza e' annoStaccoVoce() - 1, quindi o e' un anno chiuso
+                                 (quota 1) o e' quello in corso oltre il 19 ottobre (quota
+                                 >= 0,8); abbastanzaAvanti e' sempre vero. Resta come rete,
+                                 perche' se un giorno la soglia o il conto dello stacco
+                                 cambiano e' meglio una frase che spiega che una proposta
+                                 fatta su mezzo anno di spese. La frase gemella in
+                                 fraseMotivoBudgetNuovo si vede ancora, chiedendo la proposta
+                                 per l'anno in corso. -->
                             ${!p.abbastanzaAvanti
                                 ? `Il ${esc(p.anno)} è ancora troppo indietro: la proposta arriva da fine ottobre`
                                 : (p.daCambiare

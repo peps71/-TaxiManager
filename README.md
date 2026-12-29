@@ -216,6 +216,28 @@ chiesto. Se il budget l'ha già fatto, tutte le righe dicono «già impostata» 
 il pannello diventa una fotografia di quello che ha deciso. (La 203 qui sotto dice «a marzo non si
 propone niente»: valeva per quella versione, non più per questa.)
 
+Prova: `testStaccoAnnoInCorso.mjs` nuova, **210 controlli**. Il primo è quello che vale da solo
+tutta la prova: quattro sdoppiamenti di fila e, dopo ognuno, `conguaglioAnno` del 2025 e del 2026
+identico **riga per riga** (budget, maturato, speso, movimenti, differenza, giorni coperti), più
+`budgetAnno`, `budgetDelGiorno` e `costoGiornata` di otto giorni sparsi — e gli anni di destinazione
+che invece **si muovono**, se no «non cambia niente» sarebbe vero per il motivo sbagliato. Il confine
+del 19 ottobre è misurato camminando sui giorni, non dedotto: il 18/10/2027 la quota è 0,79726 e lo
+stacco è ancora il 2027, il 19 è 0,8 tonda e passa al 2028 (nel bisestile 2028 ribalta lo stesso
+giorno). `testBudgetAnni.mjs` sale a 59 controlli e `testBudgetProposta.mjs` a 186: le cinque
+asserzioni che inchiodavano la regola vecchia non sono state cancellate ma **portate sul divieto che
+resta** (sdoppiare a un anno chiuso), col verso opposto aggiunto.
+
+Sabotata quattro volte, una per volta, su una copia (`APP=/percorso/copia.html`), col modo accanto al
+numero perché i conteggi dipendono da come si sabota: **22** controlli riportando `annoStaccoVoce()`
+alla riga della v203, **25** togliendo da `annoStaccoDellaVoce` la riga che guarda `dataInizio`, **10**
+rimettendo il paletto di `sdoppiaVoceFissa` su «1° gennaio già passato», **3** togliendo la guardia
+finale da `voceAncoraInCorso` — e sono proprio i tre che distinguono il testo che avverte da quello
+che rassicura, cioè il caso del 1° novembre.
+
+Il ramo «Il 2027 è ancora troppo indietro» nel sommario del pannello **non si vede più**: con lo
+stacco nuovo l'anno di partenza è sempre abbastanza avanti. Non è stato tolto — resta come rete, con
+un commento che dice perché, nel caso un giorno la soglia cambi.
+
 **Da provare su iPhone** (Playwright è Chromium): l'andata a capo di «Vale su tutto il 2027» su
 Safari iOS, il riquadro col testo nuovo a 320 px — è il più alto dei quattro casi, 490 px.
 

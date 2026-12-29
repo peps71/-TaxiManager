@@ -20,8 +20,11 @@
 //     stesso - la stessa cifra contata due volte.
 //  4. Due omonime con periodi diversi si salvano, due sovrapposte no: sarebbero
 //     il budget raddoppiato in quei giorni.
-//  5. Lo sdoppiamento all'indietro - un 1° gennaio gia' passato - e' rifiutato,
-//     perche' sarebbe esattamente il difetto da correggere.
+//  5. Lo sdoppiamento a un anno GIA' CHIUSO e' rifiutato, perche' sarebbe
+//     esattamente il difetto da correggere. (Fino alla v203 il paletto era
+//     «un 1° gennaio gia' passato», e vietava anche l'anno in corso: la
+//     v204 l'ha stretto al solo caso che fa danno, e qui si controlla
+//     tutt'e due i versi - il 2025 no, il 2026 si'.)
 // Piu': una scadenza sola nel calendario del 2027, il menu delle spese che non
 // ripete il nome, il rinomino che segue la gemella, e la voce chiusa che a
 // video finisce nel pieghevole «Voci di altri anni» con l'anno scritto.
@@ -314,12 +317,18 @@ c('e sul disco il nome vecchio e\' ancora li\'', doppione.suDisco.filter(n => n 
 c('la scheda resta aperta per correggere', doppione.schedaAperta === 'radio', doppione.schedaAperta);
 
 // ============================================================
-// 5. LO SDOPPIAMENTO ALL'INDIETRO E' RIFIUTATO
+// 5. A UN ANNO GIA' CHIUSO NON SI TORNA
+//    Dalla v204 il paletto non e' piu' «un 1° gennaio gia' passato» - quello
+//    vietava anche l'anno in corso, cioe' proprio quello che serve: chi si
+//    dimenticava di fare il budget il 1° gennaio se lo ritrovava rimandato di
+//    dodici mesi - ma «un anno gia' chiuso», che e' l'unico caso che fa danno:
+//    riscriverebbe un conguaglio gia' letto. Con l'orologio al 28/12/2026
+//    l'anno chiuso e' il 2025, e il 2026 invece si sdoppia (vedi sotto).
 // ============================================================
 console.log('\n--- 5. indietro non si va ---');
 await semina(SPESE_2026);
 const indietro = await p.evaluate(() => {
-  const esito = sdoppiaVoceFissa('assic', 2026, 1500);
+  const esito = sdoppiaVoceFissa('assic', 2025, 1500);
   return {
     esito: esito,
     toast: (document.getElementById('toast') || {}).innerText || '',
@@ -327,10 +336,20 @@ const indietro = await p.evaluate(() => {
   };
 });
 console.log('  indietro:', JSON.stringify(indietro));
-c('sdoppiare su un 1° gennaio già passato non si fa', indietro.esito === null, indietro.esito);
-c('e lo dice', /può valere solo da un 1° gennaio futuro/.test(indietro.toast), indietro.toast);
+c('sdoppiare a un anno già chiuso non si fa', indietro.esito === null, indietro.esito);
+c('e lo dice, nominando l\'anno e il conguaglio che non si tocca',
+  /Il 2025 è un anno già chiuso e il suo conguaglio non si tocca: il budget nuovo può valere dal 1° gennaio 2026 in avanti/.test(indietro.toast), indietro.toast);
 c('non e\' nata nessuna gemella e l\'importo e\' quello di prima',
   JSON.stringify(indietro.voci) === JSON.stringify(['assic|1387|', 'radio|3151|']), indietro.voci);
+// E l'altro verso del paletto, che e' la richiesta della v204: il 1° gennaio
+// dell'ANNO IN CORSO si sdoppia eccome, e la voce vecchia si chiude al 31/12
+// dell'anno prima - l'anno chiuso resta congelato lo stesso.
+const inCorso = await p.evaluate(() => {
+  const n = sdoppiaVoceFissa('assic', 2026, 1500);
+  return n ? [n.importo, n.dataInizio, (window.vociFisse || []).find(v => v.slug === 'assic').dataFine] : null;
+});
+c('mentre il 1° gennaio dell\'anno IN CORSO si sdoppia, e la vecchia si chiude al 31/12/2025',
+  !!inCorso && inCorso[0] === 1500 && inCorso[1] === '2026-01-01' && inCorso[2] === '2025-12-31', inCorso);
 
 // ============================================================
 // 6. UNA SCADENZA SOLA, UN NOME SOLO NEL MENU
