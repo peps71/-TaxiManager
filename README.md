@@ -150,6 +150,150 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 205 — la data spostata nel futuro non porta più via gli anni chiusi in silenzio
+
+Chiesto dal titolare dopo la 204, scegliendolo da una lista di difetti dichiarati: «parti con la data
+spostata nel futuro». Era il più grosso rimasto di questa famiglia, viene dalla **v201** ed era sul
+suo telefono.
+
+**Il difetto.** Nella scheda di una voce, cambiando nella stessa apertura l'importo **e** portando
+«Dal» a oggi o più avanti, il riquadro «da quando vale questo importo» **non compariva affatto**, e
+intanto la voce usciva dagli anni chiusi. Misurato al 15/06/2027, assicurazione «sempre» a 1.387 €
+portata a 1.500 con «Dal» al 01/07/2027: il budget del **2026 e del 2025 passava da 4.538,00 a
+3.151,00 €** senza una parola. Con dati sani, non con un archivio corrotto.
+
+**Perché il paletto sbagliava.** `voceCopreIlPassato(dal)` ragionava così: una voce che comincia oggi
+o più avanti non ha una previsione vecchia da difendere, quindi cambiarle l'importo non può toccare
+un anno chiuso. Vero — **per l'importo**. Quello che non guardava è che il **periodo di prima** poteva
+coprirli: spostando «Dal» in avanti la voce esce dagli anni chiusi, e quelli cambiano.
+
+**Il discriminante non è l'orologio, è la fotografia**, e la differenza è misurata: con «Dal» portato
+a **ieri** il paletto lasciava già passare e il riquadro usciva, con lo stesso identico danno ai conti.
+Legando la correzione a «la data è nel futuro» si sarebbe ottenuto che il 14 giugno avverte e il 15 no,
+per la stessa cosa. È legata invece a «il periodo prima entrava negli anni chiusi e adesso non ci entra
+più», confrontando il tratto di periodo che pesa sugli anni chiusi con quello **fotografato
+all'apertura** della scheda (`pezzoNegliAnniChiusi`, `window.dalVocePrima`/`alVocePrima`, tutta roba
+già in casa dalla 204: nessuna funzione nuova). Così i due giorni dicono la stessa cosa.
+
+**Le parole, e qui il titolare ha deciso due volte.** Il testo che sarebbe uscito era quello della 204
+per il caso vicino, e non mentiva, ma era incompleto: «fino al 31/12/2027 resta 1.387,00 €», letta
+all'indietro, fa credere che negli anni chiusi la voce valga ancora 1.387, mentre da luglio in giù
+**sparisce**. E la coda diceva che gli anni chiusi «si muovono», non che si svuotano. Messo davanti
+alla scelta, ha chiesto di correggere le parole **in tutt'e due i casi** — quello nuovo e quello già
+nella 204 — perché due frasi diverse per lo stesso danno sarebbero state peggio di nessuna correzione.
+Quando la voce esce dagli anni chiusi, adesso si legge:
+
+> «Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Dal 1° gennaio 2028 vale 1.500,00 €. **Negli anni
+> chiusi questa voce non vale più niente**: hai cambiato anche le date, e le date questi tasti non le
+> decidono. Rimetti «Dal» e «Al» com'erano.
+
+La frase sta **dentro la coda**, che è l'unico pezzo appeso a tutt'e quattro i rami: così la stessa
+parola arriva dappertutto per costruzione, e non c'è modo che due rami raccontino il danno
+diversamente. Il pezzo azionabile — «Rimetti «Dal» e «Al» com'erano» — resta identico parola per
+parola; sparisce solo «gli anni chiusi si muovono lo stesso», cioè proprio la mezza verità. Dove invece
+le date si muovono ma la voce **resta** negli anni chiusi, la coda è ancora quella della 204, carattere
+per carattere: lì «si muovono» è giusto.
+
+**Lo spazio.** A 320 px, dove sta il paletto dei 534 px, la modifica **guadagna**: il riquadro del ramo
+2 in uscita scende da 532 a **466 px** (548 → 482 dalla strada del gesto) perché cadono insieme la
+clausola fuorviante e una riga del tasto di mezzo — 44 px dalla prima, 22 dal secondo, rimessi a mano
+uno per volta su due copie separate; il ramo 4 in uscita da 482 a 460; il ramo 3 resta a
+504; e i casi «resta» e «date ferme» sono **identici** alla 204, al pixel. Ma non guadagna dappertutto,
+e va detto: a **390 px**, cioè un iPhone normale e non il caso stretto, la coda nuova è 12 caratteri più
+lunga di quella vecchia e sul **solo ramo 3** aggiunge una riga, da 394 a **416 px** su uno schermo alto
+844. Non sborda e non tocca nessun limite, ma non è un guadagno netto: è un guadagno dove serviva.
+
+**E il tasto di mezzo.** «Era sbagliato: correggi anche gli anni chiusi» in questo caso prometteva
+l'opposto di quello che fa: non li corregge, li svuota. Nel solo caso «uscita» diventa **«Cambia
+l'importo di questa voce»**, che non è una parola nuova — è già quella che il riquadro usa nel ramo
+dove di anni chiusi non ce n'è da smuovere. A 320 px il tasto passa da **tre righe a due** (88 → 66 px);
+a 390 px l'etichetta vecchia ci stava già in due righe e il tasto non cambia.
+
+Quei 66 px valgono **solo a 320 px**, e chi li legge come un guadagno buono dappertutto si sbaglia di
+tre volte: a 390 px la clausola occupa una riga sola invece di due e il tasto non cambia, così il ramo 2
+scende di **22 px** in tutto (402 → 380). È scritto nel commento della prova, con le misure accanto.
+
+**Quello che i tre tasti fanno davvero**, misurato uno per uno, partendo da 4.538,00 € in tutti gli
+anni:
+
+| tasto | 2025 | 2026 | 2027 | 2028 |
+| --- | --- | --- | --- | --- |
+| «Vale dal 1° gennaio 2028» | 3.151,00 | 3.151,00 | 3.850,20 | 4.651,00 |
+| «Cambia l'importo di questa voce» | 3.151,00 | 3.151,00 | 3.907,16 | 4.651,00 |
+| «Lascia stare» | 4.538,00 | 4.538,00 | 4.538,00 | 4.538,00 |
+
+**Il riquadro avverte, non impedisce**, e va detto chiaro invece di lasciarlo intendere: i tre tasti
+decidono dell'importo, le date le salva comunque `leggiVociFisse()`, da cui passano sia
+`salvaModificheVociFisse` sia `sdoppiaVoceFissa`. «Lascia stare» non scrive niente **adesso**
+— misurato, l'impronta del `localStorage` resta identica al byte — ma «Dal» resta nel campo e cade
+dentro al salvataggio successivo. L'unica strada per non muovere gli anni chiusi è quella che la coda
+indica: rimettere «Dal» com'era. Impedire lo spostamento sarebbe stato togliere una funzione, e non è
+stato chiesto.
+
+**Nell'anno in corso cala anche il 2027** (da 4.538,00 a 3.850,20 €, perché perde gennaio-giugno) e il
+riquadro non lo dice. Ci sarebbe stato — «Anche il 2027 cala» costava una riga su un riquadro che a
+320 px ne aveva appena liberate tre — ma il titolare ha scelto di no: quel calo è la conseguenza che ha appena
+chiesto lui scrivendo «Dal 1° luglio», mentre gli anni chiusi sono l'unica cosa che non ha chiesto, ed
+è per loro che il riquadro esiste. Due fatti nello stesso avviso si leggono in due colpi d'occhio
+invece che in uno.
+
+**Le prove.** `prove/testDalNelFuturo.mjs` è nuova, **128 controlli**, e gli importi li legge **a
+video** — il nodo «4.538,00 € nel 2027» della schermata Budget, con l'anno cambiato dal menu a tendina
+vero, non chiamando le funzioni dei conti. Copre il caso del titolare parola per parola, i tre tasti uno
+per uno coi numeri della tabella qui sopra, il confine camminato (oggi **e** ieri, che è la misura del
+perché il discriminante non è l'orologio), «Dal» e «Al» tutt'e due nel futuro, il periodo rovesciato, il
+1° gennaio, il 20 ottobre, la strada del gesto, e i **tre casi in cui la domanda non deve arrivare**
+(voce appena creata, nessuna fotografia, voce che gli anni chiusi non li copriva). In più una sezione a
+320 px in chiaro e in scuro sul riquadro del caso nuovo: è l'unico posto dove la frase nuova si legge,
+e un riquadro che compare solo dopo un tocco non lo incontrano né `sbordo.mjs` né `testScuro.mjs`.
+Lanciata contro la v204 pubblicata segna **37 `***`** e arriva in fondo.
+
+`prove/testDateCambiate.mjs` passa da 170 a **179 controlli**: la costante della coda è diventata due
+(`CODA_RESTA` e `CODA_USCITA`), e adesso ogni ramo pretende **la sua frase e l'assenza dell'altra**, in
+tutt'e due i versi, più l'assenza della clausola caduta per espressione regolare. Un bivio sbagliato si
+accende da tutt'e due le parti invece che per metà.
+
+**Gli otto sabotaggi**, rimessi a mano su copie, col modo accanto al numero perché i numeri dipendono da
+come si sabota — `***` accesi in `testDalNelFuturo` / `testDateCambiate`: il paletto riportato a
+`if (!voceCopreIlPassato(dal)) return false` (il difetto vero) **36/0**; `uscitaDagliChiusi` sempre vero
+4/23; tolto `pezzoPrima !== ''` 2/2; tolto il filtro `typeof … === 'string'` sulla fotografia 2/0;
+`dal >= oggiISO()` al posto del confronto fra i pezzi 5/10; la coda nuova riportata a quella della 204
+11/8; l'etichetta del tasto di mezzo rimessa com'era 4/1; il ramo 2 che si riprende «; fino al … resta …»
+9/2. I due sabotaggi sulla fotografia all'inizio accendevano **un controllo solo** a testa: i due casi
+del «niente domanda» adesso misurano anche la conseguenza (senza fotografia la modifica dev'entrare lo
+stesso), e sono 2 ciascuno.
+
+E un nono, che è il contrario di un sabotaggio: simulando la **correzione** del difetto preesistente qui
+sotto — le date controllate sui campi prima che `leggiVociFisse()` riscriva la memoria — la prova resta
+**verde**, 0 `***`, e la riga che stampa il numero a video passa da sola da «3.151,00 (memoria sporca)» a
+«4.538,00 (memoria pulita)». Serve a questo: il giorno che quel difetto si corregge, la prova non deve
+accusare la correzione. Nella v204 è successo l'opposto — una prova pretendeva una rassicurazione falsa
+e passava proprio perché il testo mentiva — e due controlli di questo giro, che per come erano scritti
+non potevano accendersi mai, sono stati tolti invece che lasciati a fare numero.
+
+**Dichiarati e non corretti qui**, per scelta: se sposta **solo** le date senza toccare l'importo il
+riquadro non compare — quel riquadro parla dell'importo, e a coprirlo c'è la riga fissa sotto i campi,
+«Spostando «Dal» o «Al», invece, gli anni chiusi si muovono» — ed è il silenzio più grosso rimasto di
+questa famiglia; nel ramo della voce che copre solo giorni passati resta «la previsione di quegli
+anni», che di fretta si può scambiare per «gli anni chiusi», e correggerlo richiederebbe una
+condizione in più su una frase che vale anche nei casi normali; e il caso al contrario — «Dal»
+portato all'indietro, con la voce che negli anni chiusi **entra** dove prima non c'era — tiene la coda
+generica della 204, perché la richiesta era una frase, non tre.
+
+E in quello stesso ramo la coda nuova, letta di fila, suona come una contraddizione: «vale solo su
+giorni già passati … negli anni chiusi non vale più niente». Ci si arriva **solo** col periodo
+rovesciato, dove il salvataggio è comunque rifiutato, ed è il prezzo di avere una frase sola invece di
+quattro.
+
+**Un difetto preesistente trovato scrivendo la prova, dichiarato e non corretto** perché non nasce qui.
+Col periodo rovesciato («Dal» dopo «Al») il salvataggio viene rifiutato e **sul disco non cambia
+niente**, ma in memoria sì: `leggiVociFisse()` riscrive `window.vociFisse` *prima* che
+`salvaModificheVociFisse` controlli le date, e il rifiuto arriva dopo. Finché la schermata non si
+ridisegna non si vede; al primo ridisegno — basta cambiare anno con la tendina — a video compare
+**3.151,00 € dove sul disco ci sono 4.538,00**. Riaperta l'app torna giusto, e la prova lo verifica
+ricaricando davvero la pagina. Misurato anche sulla **v204 pubblicata**, dove allo stesso punto ci si
+arriva da «Salva il budget» con le date rovesciate: disco pulito, memoria sporca.
+
 ## Versione 204 — il budget dell'anno in corso si imposta quando capita
 
 La 203 aveva una trappola, e l'ha trovata lui: «Se il 1° gennaio mi dimentico di fare il budget per
@@ -342,7 +486,8 @@ solo correggendo la frase.
 — misurato, `budgetAnno('2026')` e `budgetAnno('2025')` da 4.538 a 3.151 — perché la guardia
 `voceCopreIlPassato` guarda solo il «Dal» nuovo. Succede **con dati sani**, viene dalla v201 e la
 guardia non è stata toccata qui; a coprirlo c'è solo la riga fissa sotto i campi, riscritta in questa
-versione. La correzione vera è far scattare la guardia anche sulla fotografia. Il secondo, minore:
+versione. **Corretto nella v205**, che è la sezione qui sopra: la guardia guarda anche la fotografia.
+Il secondo, minore:
 dopo il 19 ottobre, su una voce senza «Dal» che finisce il 15 dicembre, il ramo scelto è quello giusto
 — avverte invece di rassicurare — ma la parola «solo» in «vale solo su giorni già passati» è falsa, le
 restano due mesi.
