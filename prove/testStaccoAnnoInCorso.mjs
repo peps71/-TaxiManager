@@ -36,10 +36,15 @@
 // voce nata a marzo fatto DAI TASTI VERI (C), il divieto che resta - un anno
 // gia' chiuso, con il messaggio nuovo e niente scritto sul disco (D), le
 // parole a video, compreso il 1° gennaio dove la frase nuova NON deve
-// comparire (E), la voce senza dataInizio che finisce a dicembre dopo il 19
-// ottobre, dove il testo deve AVVERTIRE e non rassicurare (F), il pannello
-// della proposta il 2 gennaio e a marzo (G), e il disegno a 320, 390 e 1280
-// px, chiaro e scuro (H).
+// comparire (E), le due voci che dopo il 19 ottobre non hanno stacco ma
+// coprono anni chiusi - quella senza dataInizio e quella nata nel 2020 - dove
+// il testo deve AVVERTIRE e non rassicurare (F e 7bis), il pannello della
+// proposta il 2 gennaio e a marzo (G), e il disegno a 320, 390 e 1280 px,
+// chiaro e scuro (H).
+// La frase in coda al testo quando nella stessa apertura cambiano anche le
+// date non si misura qui ma in prove/testDateCambiate.mjs: li' ci sono i
+// quattro rami, la non-regressione carattere per carattere e il falso positivo
+// dell'istantanea dal Cloud.
 // Chromium non e' Safari: le misure di H valgono per il disegno, il tastierino
 // e lo zoom di Safari vanno visti sull'iPhone vero.
 import { fileURLToPath } from 'node:url';
@@ -386,12 +391,33 @@ console.log('\n--- 3. (B) lo stacco di ogni singola voce ---');
   const storta = await p.evaluate(() => {
     const campo = document.getElementById('cf-imp-storta');
     const scheda = campo && campo.closest('div.border-2');
+    const t = document.getElementById('cf-quando-stacco-storta');
     return { c: !!scheda, testo: scheda ? scheda.innerText.replace(/\s+/g, ' ') : '',
-             stacco: !!document.getElementById('cf-quando-stacco-storta'),
+             // IL TASTO DELLO STACCO SI CERCA PER «hidden», NON PER ASSENZA.
+             // Dalla revisione della v204 rigaVoceFissa lo emette sempre, con
+             // «hidden» quando uno stacco non c'e': le date si cambiano dentro
+             // la scheda gia' aperta - basta svuotare «Al» - e chiediDaQuandoVale
+             // deve poterlo mostrare, non crearlo. Prima, cambiando le date a
+             // scheda aperta, il tasto non poteva piu' comparire e il riquadro
+             // prometteva meno di quello che poi faceva. Cercarlo per assenza
+             // misurerebbe il markup di ieri.
+             stacco: !!t, nascosto: !!t && t.classList.contains('hidden'),
+             rettangoli: t ? t.getClientRects().length : -1,
              pagina: /NaN|undefined|Infinity/.test(document.body.innerText) };
   });
   c('la scheda di una voce con la data storta si disegna lo stesso', storta.c);
-  c('senza il tasto dello stacco, che verrebbe rifiutato', storta.c && !storta.stacco);
+  c('il tasto dello stacco c\'e\' nel markup, come su ogni voce', storta.stacco, storta);
+  c('ma e\' nascosto, perche\' quello stacco verrebbe rifiutato', storta.nascosto, storta);
+  c('e non occupa nemmeno un rettangolo: a video non c\'e\'', storta.rettangoli === 0, storta);
+  // La classe non basta: quello che conta e' che il dito non lo prenda. Si
+  // prova a premerlo davvero, come lo premerebbe Playwright a nome di un dito,
+  // e il tocco deve non arrivare mai - e sul disco non deve cambiare niente.
+  const primaDelTocco = await impronta(p);
+  let premibile = true;
+  try { await p.locator('#cf-quando-stacco-storta').click({ timeout: 1500 }); }
+  catch (e) { premibile = false; }
+  c('e NON risponde al tocco: premerlo non si puo\'', !premibile);
+  c('e sul disco non e\' cambiato niente', (await impronta(p)) === primaDelTocco);
   c('e a video non compare NaN da nessuna parte', !storta.pagina && !/NaN/.test(storta.testo), storta.testo.slice(0, 200));
   await ctx.close();
 }
@@ -616,6 +642,46 @@ console.log('\n--- 7. (F) «sempre» che finisce il 15/12/2027, al 1° novembre 
   await ctx.close();
 }
 
+// 7bis. LA GUARDIA «dal >= il 1° gennaio dell'anno in corso», DA SOLA
+//    La condizione del ramo di novembre e' tre pezzi: niente stacco, non
+//    ancora finita, E «dal» dentro l'anno in corso. Il caso qui sopra ha
+//    dataInizio vuota, e con la guardia sabotata in «&& !!dal» una stringa
+//    vuota resta falsa: il sabotaggio non si vedeva, e 210 controlli su 210
+//    passavano. Serve una voce che COMINCIA dentro un anno chiuso: li' la
+//    guardia e' l'unica cosa che tiene lontano il testo che rassicura, e
+//    «sta tutta dentro il 2020» su una voce che paga ancora nel 2027 sarebbe
+//    la bugia peggiore delle quattro.
+console.log('\n--- 7bis. (F) una voce nata nel 2020 che finisce il 15/12/2027 ---');
+{
+  const { p, ctx } = await apri({ quando: '2027-11-01T11:00:00Z' });
+  const VOCI_G = VOCI.map(v => v.slug === 'assic' ? Object.assign({}, v, { dataInizio: '2020-01-01', dataFine: '2027-12-15' }) : v);
+  await semina(p, VOCI_G, SPESE, '2027');
+  c('al 01/11/2027 nemmeno questa ha uno stacco',
+    (await p.evaluate(() => annoStaccoDellaVoce({ dataInizio: '2020-01-01', dataFine: '2027-12-15' }))) === 0);
+  if (await apriScheda(p, 'Assicurazione auto')) {
+    await battiImporto(p, 'assic', '1500');
+    await premiFatto(p, 'assic');
+    const q = await domanda(p, 'assic');
+    console.log('  testo: ' + (q && q.testo));
+    c('il tasto dello stacco non si vede', !!q && !q.tasti.some(t => t.id === 'cf-quando-stacco-assic'), q && q.tasti);
+    c('IL TESTO AVVERTE anche qui: «vale solo su giorni già passati»',
+      !!q && /Questa voce vale solo su giorni già passati/.test(q.testo), q && q.testo);
+    c('e NON dice «sta tutta dentro il 2020», che e\' la bugia che la guardia impedisce',
+      !!q && !/sta tutta dentro/.test(q.testo), q && q.testo);
+    c('e nessuna coda sulle date: nessuno le ha toccate',
+      !!q && !/Hai cambiato anche le date/.test(q.testo), q && q.testo);
+    // E anche qui si misura che l'avvertenza non e' decorazione.
+    const prima = await anniChiusi(p);
+    await p.click('#cf-quando-anche-assic');
+    await p.waitForTimeout(600);
+    const dopo = await anniChiusi(p);
+    c('premendo il tasto gli anni chiusi cambiano davvero',
+      JSON.stringify(dopo.a2026.righe) !== JSON.stringify(prima.a2026.righe),
+      { prima: prima.a2026.righe.map(r => [r.slug, r.budget]), dopo: dopo.a2026.righe.map(r => [r.slug, r.budget]) });
+  }
+  await ctx.close();
+}
+
 // ============================================================
 // 8. G. IL PANNELLO DELLA PROPOSTA, IL 2 GENNAIO E A MARZO
 //    E' la conseguenza piu' visibile per il titolare: il 2 gennaio il
@@ -751,6 +817,9 @@ const misura = (p, slug) => p.evaluate((s) => {
   return {
     alto: Math.round(box.height), largo: Math.round(box.width),
     sbordoPagina: Math.round(box.right - document.documentElement.clientWidth),
+    // Dove comincia la barra fissa in basso: serve a stampare, accanto alle
+    // altezze, quali tasti le finiscono sotto (vedi il commento in 9bis).
+    barra: (() => { const b3 = document.getElementById('barra-basso'); return b3 ? Math.round(b3.getBoundingClientRect().top) : null; })(),
     tasti: tasti.map(t => {
       const bb = t.getBoundingClientRect();
       return { testo: t.textContent.trim().slice(0, 28), alto: Math.round(bb.height), largo: Math.round(bb.width),
@@ -822,8 +891,19 @@ console.log('\n--- 9bis. (H) l\'altezza dei quattro casi, e i tasti sullo scherm
     altezze.push([caso.nome, m.alto]);
     // scrollIntoView l'ha gia' fatto chiediDaQuandoVale: quello che si guarda
     // e' dove sono finiti i tasti, non dove si e' fermata la pagina.
-    c(`a 320x568, «${caso.nome}»: i tasti stanno tutti nello schermo`,
+    // QUESTO CONTROLLO GUARDA LA FINESTRA, NON LA BARRA IN BASSO, e va letto
+    // sapendolo. A 320x568 la barra fissa «barra-basso» comincia a 503 px, e
+    // l'ultimo tasto le finisce sotto: il dito non ci arriva senza scorrere.
+    // E' un difetto PREESISTENTE, dichiarato nella PR della v204 e da non
+    // correggere qui - ma scritto qui perche' una prova che sembra guardare e
+    // non guarda e' peggio di nessuna prova. Quali tasti caschino sotto la
+    // barra si stampa qui sotto, cosi' chi legge l'uscita lo vede invece di
+    // crederlo coperto; chi un giorno lo correggera' cambi questo controllo in
+    // «fondoY <= m.barra».
+    c(`a 320x568, «${caso.nome}»: i tasti stanno tutti nello schermo (NON sotto la barra: vedi il commento)`,
       m.tasti.length >= 2 && m.tasti.every(t => t.cima >= 0 && t.fondoY <= 568), { tasti: m.tasti.map(t => [t.cima, t.fondoY]), alto: m.alto });
+    const sottoLaBarra = m.tasti.filter(t => m.barra !== null && t.fondoY > m.barra).map(t => t.testo);
+    if (sottoLaBarra.length) console.log(`    (difetto preesistente, non corretto qui: la barra comincia a ${m.barra} e sotto ci finisce ` + JSON.stringify(sottoLaBarra) + ')');
   }
   console.log('  altezze: ' + JSON.stringify(altezze));
   c('il riquadro col testo nuovo e\' il piu\' alto dei quattro',

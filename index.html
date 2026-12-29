@@ -19411,6 +19411,8 @@
             // dalla voce aperta un momento fa non sono suoi.
             window.nomeVocePrima = '';
             window.importoVocePrima = null;
+            window.dalVocePrima = null;
+            window.alVocePrima = null;
             window.domandaQuandoVale = null;
             window.voceFissaInModifica = elenco[elenco.length - 1].slug;
             renderContent();
@@ -19587,7 +19589,15 @@
             // davanti - e quello resta vietato.
             const annoOggi = parseInt(oggiISO().slice(0, 4), 10);
             if (anno < annoOggi) {
-                showToast(`Il ${anno} è un anno già chiuso e il suo conguaglio non si tocca: il budget nuovo può valere dal 1° gennaio ${annoOggi} in avanti.`);
+                // Il paletto della regola e' l'anno in corso, ma dopo il 19
+                // ottobre i tasti offrono solo l'anno prossimo: dire «dal 1°
+                // gennaio di quest'anno» e basta manderebbe a cercare un tasto
+                // che non c'e' piu'. Quando i due anni non coincidono si
+                // nominano tutt'e due, la regola e quello che l'app offre
+                // davvero adesso - che e' lo stesso stacco di annoStaccoVoce().
+                const offerto = annoStaccoVoce();
+                showToast(`Il ${anno} è un anno già chiuso e il suo conguaglio non si tocca: il budget nuovo può valere dal 1° gennaio ${annoOggi} in avanti`
+                    + (offerto > annoOggi ? `, e da qui si riparte dal 1° gennaio ${offerto}: il ${annoOggi} è ormai quasi finito.` : '.'));
                 return null;
             }
 
@@ -19651,6 +19661,8 @@
                 window.voceFissaInModifica = null;
                 window.nomeVocePrima = null;
                 window.importoVocePrima = null;
+                window.dalVocePrima = null;
+                window.alVocePrima = null;
                 window.domandaQuandoVale = null;
             }
             showToast(`«${nome}»: ${formatCurrency(importoPrima)} fino al ${ggMmAaaa(vecchia.dataFine)}, ${formatCurrency(importo)} dal ${ggMmAaaa(inizioNuovo)}.`);
@@ -19842,6 +19854,23 @@
             // i conguagli degli anni gia' passati, e al salvataggio serve per
             // chiedere da quando vale quello nuovo invece di riscriverli.
             window.importoVocePrima = v ? importoDi(v.importo) : null;
+            // E il periodo di adesso, per un motivo vicino: i tre tasti della
+            // domanda decidono dell'importo, le date no - quelle leggiVociFisse()
+            // le salva comunque - e spostare «Dal» o «Al» muove da solo il
+            // conguaglio degli anni chiusi. Fotografato qui e non letto dalla
+            // voce al momento della domanda perche' un'istantanea dal Cloud puo'
+            // riscrivere la voce a scheda aperta (i campi a video li difende
+            // formConDatiNonSalvati, la voce in memoria no): un periodo mai
+            // toccato sembrerebbe cambiato. Stessa ragione dell'importo.
+            // Si fotografa come la legge il campo, non come sta in archivio: un
+            // <input type="date"> con dentro una data illeggibile mostra vuoto,
+            // e allora anche la fotografia dev'essere vuota. Se no, su un
+            // archivio con una data storta, la domanda accuserebbe il titolare
+            // di aver cambiato una data che non ha mai toccato - e «rimettila
+            // com'era» non sarebbe nemmeno una cosa che puo' fare.
+            const comeLoLeggeIlCampo = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? String(d) : '';
+            window.dalVocePrima = v ? comeLoLeggeIlCampo(v.dataInizio) : null;
+            window.alVocePrima = v ? comeLoLeggeIlCampo(v.dataFine) : null;
             window.domandaQuandoVale = null;
             window.voceFissaInModifica = slug;
             renderContent();
@@ -19866,6 +19895,24 @@
         // difendere: di giorni suoi gia' passati non ne ha nemmeno uno.
         function voceCopreIlPassato(dal) {
             return !(dal && dal >= oggiISO());
+        }
+
+        // IL PEZZO DI PERIODO CHE PESA SUGLI ANNI CHIUSI
+        // Di un periodo, agli anni gia' chiusi interessa solo il tratto che sta
+        // prima del 1 gennaio di quest'anno: quello che viene dopo e' l'anno in
+        // corso, giorni ancora da fare. Qui il periodo si riduce a quel tratto e
+        // si scrive come una stringa sola, cosi' due periodi si confrontano con
+        // un «===» e basta. Stringa vuota: negli anni chiusi non entra affatto.
+        // Le date vuote sono estremi larghissimi, non «niente»: una voce che
+        // vale «sempre» copre anche il 2019, ed e' il caso da cui nasce tutto
+        // questo. Date rovesciate (al prima di dal) danno un tratto vuoto: il
+        // messaggio giusto per quelle lo dice salvaModificheVociFisse.
+        function pezzoNegliAnniChiusi(dal, al) {
+            const fineChiusi = `${parseInt(oggiISO().slice(0, 4), 10) - 1}-12-31`;
+            const da = String(dal || '') || '0000-01-01';
+            const a = String(al || '') || '9999-12-31';
+            const fine = a < fineChiusi ? a : fineChiusi;
+            return da > fine ? '' : `${da}|${fine}`;
         }
 
         function nascondiDomandaQuandoVale(slug) {
@@ -19915,13 +19962,15 @@
             const al = (document.getElementById('cf-al-' + slug) || {}).value || '';
             const anno = annoStaccoDellaVoce({ dataInizio: dal, dataFine: al });
             const fineVecchia = `${anno - 1}-12-31`;
-            // Il tasto dello stacco c'e' solo se uno stacco c'e' davvero: su
-            // una voce gia' chiusa prima non ci sarebbe niente da sdoppiare. Il
-            // testo segue il tasto, cosi' non promette un'azione che non c'e',
-            // e l'anno sull'etichetta si riscrive qui: le date possono essere
-            // cambiate da quando la scheda e' stata disegnata.
+            // «C'e' uno stacco» lo dice l'ANNO, non la presenza del tasto:
+            // rigaVoceFissa il tasto lo emette sempre, nascosto, proprio
+            // perche' le date cambiano nella scheda aperta e al disegno lo
+            // stacco poteva non esserci. Guardando l'elemento, una voce
+            // diventata sdoppiabile dopo restava senza stacco. Qui si decide e
+            // basta: il testo segue, cosi' non promette un'azione che non c'e',
+            // e sull'etichetta si riscrive l'anno di adesso.
+            const sdoppiabile = anno > 0;
             const tastoStacco = document.getElementById('cf-quando-stacco-' + slug);
-            const sdoppiabile = !!tastoStacco && anno > 0;
             if (tastoStacco) tastoStacco.classList.toggle('hidden', !sdoppiabile);
             // Lo stacco dell'anno in corso puo' essere gia' passato: a giugno
             // 2027 «Vale dal 1° gennaio 2027» e' una data vecchia di sei mesi e
@@ -19931,29 +19980,78 @@
             // stesso di giorni gia' fatti non ce n'e' nemmeno uno, quindi quel
             // giorno vale ancora il testo di sempre: confronto stretto.
             const staccoPassato = sdoppiabile && `${anno}-01-01` < oggiISO();
-            if (sdoppiabile) tastoStacco.textContent = staccoPassato ? `Vale su tutto il ${anno}` : `Vale dal 1° gennaio ${anno}`;
+            if (tastoStacco && sdoppiabile) tastoStacco.textContent = staccoPassato ? `Vale su tutto il ${anno}` : `Vale dal 1° gennaio ${anno}`;
             // Senza stacco cascano qui due voci diverse. Una e' finita dentro un
             // anno chiuso, e allora «vale solo su giorni gia' passati» e' vero.
             // L'altra comincia e finisce dentro l'anno in corso: lo stacco non
             // c'e' perche' al 1 gennaio dopo la voce non esiste piu', ma giorni
             // suoi da fare ce ne sono ancora e nessun anno chiuso e' in ballo.
-            // Quando lo stacco manca una dataFine c'e' sempre - e' lei a
-            // impedirlo - e l'anno da nominare e' quello di «dal», con oggi come
-            // rete se il campo fosse vuoto. Che «dal» stia dentro l'anno in
-            // corso va chiesto, non dato per scontato: dopo il 19 ottobre lo
-            // stacco e' gia' quello dell'anno prossimo, e allora anche una voce
-            // che vale «sempre» ma finisce il 31/12 resta senza stacco pur
-            // coprendo anni chiusi - li' «sta tutta dentro l'anno» sarebbe falso
-            // proprio nel verso che rassicura.
-            const annoVoce = (dal || oggiISO()).slice(0, 4);
+            // A impedire lo stacco e' quasi sempre «Al», ma non c'e' da farci
+            // conto: adesso che il tasto sta li' comunque, a dire di no e'
+            // annoStaccoDellaVoce, che torna 0 anche quando le date non danno
+            // un anno leggibile - e li' una dataFine puo' non esserci affatto.
+            // Percio' il ramo si sceglie guardando le date, una per una, e
+            // l'anno da nominare si ricava da «dal». Che «dal» stia dentro
+            // l'anno in corso va chiesto e non dato per scontato: dopo il 19
+            // ottobre lo stacco e' gia' quello dell'anno prossimo, e allora
+            // anche una voce che vale «sempre» ma finisce il 31/12 resta senza
+            // stacco pur coprendo anni chiusi - li' «sta tutta dentro l'anno»
+            // sarebbe falso proprio nel verso che rassicura.
+            // Niente rete con oggi su «dal» vuoto: annoVoce si legge solo nel
+            // ramo voceAncoraInCorso, che un «dal» dentro l'anno in corso lo
+            // pretende gia' - con il campo vuoto quel ramo non si prende, e una
+            // rete che non scatta mai fa solo credere a un caso che non c'e'.
+            const annoVoce = dal.slice(0, 4);
             const voceAncoraInCorso = !sdoppiabile && (!al || al >= oggiISO()) && dal >= `${oggiISO().slice(0, 4)}-01-01`;
-            testo.textContent = sdoppiabile
+            // E SE NELLA STESSA APERTURA SONO CAMBIATE ANCHE LE DATE?
+            // Allora il riquadro, che esiste apposta per promettere che gli anni
+            // chiusi non si muovono, promette il falso: i tre tasti decidono
+            // dell'importo, ma «Dal» e «Al» li salva comunque leggiVociFisse() -
+            // da cui passano sia salvaModificheVociFisse sia sdoppiaVoceFissa -
+            // e in quegli anni la voce finisce per valere su un pezzo di tempo
+            // diverso. Misurato: assicurazione «sempre» a 1.387, «Dal» spostato
+            // al 1 giugno 2026 e importo a 1.500, e budgetAnno('2026') passa da
+            // 1.387,00 a 813,20 (sette mesi su dodici). Il numero e' GIUSTO - il
+            // titolare ha appena detto che la voce comincia a giugno - e non si
+            // tocca: a essere sbagliata era solo la rassicurazione.
+            // Si confronta soltanto il tratto che pesa sugli anni chiusi: se le
+            // date si muovono dentro l'anno in corso, o tutte e due oltre, quegli
+            // anni restano fermi davvero e qui non c'e' niente da dire.
+            // Il confronto e' con le date FOTOGRAFATE all'apertura (vedi
+            // apriVoceFissa), non con quelle della voce in memoria, che
+            // un'istantanea dal Cloud puo' aver riscritto sotto i campi. Senza
+            // fotografia - scheda mai aperta da li' - non si inventa niente.
+            const dalPrima = window.dalVocePrima;
+            const alPrima = window.alVocePrima;
+            const chiusiSiMuovono = typeof dalPrima === 'string' && typeof alPrima === 'string'
+                && pezzoNegliAnniChiusi(dal, al) !== pezzoNegliAnniChiusi(dalPrima, alPrima);
+            // Non e' un divieto ed e' una scelta legittima: si dice come stanno
+            // le cose e si dice anche come tornare indietro, se non la si
+            // voleva. Il periodo non lo nomina nessuno dei quattro rami qui
+            // sotto, percio' la frase si aggiunge in coda a tutti e quattro.
+            const periodoCambiato = chiusiSiMuovono
+                ? ` Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com'erano.`
+                : '';
+            // Rami 1 e 2: quando la coda c'e', dal testo sparisce la promessa
+            // sugli anni chiusi. Prima si leggeva «gli anni chiusi non si
+            // muovono» e due righe sotto «si muovono lo stesso»: stesso verbo,
+            // due volte, in due versi opposti. A video ne deve restare uno
+            // solo, detto una volta, e il posto giusto e' la coda, che sa anche
+            // perche' si muovono. Il confine non si perde: lo dicono gia' «Il
+            // 1° gennaio ... e' gia' passato» e «fino al ...». Senza date
+            // cambiate i quattro testi restano quelli della v204, lettera per
+            // lettera: li' la promessa e' vera e una prova la controlla.
+            testo.textContent = (sdoppiabile
                 ? (staccoPassato
-                    ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Il 1° gennaio ${anno} è già passato: ${formatCurrency(nuovo)} vale su tutto il ${anno}, giorni già fatti compresi, e il conguaglio del ${anno} cambia. Fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e gli anni chiusi non si muovono.`
-                    : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Dal 1° gennaio ${anno} vale ${formatCurrency(nuovo)}; fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e il conguaglio degli anni già passati non si muove.`)
+                    ? (chiusiSiMuovono
+                        ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Il 1° gennaio ${anno} è già passato: ${formatCurrency(nuovo)} vale su tutto il ${anno}, giorni già fatti compresi. Negli anni chiusi resta ${formatCurrency(prima)}.`
+                        : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Il 1° gennaio ${anno} è già passato: ${formatCurrency(nuovo)} vale su tutto il ${anno}, giorni già fatti compresi, e il conguaglio del ${anno} cambia. Fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e gli anni chiusi non si muovono.`)
+                    : (chiusiSiMuovono
+                        ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Dal 1° gennaio ${anno} vale ${formatCurrency(nuovo)}; fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}.`
+                        : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Dal 1° gennaio ${anno} vale ${formatCurrency(nuovo)}; fino al ${ggMmAaaa(fineVecchia)} resta ${formatCurrency(prima)}, e il conguaglio degli anni già passati non si muove.`))
                 : (voceAncoraInCorso
                     ? `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Questa voce sta tutta dentro il ${annoVoce}: non c'è un 1° gennaio dove dividerla, quindi il nuovo importo vale su tutto il suo periodo e il conguaglio del ${annoVoce} cambia.`
-                    : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Questa voce vale solo su giorni già passati: cambiarle l'importo cambia la previsione di quegli anni e il conguaglio che ne esce.`);
+                    : `«${nome}»: da ${formatCurrency(prima)} a ${formatCurrency(nuovo)}. Questa voce vale solo su giorni già passati: cambiarle l'importo cambia la previsione di quegli anni e il conguaglio che ne esce.`)) + periodoCambiato;
             // Il tasto di mezzo accusa di un errore di battitura («era
             // sbagliato») perche' di solito smuove un anno chiuso. Sulla voce
             // tutta dentro l'anno in corso non c'e' nessun anno chiuso da
@@ -20071,6 +20169,8 @@
                 window.voceFissaInModifica = null;
                 window.nomeVocePrima = null;
                 window.importoVocePrima = null;
+                window.dalVocePrima = null;
+                window.alVocePrima = null;
                 window.domandaQuandoVale = null;
                 renderContent();
                 if (gemelle) showToast(`Rinominato anche il budget ${gemelle === 1 ? "dell'altro periodo" : 'degli altri periodi'}: è la stessa spesa.`);
@@ -20220,8 +20320,18 @@
             // Lo stacco possibile per questa voce lo dice annoStaccoDellaVoce,
             // che tiene conto anche di quando la voce comincia: il tasto non
             // deve promettere un'azione che poi verrebbe rifiutata. Zero vuol
-            // dire che uno stacco non c'e'. L'anno sull'etichetta lo riscrive
-            // chiediDaQuandoVale, se intanto le date sono cambiate.
+            // dire che uno stacco non c'e'.
+            // IL TASTO DELLO STACCO SI EMETTE SEMPRE, con «hidden» quando qui
+            // uno stacco non c'e': le date si cambiano dentro la scheda gia'
+            // aperta - basta svuotare «Al» perche' una voce che finiva dentro
+            // l'anno ne abbia uno - e chiediDaQuandoVale sa mostrarlo e
+            // nasconderlo, non crearlo. Emettendolo solo quando serviva al
+            // disegno, una voce diventata sdoppiabile dopo restava senza tasto
+            // e il testo le prometteva di valere «su tutto il suo periodo»
+            // mentre l'importo nuovo sarebbe andato avanti anno dopo anno.
+            // Cosi' «c'e' lo stacco» lo decide un posto solo: chiediDaQuandoVale,
+            // che riscrive anche l'anno sull'etichetta se intanto le date sono
+            // cambiate.
             const annoStacco = annoStaccoDellaVoce(v);
             const sdoppiabile = annoStacco > 0;
             // Stesso bivio di chiediDaQuandoVale, se no l'etichetta salterebbe
@@ -20290,16 +20400,24 @@
                         </label>
                     </div>
 
+                    <!-- Questo avviso sta sotto «Dal» e «Al», e li' la vecchia
+                         coda «la previsione degli anni chiusi resta com'e'» -
+                         vera, perche' parlava dell'importo - si leggeva come
+                         «qualunque cosa tocchi qui gli anni chiusi sono al
+                         sicuro»: la stessa promessa falsa che il riquadro ha
+                         appena smesso di fare, solo detta prima. Si riscrive
+                         invece di allungarla: a 320 px una riga in piu' la
+                         pagherebbe ogni scheda aperta, anche quando le date
+                         non le tocca nessuno. -->
                     <p class="text-[11px] font-medium text-gray-400 leading-relaxed">
-                        Se cambi l'importo ti chiedo da quando vale: la previsione degli anni chiusi resta com'è.
+                        Se cambi l'importo ti chiedo da quando vale. Spostando «Dal» o «Al», invece, gli anni chiusi si muovono.
                     </p>
 
                     <div id="cf-quando-${esc(v.slug)}" role="alert" class="hidden riquadro-tinto tinta-gialla chiama rounded-xl p-3 space-y-2">
                         <p id="cf-quando-testo-${esc(v.slug)}" class="text-sm font-bold text-yellow-900 leading-relaxed"></p>
                         <div class="flex flex-col gap-2">
-                            ${sdoppiabile ? `
-                                <button type="button" id="cf-quando-stacco-${esc(v.slug)}" onclick="rispondiQuandoVale('dalPrimoGennaio')"
-                                        class="w-full bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-2.5 px-4 rounded-lg text-sm">${staccoPassato ? `Vale su tutto il ${esc(annoStacco)}` : `Vale dal 1° gennaio ${esc(annoStacco)}`}</button>` : ''}
+                            <button type="button" id="cf-quando-stacco-${esc(v.slug)}" onclick="rispondiQuandoVale('dalPrimoGennaio')"
+                                    class="w-full bg-gray-900 hover:bg-gray-800 text-yellow-400 font-bold py-2.5 px-4 rounded-lg text-sm ${sdoppiabile ? '' : 'hidden'}">${staccoPassato ? `Vale su tutto il ${esc(annoStacco)}` : `Vale dal 1° gennaio ${esc(annoStacco)}`}</button>
                             <button type="button" id="cf-quando-anche-${esc(v.slug)}" onclick="rispondiQuandoVale('anchePassato')"
                                     class="w-full bg-white hover:bg-yellow-50 border border-yellow-200 text-yellow-900 font-bold py-2.5 px-4 rounded-lg text-sm">Era sbagliato: correggi anche gli anni chiusi</button>
                             <button type="button" id="cf-quando-niente-${esc(v.slug)}" onclick="rispondiQuandoVale('lasciaStare')"
@@ -20879,6 +20997,17 @@
             // previsione di adesso, cambiata dove la proposta la cambia», e
             // quando ce ne sono va detto invece di lasciarlo intendere.
             const fuoriConto = p.righe.filter(r => r.motivo === 'gemella' || r.motivo === 'finita').length;
+            // DALLA v204 QUESTO PANNELLO PUO' IMPOSTARE L'ANNO IN CORSO: a
+            // marzo, a giugno, lo stacco e' ancora il 1 gennaio di quest'anno,
+            // che e' gia' passato. Li' non si prepara un anno che deve venire,
+            // si riscrivono anche i mesi gia' fatti e il conguaglio dell'anno
+            // cambia - e il riquadro «da quando vale», sulla stessa identica
+            // azione, lo dice per primo. Senza dirlo anche qui le due schermate
+            // raccontavano la stessa cosa in modo diverso.
+            // Il bivio e' lo STESSO del riquadro, confronto stretto compreso: il
+            // 1 gennaio di giorni gia' fatti non ce n'e' nemmeno uno, e dire
+            // «e' gia' passato» proprio quel giorno sarebbe falso.
+            const annoNuovoInCorso = `${p.annoNuovo}-01-01` < oggiISO();
 
             return `
                 <details class="riquadro-tinto tinta-indaco chiama rounded-xl p-4 space-y-3" ${apertoPieghevole('budget-nuovo', false) ? 'open' : ''} ontoggle="ricordaPieghevole('budget-nuovo', this.open)">
@@ -20893,9 +21022,12 @@
                                  >= 0,8); abbastanzaAvanti e' sempre vero. Resta come rete,
                                  perche' se un giorno la soglia o il conto dello stacco
                                  cambiano e' meglio una frase che spiega che una proposta
-                                 fatta su mezzo anno di spese. La frase gemella in
-                                 fraseMotivoBudgetNuovo si vede ancora, chiedendo la proposta
-                                 per l'anno in corso. -->
+                                 fatta su mezzo anno di spese. Stessa sorte per la frase
+                                 gemella in fraseMotivoBudgetNuovo, il motivo «annoCorto»:
+                                 tutt'e due i chiamanti di propostaBudgetProssimoAnno ricavano
+                                 l'anno da annoStaccoVoce(), quindi dall'interfaccia non ci si
+                                 arriva piu' - si vede solo chiamando la funzione a mano, come
+                                 fa la prova. Anche quel ramo resta, e per lo stesso motivo. -->
                             ${!p.abbastanzaAvanti
                                 ? `Il ${esc(p.anno)} è ancora troppo indietro: la proposta arriva da fine ottobre`
                                 : (p.daCambiare
@@ -20969,7 +21101,9 @@
                             Finché non tocchi il tasto non viene salvato niente. Ogni voce che cambia si sdoppia: quella di
                             adesso si chiude al 31/12/${esc(p.anno)} con l'importo che ha oggi — <strong>il budget e il
                             conguaglio del ${esc(p.anno)} non si muovono di un centesimo</strong> — e dal 1° gennaio ne nasce
-                            una uguale, stesso nome, con l'importo nuovo.
+                            una uguale, stesso nome, con l'importo nuovo.${annoNuovoInCorso ? ` Il 1° gennaio ${esc(p.annoNuovo)} è
+                            già passato: l'importo nuovo vale su tutto il ${esc(p.annoNuovo)}, <strong>giorni già fatti
+                            compresi</strong>, e il conguaglio del ${esc(p.annoNuovo)} cambia; gli anni chiusi no.` : ''}
                         </p>` : `
                         <p class="text-[11px] font-medium text-indigo-500 leading-relaxed">
                             Non c'è niente da applicare: le cifre qui sopra sono solo da guardare, e il budget del
@@ -21127,9 +21261,17 @@
             // Se non e' andata nessuna, il messaggio di sdoppiaVoceFissa dice
             // gia' il perche' - ed e' piu' utile del nostro: si lascia quello.
             if (!fatte) return;
+            // Stessa cosa del pannello, nel messaggio che resta a video:
+            // impostando l'anno in corso si riscrivono anche i giorni gia'
+            // fatti. Le parole sono quelle del riquadro «da quando vale» -
+            // «giorni gia' fatti», «anni chiusi» - perche' una parola sola
+            // voglia dire una cosa sola in tutt'e tre i posti.
+            const annoNuovoInCorso = `${nuovo}-01-01` < oggiISO();
             showToast(`Budget ${nuovo} impostato su ${fatte} ${fatte === 1 ? 'voce' : 'voci'}.`
                 + (rifiutate.length ? ` Su «${rifiutate.join('», «')}» non è andata: prova da quella voce.` : '')
-                + ` Il ${nuovo - 1} non si è mosso.`);
+                + (annoNuovoInCorso
+                    ? ` Vale su tutto il ${nuovo}, giorni già fatti compresi, e il conguaglio del ${nuovo} cambia. Gli anni chiusi no: il ${nuovo - 1} non si è mosso.`
+                    : ` Il ${nuovo - 1} non si è mosso.`));
         }
 
         function sezioneBudgetFissi() {

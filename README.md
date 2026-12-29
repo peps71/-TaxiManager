@@ -216,7 +216,7 @@ chiesto. Se il budget l'ha già fatto, tutte le righe dicono «già impostata» 
 il pannello diventa una fotografia di quello che ha deciso. (La 203 qui sotto dice «a marzo non si
 propone niente»: valeva per quella versione, non più per questa.)
 
-Prova: `testStaccoAnnoInCorso.mjs` nuova, **210 controlli**. Il primo è quello che vale da solo
+Prova: `testStaccoAnnoInCorso.mjs` nuova, **222 controlli**. Il primo è quello che vale da solo
 tutta la prova: quattro sdoppiamenti di fila e, dopo ognuno, `conguaglioAnno` del 2025 e del 2026
 identico **riga per riga** (budget, maturato, speso, movimenti, differenza, giorni coperti), più
 `budgetAnno`, `budgetDelGiorno` e `costoGiornata` di otto giorni sparsi — e gli anni di destinazione
@@ -227,19 +227,89 @@ giorno). `testBudgetAnni.mjs` sale a 59 controlli e `testBudgetProposta.mjs` a 1
 asserzioni che inchiodavano la regola vecchia non sono state cancellate ma **portate sul divieto che
 resta** (sdoppiare a un anno chiuso), col verso opposto aggiunto.
 
-Sabotata quattro volte, una per volta, su una copia (`APP=/percorso/copia.html`), col modo accanto al
+Sabotata cinque volte, una per volta, su una copia (`APP=/percorso/copia.html`), col modo accanto al
 numero perché i conteggi dipendono da come si sabota: **22** controlli riportando `annoStaccoVoce()`
 alla riga della v203, **25** togliendo da `annoStaccoDellaVoce` la riga che guarda `dataInizio`, **10**
-rimettendo il paletto di `sdoppiaVoceFissa` su «1° gennaio già passato», **3** togliendo la guardia
-finale da `voceAncoraInCorso` — e sono proprio i tre che distinguono il testo che avverte da quello
-che rassicura, cioè il caso del 1° novembre.
+rimettendo il paletto di `sdoppiaVoceFissa` su «1° gennaio già passato» (condizione e messaggio; 8
+con la sola condizione), **5** togliendo la guardia finale da `voceAncoraInCorso` — che è il caso del
+1° novembre — e **2** allentando quella stessa guardia in `&& !!dal`. Gli ultimi due numeri sono
+cresciuti da 3 e da 0 per un caso aggiunto in revisione: una voce nata nel **2020** che finisce il
+15/12/2027, dove senza la guardia il riquadro direbbe «sta tutta dentro il 2020» di una voce che
+copre due anni chiusi. Con la guardia solo allentata, prima, non se ne accorgeva nessuno.
 
 Il ramo «Il 2027 è ancora troppo indietro» nel sommario del pannello **non si vede più**: con lo
 stacco nuovo l'anno di partenza è sempre abbastanza avanti. Non è stato tolto — resta come rete, con
 un commento che dice perché, nel caso un giorno la soglia cambi.
 
+### La rassicurazione falsa quando cambiano anche le date
+
+Difetto **preesistente** — c'è dalla v201, quindi era già pubblicato — trovato in revisione e corretto
+qui con l'autorizzazione del titolare. Se nella **stessa apertura** della scheda cambia la data «Dal»
+o «Al» **e** l'importo, il riquadro prometteva «gli anni chiusi non si muovono» e invece si
+muovevano: `budgetAnno('2026')` passava da 1.387,00 a 813,20.
+
+**Il numero però è giusto**, ed è il motivo per cui la correzione è solo di parole: dire che
+l'assicurazione comincia il 1° giugno 2026 significa che nel 2026 vale sette mesi su dodici, e 813,20
+è il conto esatto. Impedire il cambio di data, annullarlo o «congelare» quel numero sarebbe stato
+togliere una funzione. Sbagliata era la frase, su esattamente la cosa per cui quel riquadro esiste.
+
+Causa: `sdoppiaVoceFissa` parte da `leggiVociFisse()`, che rilegge i campi delle date e le salva
+insieme allo sdoppiamento. Il riquadro ragionava sull'importo e non si accorgeva del periodo.
+
+**È il terzo inganno della stessa famiglia in questa scheda**, e stavolta è stato misurato prima di
+scrivere: `applicaSnapshotArchivio` aggiorna la voce in memoria anche a scheda aperta — quello che
+`formConDatiNonSalvati()` difende è il *ridisegno*, non la voce — mentre i campi a video restano
+quelli battuti. Leggendo `v.dataInizio` l'app avrebbe accusato il titolare di aver cambiato una data
+che non aveva toccato. Perciò le date si **fotografano all'apertura**, come l'importo
+(`window.dalVocePrima`/`alVocePrima`), e si azzerano nei tre posti dove si azzerano le altre.
+
+Le parole: la coda nuova dice «Hai cambiato anche le date, e le date questi tasti non le decidono:
+gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com'erano». **Non** dice «qualunque tasto
+tu prema», che su «Lascia stare» sarebbe falsa nell'istante in cui la si legge: quel tasto non scrive
+niente: il periodo cade al salvataggio dopo. E nei due rami dello stacco la rassicurazione cambia
+oggetto — «Negli anni chiusi resta 1.387,00 €» invece di «non si muovono» — così a video il verbo
+«muoversi» compare **una volta sola**: prima la schermata diceva «gli anni chiusi non si muovono» e
+due righe sotto «si muovono lo stesso». Accorciando, il riquadro a 320 px è sceso da 710 px (su uno
+schermo da 568: le prime righe non si vedevano) a 534.
+
+Prova: `testDateCambiate.mjs` nuova, **112 controlli**, orologio fermo al 15/06/2027 — l'unica data in
+cui i quattro rami del testo esistono tutti insieme. Il controllo che vale di più non è la coda nuova
+ma la **non-regressione**: con le date ferme i quattro testi sono identici **carattere per carattere**
+a quelli della v204, letti dalla versione vera e non da una copia di lavoro, perché il caso di tutti i
+giorni è «cambio solo una cifra» e doveva restare intatto. `testQuandoVale.mjs` sale a 150.
+Sabotata cinque volte: **15** controlli togliendo la coda, **18** con `chiusiSiMuovono` sempre falso,
+**2** leggendo le date dalla voce in memoria invece che dalla fotografia (sono esattamente i due del
+falso positivo dell'istantanea), **4** prendendo la fotografia dall'archivio invece che come la legge
+il campo, più quelli che si accendono di rimbalzo sullo stacco.
+
+Il difetto è emerso perché una **prova** lo inchiodava invece di scoprirlo: `testQuandoVale.mjs`
+controllava che il riquadro promettesse «il conguaglio degli anni già passati non si muove», ma il
+suo scenario sposta anche «Dal» — pretendeva la promessa proprio nel caso in cui è falsa, e passava
+perché il testo mentiva. Il verde non si guarda, si guarda il rosso: quella riga è diventata rossa
+solo correggendo la frase.
+
+**Difetto preesistente dichiarato e non corretto qui**: a 320 px il terzo tasto del riquadro finisce
+sotto la barra di navigazione fissa (`barra-basso`, da 503 px) e ci si arriva scorrendo. Succedeva
+già prima e non si risolve accorciando il testo — perché i tre tasti stiano sopra la barra con
+`scrollIntoView({block:'center'})` il riquadro dovrebbe stare in 438 px. Il controllo «i tasti stanno
+tutti nello schermo» guarda la **finestra**, non la barra: sembra coprirlo e non lo copre, ed è
+scritto nel commento della prova perché nessuno ci si fidi.
+
+**La data illeggibile in archivio.** Con una `dataInizio` che non è una data (`'abc'`, per dire) il
+campo a video mostra **vuoto**, mentre in archivio c'è ancora `'abc'`: letta così, la coda sarebbe
+comparsa a chi ha toccato **solo** l'importo, e «Rimetti «Dal» e «Al» com'erano» non è nemmeno una
+cosa che si possa fare. Perciò la fotografia si prende **come la legge il campo** — una data non ISO
+si fotografa vuota. Quello che resta, dichiarato: in quel caso la coda non compare e salvando la voce
+si prende comunque gli anni chiusi, perché `'abc'` diventa `''`: misurato, `budgetAnno('2026')` passa
+da 3.169,00 a 4.556,00. È un **silenzio**, non una bugia — e sulle versioni pubblicate lì c'era la
+promessa sbagliata, quindi è comunque meglio di prima. Succede solo con un archivio corrotto, quindi
+resta **dichiarato e non corretto**.
+
 **Da provare su iPhone** (Playwright è Chromium): l'andata a capo di «Vale su tutto il 2027» su
-Safari iOS, il riquadro col testo nuovo a 320 px — è il più alto dei quattro casi, 490 px.
+Safari iOS, il riquadro col testo nuovo a 320 px — è il più alto dei quattro casi, 534 px. E, dalla
+strada del **gesto**, dove il terzo tasto dice «Lascia l'importo com'era» e a 320 px va a capo, il
+riquadro arriva a **550 px**: su uno schermo da 568 ci sta per 9 px, su Safari iOS quei 9 px
+possono non esserci.
 
 ## Versione 203 — il budget dell'anno nuovo, proposto sui conti dell'anno che finisce
 
