@@ -27,6 +27,19 @@
 // chiusi resta 1.387,00 €»), cosi' a video il verbo «muoversi» compare una
 // volta sola e non in due versi opposti.
 //
+// LA v205 SDOPPIA QUELLA FRASE, e questa prova la segue nei due versi. Quando
+// il tratto che pesava sugli anni chiusi non si sposta ma SPARISCE - «Dal»
+// portato oltre il 31/12 dell'anno scorso - quegli anni non «si muovono»: si
+// svuotano, e li' dentro la voce non vale piu' niente. In quel caso la coda
+// diventa «Negli anni chiusi questa voce non vale più niente: ...», dal ramo
+// dello stacco da venire cade «; fino al 31/12/2027 resta 1.387,00 €» (vero,
+// ma letto all'indietro dice il falso degli anni chiusi) e il tasto di mezzo si
+// chiama «Cambia l'importo di questa voce», perche' li' non corregge: azzera.
+// I due casi stanno distinti nel campo «coda» di RAMI, e ogni ramo pretende la
+// sua frase E l'assenza dell'altra. Il caso nuovo - «Dal» portato a OGGI o piu'
+// avanti, dove fino alla v204 il riquadro non compariva affatto - ha una prova
+// tutta sua: prove/testDalNelFuturo.mjs.
+//
 // QUELLO CHE QUESTA PROVA INCHIODA, in ordine di quanto vale:
 //  3. LA NON-REGRESSIONE, che e' il controllo piu' importante: con le date
 //     FERME i quattro testi sono identici CARATTERE PER CARATTERE a quelli
@@ -232,21 +245,37 @@ const RAMI = [
   { nome: '1. stacco gia\' passato («Vale su tutto il 2027»)',
     slug: 'assic', nomeVoce: 'Assicurazione auto', batti: { importo: '1500', dal: '2026-06-01' },
     segno: 'Il 1° gennaio 2027 è già passato', tastoStacco: 'Vale su tutto il 2027',
+    coda: 'resta', tastoMezzo: 'Era sbagliato: correggi anche gli anni chiusi',
     atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Il 1° gennaio 2027 è già passato: vale su tutto il 2027, giorni già fatti compresi. L\'importo degli anni chiusi resta 1.387,00 €. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' },
   { nome: '2. stacco ancora da venire («Vale dal 1° gennaio 2028»)',
     slug: 'assic', nomeVoce: 'Assicurazione auto', batti: { importo: '1500', dal: '2027-03-01' },
     segno: 'Dal 1° gennaio 2028 vale 1.500,00 €', tastoStacco: 'Vale dal 1° gennaio 2028',
-    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Dal 1° gennaio 2028 vale 1.500,00 €; fino al 31/12/2027 resta 1.387,00 €. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' },
+    coda: 'uscita', tastoMezzo: 'Cambia l\'importo di questa voce',
+    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Dal 1° gennaio 2028 vale 1.500,00 €. Negli anni chiusi questa voce non vale più niente: hai cambiato anche le date, e le date questi tasti non le decidono. Rimetti «Dal» e «Al» com\'erano.' },
   { nome: '3. tutta dentro l\'anno in corso (nessuno stacco)',
     slug: 'assic', nomeVoce: 'Assicurazione auto', batti: { importo: '1500', dal: '2027-03-01', al: '2027-10-31' },
     segno: 'Questa voce sta tutta dentro il 2027', tastoStacco: null,
-    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Questa voce sta tutta dentro il 2027: non c\'è un 1° gennaio dove dividerla, quindi il nuovo importo vale su tutto il suo periodo e il conguaglio del 2027 cambia. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' },
+    coda: 'uscita', tastoMezzo: 'Cambia l\'importo di questa voce',
+    atteso: '«Assicurazione auto»: da 1.387,00 € a 1.500,00 €. Questa voce sta tutta dentro il 2027: non c\'è un 1° gennaio dove dividerla, quindi il nuovo importo vale su tutto il suo periodo e il conguaglio del 2027 cambia. Negli anni chiusi questa voce non vale più niente: hai cambiato anche le date, e le date questi tasti non le decidono. Rimetti «Dal» e «Al» com\'erano.' },
   { nome: '4. solo su giorni gia\' passati',
     slug: 'telepass', nomeVoce: 'Telepass', batti: { importo: '5', al: '2026-08-31' },
     segno: 'Questa voce vale solo su giorni già passati', tastoStacco: null,
+    coda: 'resta', tastoMezzo: 'Era sbagliato: correggi anche gli anni chiusi',
     atteso: '«Telepass»: da 3,00 € a 5,00 €. Questa voce vale solo su giorni già passati: cambiarle l\'importo cambia la previsione di quegli anni e il conguaglio che ne esce. Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.' }
 ];
-const CODA = 'Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.';
+// LE DUE CODE. Dalla v205 la frase si sdoppia, perche' il danno e' di due
+// specie e la v204 ne raccontava una sola. Finche' il tratto che pesava sugli
+// anni chiusi si SPOSTA ma resta («Dal» da vuoto al 1° giugno 2026) quegli anni
+// si muovono davvero, e vale la frase della v204. Quando invece il tratto
+// SPARISCE - «Dal» portato oltre il 31/12 dell'anno scorso - gli anni chiusi
+// non si muovono: si svuotano, e la voce li' dentro non vale piu' niente
+// (misurato, archivio a due voci: budgetAnno('2026') e budgetAnno('2025') da
+// 4.538,00 a 3.151,00 €, cioe' i 1.387 dell'assicurazione spariti). «Si
+// muovono lo stesso», letta all'indietro, lasciava credere che qualcosa
+// restasse. Il pezzo azionabile e' identico parola per parola nelle due:
+// il gesto da fare e' lo stesso.
+const CODA_RESTA = 'Hai cambiato anche le date, e le date questi tasti non le decidono: gli anni chiusi si muovono lo stesso. Rimetti «Dal» e «Al» com\'erano.';
+const CODA_USCITA = 'Negli anni chiusi questa voce non vale più niente: hai cambiato anche le date, e le date questi tasti non le decidono. Rimetti «Dal» e «Al» com\'erano.';
 
 // ============================================================
 // 1. I QUATTRO RAMI CON LE DATE CAMBIATE
@@ -270,12 +299,37 @@ console.log('\n--- 1. i quattro rami con le date cambiate ---');
     // IL CONTROLLO MECCANICO: la contraddizione non si puo' nemmeno scrivere.
     c(`${ramo.nome}: NIENTE «non si muovono» ne' «non si muove» nel testo`,
       !/non si muovono/.test(q.testo) && !/non si muove/.test(q.testo), q.testo);
-    c(`${ramo.nome}: la frase c'e', parola per parola`,
-      q.testo.includes('gli anni chiusi si muovono lo stesso'), q.testo);
+    // E DEV'ESSERE LA CODA GIUSTA DELLE DUE, non una qualsiasi: le due frasi
+    // dicono cose diverse e scambiate sarebbero tutt'e due false. Si pretende
+    // quella che tocca e si pretende che l'ALTRA non ci sia, cosi' un bivio
+    // sbagliato si accende da tutt'e due le parti invece di passare per meta'.
+    const miaCoda = ramo.coda === 'uscita' ? CODA_USCITA : CODA_RESTA;
+    const altraCoda = ramo.coda === 'uscita' ? CODA_RESTA : CODA_USCITA;
+    c(`${ramo.nome}: la frase e' quella del caso «${ramo.coda}», parola per parola`,
+      q.testo.includes(ramo.coda === 'uscita'
+        ? 'Negli anni chiusi questa voce non vale più niente'
+        : 'gli anni chiusi si muovono lo stesso'), q.testo);
+    c(`${ramo.nome}: e NON c'e' quella dell'altro caso`,
+      !q.testo.includes(ramo.coda === 'uscita'
+        ? 'gli anni chiusi si muovono lo stesso'
+        : 'Negli anni chiusi questa voce non vale più niente')
+      && !q.testo.includes(altraCoda), q.testo);
     c(`${ramo.nome}: e dice anche come tornare indietro`,
       q.testo.includes('Rimetti «Dal» e «Al» com\'erano'), q.testo);
     c(`${ramo.nome}: la coda e' esattamente quella, e sta in fondo`,
-      q.testo.endsWith(CODA), q.testo.slice(-200));
+      q.testo.endsWith(miaCoda), q.testo.slice(-200));
+    // E QUANDO LA VOCE ESCE DAGLI ANNI CHIUSI, LA CLAUSOLA «; fino al ... resta
+    // ...» NON C'E'. Resta vera (e' l'effetto del primo tasto sulla gemella
+    // vecchia) ma letta all'indietro dice che negli anni chiusi la voce vale
+    // ancora 1.387, mentre li' non vale piu' niente.
+    // Solo sui rami che QUELLA CLAUSOLA POTREBBERO AVERLA, cioe' quelli con
+    // uno stacco da offrire: nel ramo della voce tutta dentro l'anno il testo
+    // non la contiene in nessuna versione dell'app, percio' li' il controllo
+    // non puo' accendersi e farebbe solo numero. Sul ramo 2 invece misura, ed
+    // e' il sabotaggio da 2 «***» (il ramo dello stacco che se la riprende).
+    if (ramo.coda === 'uscita' && ramo.tastoStacco)
+      c(`${ramo.nome}: niente «fino al ... resta ...», che degli anni chiusi direbbe il falso`,
+        !/fino al \d\d\/\d\d\/\d{4} resta/.test(q.testo), q.testo);
     // E il testo intero, carattere per carattere: i frammenti qui sopra dicono
     // che non c'e' la contraddizione, questo dice che non e' cambiato nient'altro.
     c(`${ramo.nome}: il testo intero e' questo, carattere per carattere`,
@@ -289,6 +343,15 @@ console.log('\n--- 1. i quattro rami con le date cambiate ---');
     const stacco = q.tasti.find(t => t.id === 'cf-quando-stacco-' + ramo.slug);
     c(`${ramo.nome}: il tasto dello stacco ${ramo.tastoStacco ? 'dice «' + ramo.tastoStacco + '»' : 'non si vede'}`,
       ramo.tastoStacco ? (!!stacco && stacco.testo === ramo.tastoStacco) : !stacco, q.tasti);
+    // IL TASTO DI MEZZO CAMBIA NOME QUANDO LA VOCE ESCE DAGLI ANNI CHIUSI.
+    // «Era sbagliato: correggi anche gli anni chiusi» prometterebbe una
+    // correzione che indietro non arriva: li' quel tasto l'importo vecchio non
+    // lo corregge, lo azzera (misurato: 2026 e 2025 finiscono a 3.151,00 €).
+    // L'etichetta non e' una parola nuova, e' quella che il riquadro usa gia'
+    // quando di anni chiusi non ce n'e' da smuovere.
+    const mezzo = q.tasti.find(t => t.id === 'cf-quando-anche-' + ramo.slug);
+    c(`${ramo.nome}: il tasto di mezzo dice «${ramo.tastoMezzo}»`,
+      !!mezzo && mezzo.testo === ramo.tastoMezzo, q.tasti);
   }
   await ctx.close();
 }
@@ -772,7 +835,23 @@ console.log('\n--- 7. aperta un\'altra voce, la fotografia di prima non la accus
 //    16 px in piu'):
 //      ramo 1 con la coda, «Al» vuoto .................. 534 · 550
 //      ramo 1 con la coda, «Al» = 31/08/2027 ........... 554 · 570
-//      ramo 2 con la coda .............................. 532 · 548
+//      ramo 2 con la coda .............................. 466 · 482
+//        (era 532 · 548 fino alla v204, e i 66 px in meno sono DI DUE
+//         PROVENIENZE, misurate una per una rimettendo a mano un pezzo per
+//         volta in una copia:
+//           -44 px la clausola «; fino al 31/12/2027 resta 1.387,00 €» che
+//                  cade dal ramo dello stacco quando la voce dagli anni
+//                  chiusi esce: a 320 px quelle parole occupano due righe
+//                  (copia con la sola clausola rimessa: 510 px);
+//           -22 px il tasto di mezzo, che da «Era sbagliato: correggi anche
+//                  gli anni chiusi» a «Cambia l'importo di questa voce» passa
+//                  da TRE righe a DUE, cioe' da 88 a 66 px di tasto
+//                  (copia con la sola etichetta lunga rimessa: 488 px).
+//         A 390 px la somma e' un'altra: il tasto di mezzo sta su due righe
+//         con tutt'e due le etichette - 66 px in ogni caso - e la clausola
+//         vale una riga sola, -22 px. Percio' li' il ramo 2 scende da 402 a
+//         380 e basta. Chi legge «66 px» pensando che valgano dappertutto si
+//         sbaglia di tre volte.)
 //      ramo 1 con le date ferme ........................ 490 · 506
 //    IL CASO CHE RESTA FUORI, DICHIARATO: ramo 1 con la coda e «Al» dentro
 //    l'anno, dalla SOLA strada del gesto, e' alto 570 px su uno schermo di 568.
