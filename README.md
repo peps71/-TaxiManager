@@ -180,28 +180,39 @@ tasto, o c'è scritto perché non c'è. Provata su quattro date vere, con l'orol
 
 **Il testo del tasto.** Diceva `Manda a Numbers · 8 corse`, e il titolare l'ha letto come un **limite di
 otto**: «non voglio un limite di 8 corse». Non c'era nessun limite — quelle erano le otto corse finte
-delle schermate d'esempio, e il numero è sempre quante ce ne sono da mandare — ma se la frase si legge
-così, la frase è sbagliata. Adesso dice `Manda a Numbers · tutte e 8 le corse`, e con una sola
-`Manda a Numbers · l'unica corsa`. Verificato con 137 corse: il tasto dice «tutte e 137 le corse» e ne
-manda 137 in un colpo solo.
+delle schermate d'esempio, e il numero era sempre quante ce ne fossero da mandare — ma se la frase si
+legge così, la frase è sbagliata. Prima è diventata «tutte e 8 le corse», poi, su sua richiesta, il
+numero è sparito del tutto: adesso il tasto dice **«Manda a Numbers»** e basta. Quante ne manda lo dice
+la domanda subito dopo, che è il momento in cui quel numero serve davvero («in fondo al foglio devono
+esserci 8 righe nuove»).
 
-**L'ora nel foglio non ci va più**, chiesto dal titolare. Il campo però **resta, vuoto**: le colonne di
-*CORSE APP* sono sette e il comando rapido conta i pezzi, quindi togliere il campo invece di svuotarlo
-farebbe slittare tutto di una colonna e l'importo finirebbe sotto «Tipo». La riga diventa
-`30/12/2026;;12;30;C;10,00;Corsa #1`. A video la riga per esteso salta il pezzo vuoto da sé
-(`30/12/2026 · I · 52,00 · Corsa #6`), e nel foglio quella colonna non la usa nessuna formula, verificato
-nel file vero. **L'ora continua a servire dentro l'app**, per mettere le righe nell'ordine della notte:
-è solo nel foglio che non si scrive. Come rimetterla sta scritto per esteso nel commento del campo, con
-la difesa che serve — un `;` o un a-capo dentro `ora`, da un backup rattoppato a mano, slitterebbe tutte
-le colonne.
+**L'ora dal foglio è sparita**, chiesta dal titolare, che ha tolto la colonna dal file Numbers e dal
+comando rapido. Quindi il campo **non resta vuoto, non c'è più**: mandare un campo vuoto a una colonna
+che non esiste farebbe slittare tutti gli altri di uno e l'importo finirebbe sotto «Tipo». Le colonne di
+*CORSE APP* passano da sette a **sei** e la riga diventa:
+
+```
+30/12/2026;12;30;C;10,00;Corsa #1
+    Data   Mese Giorno Tipo Importo Note
+```
+
+Niente si perde: il giorno sta già in *Data*, *Mese* e *Giorno*, e nel file vero nessuna formula
+guardava la colonna Ora — la parola «Ora» ci compariva una volta sola, come intestazione. **L'ora
+continua a servire dentro l'app**, per mettere le righe nell'ordine della notte: è solo nel foglio che
+non si scrive. La riga per esteso che l'app mostra per il confronto diventa
+`30/12/2026 · C · 10,00 · Corsa #1`: mese e giorno non si ripetono, perché sono la stessa data una
+seconda volta e allungherebbero la riga senza aiutare a riconoscerla.
 
 Prove: `prove/testNumbers.mjs` passa da 520 a **535 controlli**, con una sezione nuova (la 18) che sposta
-l'orologio sulle quattro date della tabella. Sabotata rimettendo il paletto al 2027 si accendono **28**
-controlli, e rimettendo la costante al posto dell'anno in corso **138**. La tabella delle ore adesso
-difende un'invariante diversa e più forte: la cella è **sempre** vuota, e qualunque porcheria ci sia
-dentro `ora` non può aggiungere un campo né spezzare la riga — difesa che resta in piedi anche a ora
-spenta, perché il giorno che si decidesse di rimetterla dev'essere già lì. Giro completo in quattro
-parti: tutte uscita 0, nessun «***», 97 prove.
+l'orologio sulle quattro date della tabella. Tre sabotaggi nuovi: rimettendo il paletto al 2027 si
+accendono **28** controlli, rimettendo la costante al posto dell'anno in corso **138**, e rimettendo il
+campo dell'ora nella riga **126**. Il giro sull'ora è rimasto anche se la colonna non c'è più, e adesso
+difende una cosa che conta di più di prima: **niente di quello che sta in `ora` può uscire nella riga**,
+qualunque porcheria ci sia dentro. Finché l'ora era un campo, un `;` lì dentro faceva uscire la riga con
+otto campi e l'importo sotto «Tipo», e un a-capo spezzava una corsa in due righe — e allora la domanda
+«devono esserci 8 righe nuove» ne faceva trovare 9, cioè si rompeva l'unico controllo che esiste.
+Le lunghezze scendono: 50 corse fanno 1.637 caratteri di testo e 2.801 di indirizzo (erano 1.937 e
+3.301). Giro completo in quattro parti: tutte uscita 0, nessun «***», 97 prove.
 
 ## Versione 206 — «Manda a Numbers»: le corse del turno finiscono nel foglio di Numbers
 

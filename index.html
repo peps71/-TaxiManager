@@ -18186,15 +18186,19 @@
             });
         }
 
-        // Data;Ora;Mese;Giorno;Tipo;Importo;Note - le sette colonne di CORSE APP.
+        // Data;Mese;Giorno;Tipo;Importo;Note - le SEI colonne di CORSE APP.
+        // Erano sette: c'era anche l'Ora, in seconda posizione. Il titolare
+        // l'ha tolta dal foglio e dal comando rapido, e qui si toglie dalla
+        // riga - non si manda un campo vuoto a una colonna che non c'e' piu',
+        // perche' un campo di troppo farebbe slittare tutti gli altri e
+        // l'importo finirebbe sotto «Tipo». Niente si perde: il giorno sta
+        // gia' in Data, Mese e Giorno, e nel file vero nessuna formula
+        // guardava la colonna Ora (la parola «Ora» ci compariva una volta
+        // sola, come intestazione). L'ora continua a servire DENTRO l'app,
+        // per mettere le righe nell'ordine della notte - vedi
+        // chiaveOrdineNumbers: e' solo nel foglio che non si scrive.
         // La data si prende a pezzi dalla stringa: nessun new Date(), cosi' il
         // fuso orario non puo' spostare un giorno.
-        // L'ora puo' mancare (una corsa vecchia o importata): la cella esce
-        // vuota, e i campi restano sette. Non si scrive «00:00», che in un
-        // foglio di conti sarebbe un dato falso - e si puo' lasciarla vuota
-        // senza rischi, perche' nel file vero la parola «Ora» compare una
-        // volta sola, come intestazione di quella colonna: nessuna formula,
-        // nei dodici fogli mensili, la guarda (loro usano Mese e Giorno).
         // Mese e giorno senza zero davanti, perche' sono proprio quei due
         // numeri che le formule del foglio usano.
         // LE NOTE: qui un «=» in testa si TOGLIE, mentre in exportCSV si
@@ -18252,24 +18256,6 @@
             // scrivere «NaN» nel foglio: capita solo confrontando una corsa
             // corretta dopo l'invio, ma e' proprio li' che si guarda.
             return [buona ? `${g}/${m}/${a}` : '',
-                    // L'ORA NEL FOGLIO NON CI VA: scelta del titolare. Il
-                    // campo pero' RESTA, vuoto, perche' le colonne di CORSE
-                    // APP sono sette e il comando rapido «Corse a Numbers»
-                    // conta i pezzi: togliere il campo invece di svuotarlo
-                    // farebbe slittare tutto di una colonna e l'importo
-                    // finirebbe sotto «Tipo». Nel foglio la colonna Ora non la
-                    // usa nessuna formula (verificato nel file vero), quindi
-                    // vuota non rompe niente, e a video la riga per esteso la
-                    // salta da se'. L'ora continua a servire DENTRO l'app, per
-                    // mettere le righe nell'ordine della notte (vedi
-                    // chiaveOrdineNumbers): e' solo nel foglio che non si
-                    // scrive. Per rimetterla basta questa riga al posto della
-                    // stringa vuota:
-                    //     /^\d{2}:\d{2}/.test(String(r && r.ora || '')) ? String(r.ora).slice(0, 5) : '',
-                    // (la forma si pretende, non si ripulisce: un «;» o un
-                    // a-capo in «ora» - ci si arriva da un backup rattoppato a
-                    // mano - slitterebbe tutte le colonne).
-                    '',
                     buona ? String(Number(m)) : '',
                     buona ? String(Number(g)) : '',
                     // «String()» perche' famigliaMetodo chiama toLowerCase: un
@@ -18656,8 +18642,11 @@
         // («29/12/2026 · 23:35 · 12 · 29 · C»). Cadono anche le celle vuote: una
         // corsa senza ora non deve far leggere due separatori di fila.
         function rigaNumbersLeggibile(testo) {
+            // Dei sei pezzi si leggono Data, Tipo, Importo e Note: mese e
+            // giorno sono la stessa data di nuovo, e ripeterla allungherebbe
+            // la riga senza aiutare a riconoscerla nel foglio.
             const c = String(testo === null || testo === undefined ? '' : testo).split(';');
-            return [c[0], c[1], c[4], c[5], c[6]]
+            return [c[0], c[3], c[4], c[5]]
                 .filter(x => x !== undefined && String(x).trim() !== '')
                 .join(' · ');
         }
@@ -18836,7 +18825,7 @@
             if (n) return `
                 <div class="no-print">
                     <button onclick="mandaANumbers()" class="w-full bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
-                        Manda a Numbers · ${n === 1 ? 'l\'unica corsa' : 'tutte e ' + n + ' le corse'}
+                        Manda a Numbers
                     </button>
                     <p class="text-xs text-gray-400 mt-2 leading-relaxed">Mandale sempre da questo telefono.</p>
                 </div>`;
@@ -18958,7 +18947,7 @@
                         <p class="text-xs text-gray-500 mt-3 leading-relaxed">${attesa.mandate === 1 ? 'Una riga è' : esc(String(attesa.mandate)) + ' righe sono'} partite verso Numbers e ${attesa.mandate === 1 ? 'aspetta' : 'aspettano'} la tua risposta: finché non dici se le vedi nel foglio, da qui non si manda altro.</p>
                         <button onclick="vaiAllaDomandaNumbers()" class="block mt-1 text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Vai alla domanda, in Giornate</button>` : c.daMandare ? `
                         <button onclick="mandaANumbers()" class="w-full mt-3 bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
-                            Manda a Numbers · ${c.daMandare === 1 ? 'l\'unica corsa' : 'tutte e ' + c.daMandare + ' le corse'}
+                            Manda a Numbers
                         </button>` : ''}
 
                     <p class="text-xs text-gray-500 mt-3 leading-relaxed">${esc(contoNumbersScritto())}</p>
