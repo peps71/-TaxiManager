@@ -3134,7 +3134,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 206;
+        const VERSIONE_APP = 207;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -18028,7 +18028,17 @@
         const CHIAVE_NUMBERS_ULTIMO = 'taxi_numbers_ultimo';
         // Il primo foglio e' quello del 2027: prima di quell'anno non c'e'
         // nessun file dove mandare le corse.
-        const ANNO_NUMBERS_PRIMO = '2027';
+        // Il primo anno che si puo' scegliere per il foglio. Era il 2027,
+        // l'anno del file che il titolare aveva in mano, e il 30 dicembre 2026
+        // questo ha reso la funzione INVISIBILE: le corse di quel giorno erano
+        // del 2026, del 2027 non ce n'era nessuna, quindi niente tasto - e
+        // nemmeno la riga «ci sono N corse di un altro anno», perche' il 2026
+        // non era un anno possibile e quelle corse l'app non le vedeva
+        // proprio. Due giorni di app che non fa niente e non dice perche'.
+        // Adesso il primo anno e' quello in cui la funzione e' nata: non apre
+        // la porta a un anno a caso (il tetto resta l'anno di sistema piu'
+        // uno), e lascia provare la funzione prima che serva davvero.
+        const ANNO_NUMBERS_PRIMO = '2026';
         // Le nove famiglie di famigliaMetodo si riducono alle quattro lettere
         // che il foglio conosce - le sue istruzioni dicono «C = contanti,
         // S = Satispay, P = POS, I = app e altri importi» - quindi le altre
@@ -18054,7 +18064,17 @@
         // di esercizio dei conti. Qui si parla di quale file sta sul telefono.
         function annoNumbers() {
             const a = leggiLocale(CHIAVE_NUMBERS_ANNO, '');
-            return annoNumbersValido(a) ? String(a) : ANNO_NUMBERS_PRIMO;
+            if (annoNumbersValido(a)) return String(a);
+            // Senza una scelta, l'anno del foglio e' QUELLO CHE STA CORRENDO:
+            // i file si chiamano Calendario_Lavoro_<anno>, quindi il primo
+            // gennaio l'anno giusto cambia da se' e il tasto continua a
+            // funzionare senza che nessuno tocchi niente. Prima qui c'era una
+            // costante, e una costante invecchia: nel 2029 avrebbe ancora
+            // detto 2027. Se l'orologio e' fuori dalla finestra buona si
+            // ripiega sul primo anno possibile, che e' meglio di un campo
+            // vuoto.
+            const inCorso = oggiISO().slice(0, 4);
+            return annoNumbersValido(inCorso) ? inCorso : ANNO_NUMBERS_PRIMO;
         }
 
         function salvaAnnoNumbers(v) {
@@ -18186,23 +18206,6 @@
         // rapido a una cella: l'apostrofo arriverebbe nel foglio come
         // carattere vero, e il «=» lo si deve proprio togliere. Due
         // destinazioni, due difese: chi le unisse romperebbe una delle due.
-        // L'ORA, SOLO SE E' UN'ORA
-        // E' l'unico campo che finiva nella riga senza controlli, e basta un
-        // «;» o un a-capo li' dentro per slittare tutte le colonne: con
-        // ora «12;30» la riga esce con OTTO campi, l'importo finisce sotto
-        // «Tipo» e nel foglio dei conti non se ne accorge nessuno. L'app
-        // scrive sempre «HH:MM» (il campo e' un <input type="time">), ma un
-        // backup rattoppato a mano o passato dal commercialista no, e
-        // «pulisciCampiBackup» controlla che «ora» sia una stringa, non che
-        // sia un orario. Si pretende la forma invece di ripulirla: un'ora che
-        // non e' un'ora non e' un'ora, e la cella vuota si legge per quello
-        // che e'. Nel foglio la colonna Ora non la usa nessuna formula
-        // (verificato nel file vero), quindi vuota non rompe niente.
-        function oraNumbers(ora) {
-            const o = String(ora === null || ora === undefined ? '' : ora);
-            return /^\d{2}:\d{2}/.test(o) ? o.slice(0, 5) : '';
-        }
-
         // LA NOTA, RIPULITA PER UNA CELLA DI NUMBERS
         // Tre mestieri, tutti e tre imparati sbagliando.
         //  1. NIENTE CHE SPEZZI LA RIGA. Il «;» separa i campi e l'a-capo
@@ -18249,7 +18252,24 @@
             // scrivere «NaN» nel foglio: capita solo confrontando una corsa
             // corretta dopo l'invio, ma e' proprio li' che si guarda.
             return [buona ? `${g}/${m}/${a}` : '',
-                    oraNumbers(r && r.ora),
+                    // L'ORA NEL FOGLIO NON CI VA: scelta del titolare. Il
+                    // campo pero' RESTA, vuoto, perche' le colonne di CORSE
+                    // APP sono sette e il comando rapido «Corse a Numbers»
+                    // conta i pezzi: togliere il campo invece di svuotarlo
+                    // farebbe slittare tutto di una colonna e l'importo
+                    // finirebbe sotto «Tipo». Nel foglio la colonna Ora non la
+                    // usa nessuna formula (verificato nel file vero), quindi
+                    // vuota non rompe niente, e a video la riga per esteso la
+                    // salta da se'. L'ora continua a servire DENTRO l'app, per
+                    // mettere le righe nell'ordine della notte (vedi
+                    // chiaveOrdineNumbers): e' solo nel foglio che non si
+                    // scrive. Per rimetterla basta questa riga al posto della
+                    // stringa vuota:
+                    //     /^\d{2}:\d{2}/.test(String(r && r.ora || '')) ? String(r.ora).slice(0, 5) : '',
+                    // (la forma si pretende, non si ripulisce: un «;» o un
+                    // a-capo in «ora» - ci si arriva da un backup rattoppato a
+                    // mano - slitterebbe tutte le colonne).
+                    '',
                     buona ? String(Number(m)) : '',
                     buona ? String(Number(g)) : '',
                     // «String()» perche' famigliaMetodo chiama toLowerCase: un
@@ -18816,7 +18836,7 @@
             if (n) return `
                 <div class="no-print">
                     <button onclick="mandaANumbers()" class="w-full bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
-                        Manda a Numbers · ${n} ${n === 1 ? 'corsa' : 'corse'}
+                        Manda a Numbers · ${n === 1 ? 'l\'unica corsa' : 'tutte e ' + n + ' le corse'}
                     </button>
                     <p class="text-xs text-gray-400 mt-2 leading-relaxed">Mandale sempre da questo telefono.</p>
                 </div>`;
@@ -18938,7 +18958,7 @@
                         <p class="text-xs text-gray-500 mt-3 leading-relaxed">${attesa.mandate === 1 ? 'Una riga è' : esc(String(attesa.mandate)) + ' righe sono'} partite verso Numbers e ${attesa.mandate === 1 ? 'aspetta' : 'aspettano'} la tua risposta: finché non dici se le vedi nel foglio, da qui non si manda altro.</p>
                         <button onclick="vaiAllaDomandaNumbers()" class="block mt-1 text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Vai alla domanda, in Giornate</button>` : c.daMandare ? `
                         <button onclick="mandaANumbers()" class="w-full mt-3 bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
-                            Manda a Numbers · ${c.daMandare} ${c.daMandare === 1 ? 'corsa' : 'corse'}
+                            Manda a Numbers · ${c.daMandare === 1 ? 'l\'unica corsa' : 'tutte e ' + c.daMandare + ' le corse'}
                         </button>` : ''}
 
                     <p class="text-xs text-gray-500 mt-3 leading-relaxed">${esc(contoNumbersScritto())}</p>

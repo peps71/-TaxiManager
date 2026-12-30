@@ -329,15 +329,21 @@ console.log('\n--- 1. il formato della riga ---');
   // rispondeva «Non ancora» a un invio riuscito. L'app scrive sempre «HH:MM»,
   // ma un backup rattoppato a mano no, e «pulisciCampiBackup» controlla che
   // «ora» sia una stringa, non che sia un orario.
-  const ORE = [
-    ['12;30', ''], ['1\n2:3', ''], ['12\t30', ''], ['=A1+1', ''], ['abc', ''],
-    ['7:5', ''], ['', ''], ['08:00', '08:00'], ['08:00:59', '08:00'], ['23:59', '23:59']
-  ];
-  for (const [dentro, fuori] of ORE) {
+  // Nel foglio l'ora NON ci va: scelta del titolare. Il campo pero' resta,
+  // vuoto, perche' le colonne di CORSE APP sono sette e il comando rapido
+  // conta i pezzi - togliere il campo invece di svuotarlo farebbe slittare
+  // tutto di una colonna e l'importo finirebbe sotto «Tipo». Quindi
+  // l'invariante da difendere e' doppia: la cella e' SEMPRE vuota, e
+  // qualunque porcheria ci sia dentro «ora» non puo' aggiungere un campo ne'
+  // spezzare la riga. Il secondo pezzo conta anche a ora spenta, perche' il
+  // giorno che si decidesse di rimetterla (il commento nel codice dice come)
+  // la difesa dev'essere gia' qui.
+  const ORE = ['12;30', '1\n2:3', '12\t30', '=A1+1', 'abc', '7:5', '', '08:00', '08:00:59', '23:59'];
+  for (const dentro of ORE) {
     const riga = await p.evaluate((o) => rigaNumbers({ id: '1', data: '2027-10-05', tipo: 'ENTRATA', categoria: 'x', metodo: 'Contanti', importo: 10, ora: o }), dentro);
     const campi = riga.split(';');
-    c(`ora ${JSON.stringify(dentro)} → ${JSON.stringify(fuori)}, e i campi restano sette`,
-      campi[1] === fuori && campi.length === 7 && !/\n/.test(riga), { riga, campi: campi.length });
+    c(`ora ${JSON.stringify(dentro)}: la cella resta vuota e i campi sono sette`,
+      campi[1] === '' && campi.length === 7 && !/\n/.test(riga), { riga, campi: campi.length });
   }
   // E un metodo che non e' una stringa non deve far LANCIARE: rigaNumbers la
   // chiama anche attesaNumbers(), e un'eccezione li' dentro e' la schermata
@@ -521,8 +527,11 @@ for (const [nome, ids] of [
       JSON.stringify(letta) === JSON.stringify(atteso), { letta, atteso });
     const riga = await rigaMostrata(p);
     console.log(`  ${nome}: la riga mostrata e' «${riga}»`);
+    // Senza l'ora nel foglio la riga per esteso la salta da se' (il pezzo
+    // vuoto non si stampa), quindi quello che la distingue dalle altre e'
+    // l'importo e la categoria: «Corsa 3» a 30,00 e' la corsa delle 22:00.
     c(`${nome}: la riga mostrata e' quella delle 22:00, cioe' l'ULTIMA partita`,
-      riga === '29/12/2027 · 22:00 · C · 30,00 · Corsa 3', riga);
+      riga === '29/12/2027 · C · 30,00 · Corsa 3', riga);
     // E dev'essere l'ultima anche del TESTO partito: e' il foglio a decidere
     // cos'e' «l'ultima», e il foglio accoda nell'ordine del testo.
     const testo = decodeURIComponent(String(await urlPreso(p)).split('&text=')[1] || '');
@@ -621,7 +630,7 @@ console.log('\n--- 5. «Non ancora» ripropone ---');
         const t = [...document.querySelectorAll('#main-container button')].find(x => /Manda a Numbers/.test(x.textContent));
         return t ? t.textContent.replace(/\s+/g, ' ').trim() : null;
       });
-      c('il tasto «Manda a Numbers» e\' tornato, con le 8 corse', /8 corse/.test(String(tasto)), tasto);
+      c('il tasto «Manda a Numbers» e\' tornato, con tutte e 8 le corse', /tutte e 8 le corse/.test(String(tasto)), tasto);
     }
   }
   await ctx.close();
@@ -1035,7 +1044,7 @@ console.log('\n--- 12. le chiavi storte ---');
     c(`${nome}: Giornate si disegna lo stesso`, disegnato.length > 2000, disegnato.length);
     c(`${nome}: e nessun id dell'elenco si perde`, (await inviateSulDisco(p)).length === 3, await inviateSulDisco(p));
     c(`${nome}: e il tasto «Manda» c'è, con le 5 corse rimaste`,
-      (await p.getByRole('button', { name: /Manda a Numbers · 5 corse/ }).count()) > 0);
+      (await p.getByRole('button', { name: /Manda a Numbers · tutte e 5 le corse/ }).count()) > 0);
   }
   // Una chiave buona senza «ms»: la via di mezzo non sa quanto tempo è
   // passato, e non deve inventarselo.
@@ -1071,10 +1080,10 @@ console.log('\n--- 13. il volume ---');
   for (const n of [50, 100, 200]) {
     await semina(p, { corse: TANTE(n), turni: [] });
     await vaiA(p, 'giornata');
-    const quanti = await p.getByRole('button', { name: new RegExp('Manda a Numbers · ' + n + ' corse') }).count();
+    const quanti = await p.getByRole('button', { name: new RegExp('Manda a Numbers · tutte e ' + n + ' le corse') }).count();
     c(`${n} corse: il tasto le conta tutte`, quanti > 0, quanti);
     if (!quanti) continue;
-    await p.getByRole('button', { name: new RegExp('Manda a Numbers · ' + n + ' corse') }).first().click();
+    await p.getByRole('button', { name: new RegExp('Manda a Numbers · tutte e ' + n + ' le corse') }).first().click();
     await p.waitForTimeout(900);
     const url = String(await urlPreso(p));
     const testo = await p.evaluate(() => testoNumbers(corseDaMandare()));
@@ -1090,8 +1099,11 @@ console.log('\n--- 13. il volume ---');
       Object.keys(attesa.righe).length === n && Array.isArray(attesa.ordine) && attesa.ordine.length === n,
       { righe: Object.keys(attesa.righe).length, ordine: attesa.ordine && attesa.ordine.length });
     if (n === 50) {
-      c('50 corse: il testo misura 1.937 caratteri, come ha misurato il backend', testo.length === 1937, testo.length);
-      c('50 corse: l\'indirizzo misura 3.301 caratteri', url.length === 3301, url.length);
+      // Erano 1.937 e 3.301 con l'ora dentro: toglierla leva cinque caratteri
+      // per riga (l'orario) e ne restano sei meno per riga nell'indirizzo,
+      // perche' i due punti si codificano in tre caratteri.
+      c('50 corse: il testo misura 1.687 caratteri', testo.length === 1687, testo.length);
+      c('50 corse: l\'indirizzo misura 2.951 caratteri', url.length === 2951, url.length);
     }
   }
   await ctx.close();
@@ -1190,7 +1202,7 @@ console.log('\n--- 15. gli stati a cascata in Giornate ---');
   await semina(p, { corse: CORSE(8) });
   await vaiA(p, 'giornata');
   c('con corse da mandare c\'è il tasto',
-    (await p.getByRole('button', { name: /Manda a Numbers · 8 corse/ }).count()) > 0);
+    (await p.getByRole('button', { name: /Manda a Numbers · tutte e 8 le corse/ }).count()) > 0);
   c('e non la riga dell\'altro anno', !/non c'è più niente da mandare/.test(await schermata()));
 
   // b) niente in quest'anno, 12 corse nel 2028 → LA RIGA DELL'ALTRO ANNO
@@ -1233,13 +1245,22 @@ console.log('\n--- 15. gli stati a cascata in Giornate ---');
     (await p.getByRole('button', { name: /Manda a Numbers/ }).count()) === 0);
   c('ma in Gestione il conto si legge lo stesso: una rete si controlla da ferma',
     /Mandate a Numbers tutte le 8 corse del 2027/.test(await p.evaluate(() => contoNumbersScritto())));
-  // Un anno che sta tutto prima del primo foglio non si offre: il 2026 non ha
-  // nessun file dove andare, e offrirlo vorrebbe dire mandare a sbattere.
+  // IL 2026 SI OFFRE, e questa riga e' nata da un difetto vero: il 30
+  // dicembre 2026 il titolare ha aggiornato l'app e in «Oggi» non e' comparso
+  // NIENTE. Le sue corse erano del 2026, il foglio era fissato al 2027, e il
+  // 2026 stava sotto il paletto: niente tasto, e nemmeno la riga «ci sono N
+  // corse di un altro anno», perche' un anno sotto il paletto l'app non lo
+  // guardava proprio. Due giorni di app muta, senza una parola che dicesse
+  // perche'. Adesso il paletto basso e' l'anno in cui la funzione e' nata, e
+  // la riga dell'altro anno si accende.
   await semina(p, { corse: CORSE(5).map(r => Object.assign({}, r, { data: '2026-12-10' })) });
   await vaiA(p, 'giornata');
-  c('le corse del 2026 non si offrono: prima del 2027 non c\'è nessun file',
-    (await p.getByRole('button', { name: /Manda a Numbers/ }).count()) === 0
-    && !/corse del 2026/.test(await schermata()));
+  const detto2026 = await schermata();
+  c('con corse del solo 2026 l\'app NON resta muta: lo dice',
+    /corse del 2026/.test(detto2026), detto2026.slice(0, 300));
+  c('e il 2026 si puo\' scegliere nell\'elenco degli anni',
+    await p.evaluate(() => anniDelFoglio().includes('2026')),
+    await p.evaluate(() => anniDelFoglio()));
   await ctx.close();
 }
 
@@ -1440,16 +1461,70 @@ for (const larghezza of [320, 390]) {
       if (sel) {
         c(`${dove}: il campo dell'anno è a 16 px`, sel.corpo >= 16, sel.corpo);
         c(`${dove}: ed è alto almeno 44 px`, sel.alto >= 44, sel.alto);
-        // Con l'orologio al 2027 gli anni che si possono scegliere sono il 2027
-        // e il 2028: il paletto alto e' l'anno di sistema + 1, e quello basso il
-        // primo foglio. Col calendario vero (2026) la voce e' una sola.
-        c(`${dove}: offre 2027 e 2028, e non altro`,
-          JSON.stringify(sel.opzioni) === JSON.stringify(['2027', '2028']), sel.opzioni);
+        // Con l'orologio al 2027 gli anni che si possono scegliere sono il
+        // 2026, il 2027 e il 2028: il paletto alto e' l'anno di sistema piu'
+        // uno, quello basso e' l'anno in cui questa funzione e' nata.
+        c(`${dove}: offre 2026, 2027 e 2028, e non altro`,
+          JSON.stringify(sel.opzioni) === JSON.stringify(['2026', '2027', '2028']), sel.opzioni);
         c(`${dove}: e non sborda dalla sezione`, sel.sbordo <= 1, sel.sbordo);
       }
       await ctx.close();
     }
   }
+}
+
+// ============================================================
+// 18. L'ANNO DEL FOGLIO SI SCEGLIE DA SE', E NON INVECCHIA
+//     Nata da un difetto vero, il 30 dicembre 2026: aggiornata l'app, in
+//     «Oggi» non compariva NIENTE. L'anno del foglio era una costante fissata
+//     al 2027, le corse di quel giorno erano del 2026, e il 2026 stava sotto
+//     il paletto - quindi niente tasto, e nemmeno una parola che spiegasse
+//     perche'. Una costante invecchia: nel 2029 avrebbe ancora detto 2027.
+//     Qui l'orologio si sposta su quattro date vere e si guarda cosa trova
+//     uno che apre l'app in quel giorno. La cosa che conta non e' che il
+//     tasto ci sia sempre: e' che l'app non resti MAI muta.
+// ============================================================
+console.log('\n--- 18. l\'anno del foglio nel tempo ---');
+for (const caso of [
+  { quando: '2026-12-30T09:00:00', corse: '2026-12-30', anno: '2026', tasto: true,
+    nome: 'il 30 dicembre 2026, il giorno del difetto' },
+  { quando: '2027-01-01T09:00:00', corse: '2026-12-31', anno: '2027', tasto: false, altro: '2026',
+    nome: 'la mattina di capodanno, con la notte prima ancora da mandare' },
+  { quando: '2027-06-15T09:00:00', corse: '2027-06-15', anno: '2027', tasto: true,
+    nome: 'un giorno qualunque del 2027' },
+  { quando: '2029-03-04T09:00:00', corse: '2029-03-04', anno: '2029', tasto: true,
+    nome: 'fra tre anni, senza che nessuno abbia toccato niente' }
+]) {
+  const { p, ctx } = await apri({ quando: caso.quando });
+  const corse = CORSE(5).map(r => Object.assign({}, r, { data: caso.corse }));
+  await p.evaluate((d) => {
+    localStorage.setItem('taxi_records', JSON.stringify(d.corse));
+    localStorage.setItem('taxi_shifts', '[]');
+    localStorage.setItem('taxi_anno', d.corse[0].data.slice(0, 4));
+    localStorage.setItem('taxi_voci_fisse_avviato', '1');
+  }, { corse });
+  await p.goto(APP);
+  await p.waitForFunction(() => typeof window.switchTab === 'function');
+  await vaiA(p, 'giornata');
+  const anno = await p.evaluate(() => annoNumbers());
+  c(`${caso.nome}: l'anno del foglio e' ${caso.anno}`, anno === caso.anno, anno);
+  const quanti = await p.getByRole('button', { name: /^Manda a Numbers/ }).count();
+  c(`${caso.nome}: ${caso.tasto ? 'il tasto c\'e\'' : 'il tasto non c\'e\''}`,
+    (quanti > 0) === caso.tasto, quanti);
+  const detto = await p.evaluate(() => {
+    const z = document.getElementById('main-container');
+    return z ? z.innerText : '';
+  });
+  if (!caso.tasto) {
+    c(`${caso.nome}: ma l'app NON resta muta, dice che ci sono corse del ${caso.altro}`,
+      new RegExp('corse del ' + caso.altro).test(detto), detto.slice(0, 300));
+    c(`${caso.nome}: col rimando per cambiare l'anno`,
+      /Cambia l'anno del file/.test(detto), detto.slice(0, 300));
+  }
+  c(`${caso.nome}: l'anno del foglio si puo' scegliere nell'elenco`,
+    await p.evaluate(() => anniDelFoglio().includes(annoNumbers())),
+    await p.evaluate(() => anniDelFoglio()));
+  await ctx.close();
 }
 
 console.log('');

@@ -150,6 +150,59 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 207 — l'anno del foglio non è più una costante, e l'ora nel foglio non ci va
+
+Tre cose, tutte nate dal primo uso vero della v206 sull'iPhone del titolare.
+
+**Il difetto: l'app muta.** Il 30 dicembre 2026 ha aggiornato, ha aperto «Oggi» con sei corse della
+giornata, e **non è comparso niente**. Il motivo: l'anno del foglio era una costante fissata al `2027`,
+perché il file che aveva mandato era *Calendario_Lavoro_2027*; le sue corse erano del 2026; e il 2026
+stava **sotto il paletto**, cioè per l'app non era nemmeno un anno possibile. Quindi niente tasto — e
+nemmeno la riga «ci sono N corse di un altro anno», perché un anno sotto il paletto l'app non lo guardava
+affatto. Due giorni di funzione invisibile, senza una parola che dicesse perché.
+
+Due correzioni, in due righe di codice. Il paletto basso scende al **2026**, cioè all'anno in cui la
+funzione è nata: non apre la porta a un anno a caso, perché il tetto resta l'anno di sistema più uno, e
+lascia **provare la funzione prima che serva davvero** — che era proprio quello che il titolare stava
+facendo. E l'anno predefinito non è più una costante ma **quello che sta correndo**: i file si chiamano
+`Calendario_Lavoro_<anno>`, quindi il 1° gennaio l'anno giusto cambia da sé. Una costante invecchia: nel
+2029 avrebbe ancora detto 2027.
+
+La regola inchiodata dalla prova non è «il tasto c'è sempre», è **«l'app non resta mai muta»**: o c'è il
+tasto, o c'è scritto perché non c'è. Provata su quattro date vere, con l'orologio spostato:
+
+| quando si apre l'app | cosa si trova |
+| --- | --- |
+| 30/12/2026, corse di quel giorno | il tasto, con le corse del 2026 |
+| 1/1/2027, con la notte di San Silvestro ancora da mandare | niente tasto, ma «ci sono 5 corse del 2026» e il rimando per cambiare anno |
+| un giorno qualunque del 2027 | il tasto |
+| 4/3/2029, senza che nessuno abbia toccato niente | il tasto |
+
+**Il testo del tasto.** Diceva `Manda a Numbers · 8 corse`, e il titolare l'ha letto come un **limite di
+otto**: «non voglio un limite di 8 corse». Non c'era nessun limite — quelle erano le otto corse finte
+delle schermate d'esempio, e il numero è sempre quante ce ne sono da mandare — ma se la frase si legge
+così, la frase è sbagliata. Adesso dice `Manda a Numbers · tutte e 8 le corse`, e con una sola
+`Manda a Numbers · l'unica corsa`. Verificato con 137 corse: il tasto dice «tutte e 137 le corse» e ne
+manda 137 in un colpo solo.
+
+**L'ora nel foglio non ci va più**, chiesto dal titolare. Il campo però **resta, vuoto**: le colonne di
+*CORSE APP* sono sette e il comando rapido conta i pezzi, quindi togliere il campo invece di svuotarlo
+farebbe slittare tutto di una colonna e l'importo finirebbe sotto «Tipo». La riga diventa
+`30/12/2026;;12;30;C;10,00;Corsa #1`. A video la riga per esteso salta il pezzo vuoto da sé
+(`30/12/2026 · I · 52,00 · Corsa #6`), e nel foglio quella colonna non la usa nessuna formula, verificato
+nel file vero. **L'ora continua a servire dentro l'app**, per mettere le righe nell'ordine della notte:
+è solo nel foglio che non si scrive. Come rimetterla sta scritto per esteso nel commento del campo, con
+la difesa che serve — un `;` o un a-capo dentro `ora`, da un backup rattoppato a mano, slitterebbe tutte
+le colonne.
+
+Prove: `prove/testNumbers.mjs` passa da 520 a **535 controlli**, con una sezione nuova (la 18) che sposta
+l'orologio sulle quattro date della tabella. Sabotata rimettendo il paletto al 2027 si accendono **28**
+controlli, e rimettendo la costante al posto dell'anno in corso **138**. La tabella delle ore adesso
+difende un'invariante diversa e più forte: la cella è **sempre** vuota, e qualunque porcheria ci sia
+dentro `ora` non può aggiungere un campo né spezzare la riga — difesa che resta in piedi anche a ora
+spenta, perché il giorno che si decidesse di rimetterla dev'essere già lì. Giro completo in quattro
+parti: tutte uscita 0, nessun «***», 97 prove.
+
 ## Versione 206 — «Manda a Numbers»: le corse del turno finiscono nel foglio di Numbers
 
 Chiesta dal titolare con una consegna scritta da lui e un prototipo già provato sul suo iPhone. A fine
