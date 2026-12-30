@@ -189,8 +189,9 @@ un doppione nei conti veri.
 **Le categorie dell'app diventano le colonne del foglio.** `Carburante` va in *Carb C* o *Carb P* secondo
 come è stato pagato, `Lavaggio` in *Manutenzione*, `Parcheggio / Pedaggio` e `Multa` in *Spese gestione*.
 Le voci che il foglio *COSTI FISSI* tiene a stima (assicurazioni, finanziamento, radio taxi, tasse,
-IRPEF) **non partono**, per scelta del titolare: quelle colonne le compila lui. Il turno arriva con
-l'etichetta del modello, non con l'orario, perché nel foglio *Turno* è una colonna di testo.
+IRPEF) **non partono**, per scelta del titolare: quelle colonne le compila lui. Il turno arriva
+scritto come le voci del menu dei fogli mensili (`19:00 - 7:00`), ricavate dal modello di turno e non dagli
+orari segnati quel giorno; festivi, recuperi, malattia e sciopero hanno la casella *Turno* vuota.
 
 ### Due difetti sui soldi, trovati dalla revisione prima che uscissero di qui
 
@@ -213,7 +214,7 @@ voluto: anche `Carburante` scritto nudo adesso scrive «Carburante» nel dettagl
 In tutti e due i casi **la prova di allora inchiodava il comportamento sbagliato**: non bastava correggere
 il codice.
 
-### Velocità: la v208 disegna più in fretta della v207
+### Velocità: Giornate più svelta della v207, Gestione alla pari
 
 Due cose erano peggiorate, e nessuna delle due era il lavoro nuovo.
 
