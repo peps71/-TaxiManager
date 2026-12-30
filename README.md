@@ -150,6 +150,270 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 206 — «Manda a Numbers»: le corse del turno finiscono nel foglio di Numbers
+
+Chiesta dal titolare con una consegna scritta da lui e un prototipo già provato sul suo iPhone. A fine
+turno tocca un tasto, l'app apre il comando rapido iOS **«Corse a Numbers»** e quello aggiunge una riga
+per corsa in fondo al foglio *CORSE APP* del file *Calendario_Lavoro_2027*. Il comando rapido esiste già
+sul suo telefono e funziona: **nome, ordine dei campi e separatori sono un vincolo esterno**, non una
+scelta di questa versione.
+
+**Perché conta più di una comodità.** Richiesto a metà lavoro, il titolare ha detto: «il file Numbers mi
+serve come **backup** se mai dovesse succedere qualcosa di grave». Da lì discende tutto il resto, perché
+cambia il peso dei due errori possibili:
+
+| errore | cosa costa | quando se ne accorge |
+| --- | --- | --- |
+| rispondere «No» per sbaglio | un doppione, visibile nel foglio | subito, lo cancella in dieci secondi |
+| rispondere «Sì» per sbaglio | **un buco nella rete**: quelle corse l'app non le ripropone mai più | mesi dopo, facendo i conti dell'anno — cioè quando il foglio gli serve |
+
+Gli è stato detto chiaro che quel foglio **non è un backup completo** (solo incassi: niente spese, turni,
+scadenze, vetture, foto, budget) e che il backup vero resta il JSON dell'app. Lo sa, e il terzo avviso
+scritto in Gestione glielo ricorda.
+
+**Il formato, verificato sul file vero.** Il titolare ha mandato `Calendario_Lavoro_2027.numbers` e il
+pacchetto è stato aperto e letto davvero, non dedotto dalla consegna:
+
+- *CORSE APP* ha esattamente le sette colonne dette, in quell'ordine: `Data · Ora · Mese · Giorno · Tipo
+  · Importo · Note`;
+- il foglio delle istruzioni dentro il file conferma i codici parola per parola — «C = contanti,
+  S = Satispay, P = POS, I = app e altri importi» — cioè la mappa a tre voci più il valore di riserva
+  `I`, che raccoglie le altre sei famiglie di `famigliaMetodo`, Bonifico compreso;
+- la colonna **Ora non la usa nessuno**: la parola compare **una volta sola in tutto il file**, come
+  intestazione di quella colonna, e i dodici fogli mensili prendono solo *Mese* e *Giorno*. Era la
+  domanda aperta sulle corse vecchie senza orario, che escono con la cella vuota: **la cella vuota non
+  rompe nessuna formula**, ed è una scelta verificata invece che dichiarata;
+- il foglio **non contiene nessuna riga di corse**: le 8 della prova del titolare non ci sono. È il
+  motivo per cui esiste l'attrezzo di riparazione qui sotto.
+
+Nel file c'è anche un foglio **CONTROLLO** («Corse in CORSE APP», «Importo arrivato nei mesi», «Esito»):
+dice quante righe sono **arrivate**, mentre il conto nuovo in Gestione dice quante ne sono **partite**.
+Se i due numeri non tornano, lo si vede da tutt'e due le parti.
+
+**Le cinque decisioni del titolare**, tutte chieste prima di scrivere una riga:
+
+1. **Un solo dispositivo, niente sincronizzazione.** L'elenco delle corse già mandate resta su questo
+   telefono, e un avviso scritto dice di mandare sempre da qui. Verificabile per costruzione: le chiavi
+   nuove non stanno in nessuno dei tre elenchi espliciti che decidono cosa parte per Firestore.
+2. **L'anno del file si sceglie da un elenco**, non si scrive. Gliel'ha chiesto come campo da scrivere;
+   messo davanti al fatto che `2O27` con la lettera O o un `2030` farebbero **sparire le corse
+   dall'invio in silenzio** — la stessa famiglia di difetti delle versioni dalla 201 alla 205 — ha
+   scelto l'elenco. Un valore storto adesso non esiste più invece di essere respinto, e a fine turno non
+   si apre la tastiera.
+3. **Corse corrette o cancellate dopo l'invio: solo l'avviso scritto**, niente tasto «rimanda questa».
+4. **Nessun limite di corse per invio.** Gli è stato proposto a gruppi e ha scelto così sapendo che era
+   il punto non provato; poi ha precisato il volume vero: «l'esportazione la farei ogni fine turno, al
+   massimo ogni due: vuol dire 50 corse se va bene». Misurato (vedi sotto), a 50 corse c'è un margine
+   larghissimo, quindi la sua decisione resta.
+5. **L'elenco delle corse mandate entra nel backup JSON** — l'unico permesso esplicito chiesto in questa
+   versione, perché cambia il formato del backup (regola 2 del `CLAUDE.md`). Senza, cambiando telefono
+   l'app si offrirebbe di rimandare tutto l'anno e il foglio si riempirebbe due volte. È additivo: il
+   campo si chiama `numbersInviate`, `versione` resta **3**, e il precedente in casa è `famiglia`.
+   Scoperto strada facendo che in quest'app il backup e la **copia automatica nel Cloud** sono lo stesso
+   pacchetto — c'è un commento che difende apposta l'invariante che non possano contenere cose diverse —
+   gli è stato chiesto anche questo, separatamente, e ha confermato: l'elenco viaggia dentro
+   l'istantanea. **Nessun percorso Firestore nuovo, nessun campo nuovo, nessuna rilettura automatica.**
+
+**Le tre vie d'uscita da un «Sì» sbagliato**, con tre finestre di tempo diverse, così non si accavallano:
+l'**Annulla** nel messaggio (sei secondi), **«Non le trovi nel foglio? Rimetti da mandare le ultime 7»**
+(ventiquattro ore), e l'attrezzo **«Rimetti in coda le N corse già segnate»** (sempre, in fondo, con
+conferma). La seconda non era nella consegna ed è stata aggiunta perché copre il caso più probabile —
+«ieri sera ho risposto Sì di corsa, stamattina il foglio è vuoto» — dove l'annullo di sei secondi è
+scaduto da dodici ore e l'attrezzo rimetterebbe in coda tutto l'anno.
+
+**Le lunghezze, misurate sul codice vero** (corse realistiche, categoria `Corsa #N`):
+
+| corse | righe | testo | indirizzo |
+| --- | --- | --- | --- |
+| 8 (la prova del titolare) | 8 | 302 caratteri | 574 |
+| **50 (il turno vero)** | 50 | **1.937** | **3.301** |
+| 100 | 100 | 3.896 | 6.560 |
+| 200 | 200 | 7.990 | 13.254 |
+
+Per ognuna: numero di righe esatto, ultima riga completa a sette campi, nessun a-capo in fondo, e
+l'indirizzo decodificato **identico** al testo.
+
+**La codifica dell'indirizzo è un punto di sicurezza, non di stile.** Sulle corse il campo `nota` di
+norma non esiste, quindi in *Note* finisce la categoria, cioè `Corsa #3`. Senza `encodeURIComponent` su
+tutto il testo quel **`#` troncherebbe l'indirizzo al primo frammento** e nel foglio arriverebbe mezza
+prima riga: una riga monca dentro un foglio di conti è il difetto peggiore che questa funzione possa
+avere. Provato con `Corsa #3 & pagata = 20% + 1 'apostrofo' àèìòù ü ß 100% ?x=1 /slash\ "virgolette"`:
+torna identica, e nell'indirizzo non resta nessun cancelletto.
+
+**Tre cose trovate misurando, che il piano non prevedeva.** La più insidiosa riguarda proprio la riga
+mostrata nella domanda. Il disegno prendeva «l'ultima riga partita» fidandosi dell'ordine delle chiavi
+dell'oggetto delle righe in attesa: con gli id veri dell'app (numeri di sedici cifre) funziona, ed era
+stato verificato. Ma **le chiavi che sembrano interi un motore JavaScript le riordina per valore
+crescente**, non per inserimento: con un archivio di id piccoli — per esempio da un'importazione vecchia
+— veniva mostrata una riga di mezzo. Riprodotto davvero: quattro corse con id `30, 4, 2, 1` mandate in
+quest'ordine uscivano come `1, 2, 4, 30`. Il danno non è estetico: il titolare guarda l'ultima riga del
+foglio, non la riconosce, e risponde «Non ancora» a un invio **riuscito**, facendosi un doppione proprio
+sulla funzione che esiste per non lasciare buchi. Corretto nel posto giusto: l'ordine di partenza adesso
+si **scrive** (un campo `ordine` nell'attesa, che è la stessa lista che ha generato il testo, non una
+seconda regola) e chi disegna lo legge. Dedurlo stava in due posti; adesso sta in uno.
+
+Le altre due.
+ L'ordine dentro l'invio tiene conto delle
+notti (una corsa delle 02:00 appartiene al turno del giorno prima, e il turno 19-07 la fa uscire **dopo**
+quella delle 20:00), ma una corsa **senza orario** finiva ordinata in un punto deciso dalle cifre del suo
+id: con un id vero cadeva fra le 10:00 e le 18:00. Risolto riempiendo l'ora a cinque caratteri con uno
+spazio, che viene prima di ogni cifra. E nelle note il `.trim()` va fatto **prima** di togliere un
+`=`, `+`, `-` o `@` iniziale, se no `" =SOMMA(…)"` con lo spazio davanti usciva ancora come formula.
+
+**Dichiarati e non corretti.** Se perde l'elenco delle corse mandate e anche il backup, dall'app non si
+rifà il foglio da zero: il titolare ha rifiutato un «rimanda tutto l'anno» permanente e in quel caso
+riparte dal CSV per il commercialista, che contiene già tutto l'anno. Una data con la forma giusta ma
+impossibile (`2027-13-45`, che l'app non può scrivere) parte lo stesso: scartarla farebbe sparire una
+corsa dal foglio di sicurezza in silenzio, mentre così la riga non si incolonna in nessun mese e il
+foglio CONTROLLO lo fa notare. Un importo assurdo esce in notazione esponenziale, esattamente come già
+fa il CSV: se un giorno si mette un tetto agli importi va messo nei due posti insieme.
+
+**Lo spazio, misurato dentro la pagina.** In **Giornate** il tasto occupa **78 px** e, cosa che conta di
+più, lo stato «niente da mandare» e lo stato «c'è il tasto» lasciano la scheda scura e la corsa veloce
+**esattamente dove sono** — zero pixel di differenza, misurati: sono le cose che tocca trenta volte a
+notte. La domanda occupa 344 px a 320 px (529 se nel frattempo ha toccato due delle corse mandate, 627
+nel caso peggiore provato: 120 righe e tre corse toccate), e in **tutti** i casi i due tasti della
+risposta restano **sopra i 503 px** dove comincia la barra in basso: quello che eventualmente finisce
+sotto è l'elenco delle corse toccate, che è da leggere, non da premere. In **Gestione** la sezione intera
+sarebbe stata **821 px** a 320 px: le spiegazioni e l'attrezzo di riparazione stanno dentro un pieghevole
+— l'idioma che l'app usa già altrove, aperto la prima volta e poi chiuso per sempre — e a regime restano
+**445 px**. La prima apertura della v206 è proprio quando gli serve l'attrezzo per le sue 8 corse di
+prova, e lì vede tutto.
+
+Una regola nuova nel foglio di stile scritto a mano, una riga: `.riga-mandata { overflow-wrap: anywhere }`.
+Senza, una nota di 57 caratteri senza spazi **usciva dal riquadro e veniva tagliata** (misurato: 453 px
+dentro una scatola da 254) proprio nella riga che serve a confrontare col foglio. Sta accanto a
+`.testo-avvenimento` e `.nome-turno-persona`, che sono lì per lo stesso motivo. I tre avvisi scritti sono
+passati da `text-gray-400` a `text-gray-500` perché il primo dava 2,54 di contrasto alla luce: troppo
+poco per qualcosa che si deve leggere una volta e ricordare.
+
+**Altri tre limiti dichiarati**, tutti trovati dagli agenti e lasciati scritti invece che nascosti:
+l'elenco degli anni in Gestione oggi ha **una voce sola** (`2027`), perché il paletto del motore si ferma
+all'anno di sistema più uno e oggi è il 2026; dal 1° gennaio 2027 ne avrà due. Alzare il paletto per far
+comparire subito il 2028 vorrebbe dire permettere di scegliere un anno in cui non c'è niente, cioè
+riaprire la porta alle corse che spariscono in silenzio: **il paletto resta dov'è**. La domanda non
+compare nella sotto-vista «Calendario» di Giornate, dove quella schermata non viene disegnata — tornando
+dal comando rapido si è nella vista di prima, quindi la strada normale è coperta. E la frase «Ultimo
+invio …» del conto sparisce dopo un annullo o dopo l'attrezzo, perché è lì che quella data vive: è
+coerente («non c'è più un ultimo invio»), ma va saputo.
+
+**Quello che hanno trovato le due revisioni, e che è stato corretto.** Sette difetti, tutti dentro il
+codice nuovo, e due riprodotti a mano prima di crederci. **L'ora era l'unico campo che finiva nella riga
+senza nessun controllo**: con un `ora` sporco — ci si arriva da un backup rattoppato a mano, che
+`pulisciCampiBackup` controlla sia una stringa, non che sia un orario — la riga usciva con otto campi e
+l'importo sotto «Tipo», oppure con un a-capo diventava **due righe da una corsa sola**, e allora la
+domanda «devono esserci 8 righe nuove» ne faceva trovare 9: si rompeva l'unico controllo che esiste, e la
+risposta era «Non ancora» a un invio riuscito. Adesso l'ora si pretende, non si ripulisce: o è `HH:MM` o
+la cella resta vuota, che nel foglio non rompe niente (nessuna formula usa quella colonna). **La difesa
+contro le formule si aggirava con un carattere**: `= =SOMMA(A1)`, `+;=SOMMA(A1)` e `@⇥=SOMMA(A1)`
+arrivavano nella cella come formule vive, perché lo spoglio dei segni era una passata sola su una classe
+che non comprendeva lo spazio — e lo spazio, nei due casi col `;` e col tabulatore, lo crea il passo
+prima. **Gli a-capo non sono solo `\n` e `\r`**: per iOS lo sono anche la tabulazione verticale,
+l'avanzamento modulo, NEL e i due separatori Unicode, e `\u000b` è proprio quello che arriva incollando
+un'interruzione morbida da Note, da Mail o da un PDF; uno solo di quelli spezzava la riga dentro il
+foglio. **Mezza coppia di caratteri** in una nota faceva *lanciare* `encodeURIComponent`, e il tasto
+restava muto per sempre senza dire niente, perché sull'iPhone la console non si legge (la parte buona:
+l'eccezione scattava prima di scrivere, quindi non restava niente di sporco e niente risultava mandato).
+**Un metodo che non è una stringa** faceva lanciare `rigaNumbers`, che chiama anche `attesaNumbers()`:
+un'eccezione lì dentro è la schermata Giornate bianca in mezzo al turno.
+
+Gli ultimi due sono di disegno, non di dati. **In Gestione il tasto «Manda» si vedeva anche con la
+domanda aperta**, contro l'invariante che il codice stesso dichiara («tasto e domanda non si vedono mai
+insieme»): e la strada era la più probabile di tutte — si manda da Giornate, iOS porta nel comando
+rapido, si torna, non si è sicuri e si viene a controllare proprio lì, che è il posto dichiarato per
+controllare. Si trovava «Manda a Numbers · 8 corse» (il conto non cala finché non si risponde) e
+premendolo nel foglio arrivavano **sedici righe per otto corse**; peggio, la nuova attesa prendeva il
+posto della vecchia portandosi via gli avvisi delle corse toccate nel frattempo. Adesso lì c'è una riga
+che dice quante righe aspettano una risposta e un rimando alla domanda. E **se la scrittura dell'«ultimo
+invio» non riesce** (disco pieno) adesso l'invio di prima si cancella: se restasse sul disco, l'Annulla
+dei sei secondi e «Rimetti da mandare le ultime N» rimetterebbero in coda gli id di *quell'altro* invio.
+
+Una cosa è stata corretta **fuori** dal codice nuovo, ed è la sola: la domanda di conferma del ripristino
+adesso nomina le corse che il backup rimette fra quelle già mandate. L'unione resta quella approvata — un
+backup vecchio non cancella l'elenco di adesso — ma non dirla era la strada per cui una corsa non veniva
+riproposta mai più senza che nessuno l'avesse chiesto: si usa l'attrezzo «Rimetti in coda le già segnate»
+perché nel foglio non c'erano, poi per un altro motivo si rimette il backup di ieri, e quegli id tornano
+dentro in silenzio. È il costo del «Sì sbagliato» raggiunto per un'altra strada.
+
+**Due cose dichiarate e non corrette, perché sono scelte, non sviste.** La difesa contro le formule
+mangia il `+` di un prefisso telefonico scritto in una nota (`+39 333 1234567` arriva come
+`39 333 1234567`): tenerlo vorrebbe dire rischiare una cella con un errore di calcolo al posto del testo,
+in un foglio che serve da rete di sicurezza, e fra i due mali questo è il minore — ma è una scelta del
+titolare, non una legge di natura, e si cambia in due righe. E **il primo invio in assoluto può essere
+enorme**: se la v206 arriva a giugno con sei mesi di corse già registrate nell'anno del foglio, sono
+qualche migliaio di righe, cioè decine di migliaia di caratteri d'indirizzo, e dove sia il muro vero di
+iOS sugli schemi personalizzati non lo sa nessuno qui. Il protocollo tiene comunque (si risponde «Non
+ancora» e non resta niente segnato), ma non c'è un invio a gruppi di riserva, perché «tutte insieme, senza
+limite» è una decisione presa pensando a una cinquantina di corse per volta. Se il primo invio non passa,
+la via è aggiungere l'invio a gruppi in una versione dopo.
+
+**Le prove.** `prove/testNumbers.mjs` è nuova: **520 controlli** in 17 sezioni, orologio fermo al 29
+dicembre 2027 alle 23:50 — l'unica ora in cui l'ordine della notte, la data del giorno e l'anno del file
+si misurano tutti insieme. L'unica finzione è `apriComandoRapido`, sostituita da una funzione che mette
+da parte l'indirizzo invece di navigarci, perché Chromium non apre `shortcuts://`: tutto il resto gira
+vero, `mandaANumbers()` compresa, i tasti veri della pagina e il `localStorage` vero. Sta scritto in cima
+alla prova, così chi la legge sa cosa **non** è provato: il passaggio di consegne fra Safari e il comando
+rapido, che è esattamente quello che il titolare conferma rispondendo alla domanda.
+
+**I sedici sabotaggi**, rimessi a mano su copie di `index.html` (`APP=/percorso/copia.html`), col modo
+accanto al numero perché i conteggi dipendono da come si sabota. Tutti e sedici accendono almeno un
+`***`, e in tutti e sedici la prova **arriva comunque in fondo** invece di morire a metà. I primi undici
+sono il disegno di partenza, gli ultimi cinque rimettono i difetti trovati dalle revisioni:
+
+| il difetto rimesso a mano | controlli accesi |
+| --- | --- |
+| «Sì» che segna tutte le corse mandabili **del momento** invece di quelle di quell'invio | 10 |
+| l'ordine dedotto dalle chiavi dell'oggetto invece che letto dal campo `ordine` | 6 |
+| mese e giorno con lo zero davanti (`03` invece di `3`) | 6 |
+| importo col punto invece della virgola | 14 |
+| indirizzo codificato solo a metà: si tronca al primo `#` | 16 |
+| via il ridisegno al rientro dallo sfondo | 4 |
+| `.riga-mandata` con `overflow-wrap: normal`: la nota lunga esce dal riquadro | 32 |
+| il giallo spostato sul «Sì» per simmetria | 16 |
+| l'ora confrontata con l'**inizio** del turno invece che con la fine | 2 |
+| il conto preso da `gia.size` invece che contando le corse esistenti | 2 |
+| via il ramo «nel 2027 non c'è più niente, ma ci sono 12 corse del 2028» | 14 |
+| l'ora rimessa nella riga senza controlli | 12 |
+| lo spoglio dei segni su una classe senza lo spazio, come prima | 12 |
+| gli a-capo di Apple non ripuliti, come prima | 8 |
+| via la pulizia dei surrogati spaiati: il tasto torna muto | 2 |
+| il tasto rimesso in Gestione anche con la domanda aperta | 6 |
+
+Due di questi sabotaggi hanno **cambiato la prova**, non solo confermata. L'indirizzo codificato a metà
+la faceva morire su `decodeURIComponent`, che lancia su un indirizzo storto: adesso l'eccezione si
+raccoglie e diventa un controllo rosso con un nome, perché un indirizzo storto è proprio il difetto che
+si sta cercando e i controlli dopo devono poterlo dire a parole invece di sparire insieme alla prova.
+E l'ora confrontata con l'inizio del turno non accendeva **niente**: il caso che c'era (un turno di
+giorno 08-20) non entra nemmeno nel conto della notte, e sul turno 19-07 le 20:00 restano prima delle
+02:00 in tutt'e due i modi. Si vede solo con una corsa di **mattina** nello stesso giorno di un turno di
+notte — il giorno doppio, che lui fa davvero (vedi `testTurniDoppi.mjs`): col confronto sbagliato le
+10:00 diventerebbero «dopo mezzanotte» e scivolerebbero dietro alle 20:00. Quel caso è stato aggiunto, e
+adesso il sabotaggio si accende.
+
+E la revisione ha trovato in questa prova **un controllo che non poteva fallire**: leggeva una chiave di
+`localStorage` chiamata `taxi_attese_cloud`, che nell'app non esiste — il registro delle scritture in
+sospeso verso il Cloud si chiama `taxi_in_sospeso`. Leggeva sempre `null`, quindi era verde per
+costruzione, e sarebbe restato verde anche se un domani ci fosse finito dentro qualcosa davvero. Adesso
+legge la chiave vera. È il terzo controllo finto trovato in questa famiglia di funzioni in tre versioni:
+la regola «una prova vale solo se, rimettendo il difetto a mano, si accende» serve esattamente a questo.
+
+Il resto del giro, con la versione nuova: `sh prove/tutte.sh` spezzato in quattro parti, **tutte e
+quattro uscita 0, «nessuna prova interrotta, nessun «***»», 97 prove**; `verifica.py` ok (7 blocchi,
+23.494 righe), `classi.py` **556 classi usate, tutte definite** (una in più: `.riga-mandata`). Misurate a
+parte dagli agenti: avvio 157 ms con 10.080 movimenti, Giornate e Gestione disegnate in 12 ms con 8.640,
+e le lunghezze dell'indirizzo a 50 corse (testo 1.937 caratteri, indirizzo 3.301), 100 (3.896 / 6.560) e
+200 (7.990 / 13.254).
+
+**Da guardare sull'iPhone**, e nessuna prova qui lo può sostituire: che `shortcuts://` si apra davvero
+dall'app **installata sulla schermata Home** — il prototipo è stato provato in Safari, non in modalità
+standalone — e dove stia il muro vero della lunghezza. Il protocollo è sicuro proprio grazie al disegno
+della conferma: si manda, si contano le righe arrivate, si risponde **«Non ancora»** e non resta niente
+segnato. Altre due cose che Chromium non sa dire: la **ruota** nativa con cui iOS fa scegliere l'anno,
+che sale da sotto e si sovrappone alla barra in basso (le misure qui dicono solo che il campo è alto
+44 px e scritto a 16 px, cioè che si tocca comodo e non fa ingrandire la pagina al tocco); e il fatto che
+iOS, tornando dal comando rapido, può **ricaricare** l'app invece di riprenderla — senza conseguenze,
+perché la domanda è scritta sul disco prima di partire, ed è proprio il motivo per cui ci è scritta.
+
 ## Versione 205 — la data spostata nel futuro non porta più via gli anni chiusi in silenzio
 
 Chiesto dal titolare dopo la 204, scegliendolo da una lista di difetti dichiarati: «parti con la data

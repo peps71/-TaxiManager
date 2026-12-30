@@ -748,6 +748,12 @@
            invece di essere tagliati coi puntini: «Pomeriggio» tagliato in
            «Pomerig…» non si distingueva da un altro turno. */
         .nome-turno-persona { overflow-wrap: anywhere; }
+        /* La riga mandata a Numbers, scritta per esteso (v206): in coda c'e' la
+           nota della corsa, che e' testo libero, e una nota di cinquanta
+           caratteri senza spazi usciva dal riquadro e veniva tagliata. Proprio
+           li' non si puo': quella riga serve a confrontarla con la riga che sta
+           nel foglio, e meta' riga non si confronta. */
+        .riga-mandata { overflow-wrap: anywhere; }
 
         /* Il campo data dentro la scheda scura: nativo, ma vestito da scuro. */
         .eroe input[type="date"] {
@@ -3128,7 +3134,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 205;
+        const VERSIONE_APP = 206;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -12766,6 +12772,13 @@
                     ${avvisoProfilo()}
                     ${avvisoAnnoPersona()}
                     ${avvisoManutenzione()}
+                    <!-- La domanda «sono arrivate in Numbers?» sta qui, fra gli
+                         avvisi e SOPRA la scheda scura: il comando rapido porta
+                         fuori dall'app e si rientra dieci minuti dopo, e
+                         rientrando la domanda si deve trovare senza scorrere.
+                         Il tasto «Manda» invece sta piu' giu', dopo la corsa
+                         veloce: i due non si vedono mai insieme. -->
+                    ${domandaNumbersHTML()}
 
                     <!-- ============================================================
                          LA SCHEDA DELLA GIORNATA
@@ -12889,6 +12902,13 @@
                     ${window.showCorsaForm && !riposoDelGiorno && aperto ? moduloCorsa(giorno, metodo) : ''}
 
                     ${window.mostraSpesaLampo && aperto ? spesaLampoHTML(giorno, metodo) : ''}
+
+                    <!-- Mandare a Numbers e' la cerniera fra le due meta' della
+                         schermata: sopra c'e' quello che si fa durante il turno
+                         (la corsa veloce, la spesa), sotto il registro di quello
+                         che e' gia' registrato. Si manda a fine turno, cioe'
+                         subito dopo aver segnato l'ultima corsa. -->
+                    ${tastoNumbersHTML()}
 
                     ${pannelloFiltri()}
 
@@ -15632,6 +15652,7 @@
                             <button onclick="exportCSV()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3 px-4 rounded-xl shadow-sm transition-colors">
                                 Scarica il CSV ${annoAttivo()} per il commercialista
                             </button>
+                            ${sezioneNumbersHTML()}
                             <!-- Le foto viaggiano per conto loro: dentro il backup
                                  normale lo farebbero passare da qualche centinaio di
                                  kilobyte a decine di megabyte, e quel file deve
@@ -17706,6 +17727,23 @@
                 // Il calendario di famiglia: un backup di prima non ce l'ha,
                 // e rientra lo stesso (vedi righeDelBackup).
                 famiglia: window.famiglia || [],
+                // L'elenco delle corse gia' mandate al foglio Numbers. Sta qui
+                // per un motivo solo: cambiando telefono e rimettendo il
+                // backup, senza questo elenco l'app non saprebbe piu' cosa ha
+                // mandato e si offrirebbe di rimandare tutto l'anno - nel
+                // foglio ogni corsa finirebbe due volte. Additivo come
+                // «famiglia»: un backup di prima non ce l'ha e rientra lo
+                // stesso, e in applicaBackup si UNISCE a quello che c'e',
+                // non lo sostituisce.
+                // L'anno del foglio e la domanda in attesa restano fuori: il
+                // primo e' una preferenza di questo telefono, la seconda e'
+                // una domanda aperta che non ha senso trasferire.
+                // Da qui passa anche la copia automatica nel Cloud (vedi
+                // ISTANTANEE NEL CLOUD), che e' un pacchetto solo: l'elenco
+                // finisce dentro quel testo, ma NON si sincronizza con gli
+                // altri dispositivi - un'istantanea si rilegge solo quando la
+                // si rimette a mano, e passa dalla stessa unione.
+                numbersInviate: Array.from(inviateNumbers()),
                 impostazioniFiscali: window.fiscalSettings,
                 profilo: window.profilo || null,
                 date: new Date().toISOString()
@@ -17955,6 +17993,981 @@
                                     Non c'è ancora niente da archiviare: si archiviano solo gli anni più vecchi dei due che stai usando.
                                 </p>`}
                         </div>` : ''}
+                </div>`;
+        }
+
+        // ============================================================
+        //  LE CORSE VERSO NUMBERS
+        //  Una pagina web non puo' scrivere dentro un foglio Numbers: prepara
+        //  le righe e le passa al comando rapido «Corse a Numbers», che le
+        //  accoda in fondo al foglio CORSE APP del file Calendario_Lavoro.
+        //  Quel comando sta sull'iPhone e funziona: nome, ordine dei campi e
+        //  separatori sono un vincolo esterno e non si toccano.
+        //  Quel foglio e' la rete di sicurezza del titolare, e qui i due
+        //  errori non si equivalgono: un «no» sbagliato costa un doppione che
+        //  si vede subito nel foglio e si cancella in dieci secondi; un «si'»
+        //  sbagliato costa un buco - quelle corse l'app non le ripropone mai
+        //  piu', e ce se ne accorge mesi dopo facendo i conti dell'anno.
+        //  Siccome il comando rapido non risponde (non c'e' modo di sapere se
+        //  e' andato in fondo, ne' di rileggere il foglio), dopo l'invio si
+        //  chiede «sono arrivate?» e finche' non risponde lui le corse NON
+        //  sono mandate: restano in attesa, e l'attesa sopravvive alla
+        //  chiusura dell'app. Nessuna scadenza automatica: una domanda che si
+        //  chiude da sola deciderebbe al posto suo, ed e' proprio il buco che
+        //  non si vede.
+        //  Tutto resta su questo telefono: niente Cloud, niente Firestore.
+        //  L'unica cosa che viaggia e' l'elenco delle corse gia' mandate, che
+        //  entra nel backup (vedi datiDaSalvare): senza, cambiando telefono
+        //  l'app si offrirebbe di rimandare tutto l'anno e nel foglio ogni
+        //  corsa finirebbe due volte.
+        // ============================================================
+        const CHIAVE_NUMBERS_ANNO = 'taxi_numbers_anno';
+        const CHIAVE_NUMBERS_INVIATE = 'taxi_numbers_inviate';
+        const CHIAVE_NUMBERS_ATTESA = 'taxi_numbers_attesa';
+        // L'ultimo «si'», per poterlo disfare: vedi LE TRE VIE D'USCITA.
+        const CHIAVE_NUMBERS_ULTIMO = 'taxi_numbers_ultimo';
+        // Il primo foglio e' quello del 2027: prima di quell'anno non c'e'
+        // nessun file dove mandare le corse.
+        const ANNO_NUMBERS_PRIMO = '2027';
+        // Le nove famiglie di famigliaMetodo si riducono alle quattro lettere
+        // che il foglio conosce - le sue istruzioni dicono «C = contanti,
+        // S = Satispay, P = POS, I = app e altri importi» - quindi le altre
+        // sei famiglie (App, WeTaxi, Buoni, Aggiunta, Conto e Bonifico)
+        // cadono tutte su «I».
+        const TIPO_NUMBERS = { 'Contanti': 'C', 'Satispay': 'S', 'POS': 'P' };
+
+        // L'ANNO DEL FOGLIO NON DEVE DIVENTARE STORTO DA SOLO
+        // Lo si sceglie da un elenco, ma qui si ricontrolla in lettura: una
+        // chiave sul disco la puo' scrivere anche un dispositivo piu' nuovo,
+        // o una mano. Il paletto basso e' fisso (il primo foglio e' del 2027),
+        // quello alto cresce con l'orologio - cosi' un anno che era buono
+        // quando e' stato scritto resta buono per sempre. E' la famiglia di
+        // difetti v201-v205: un valore che passando la mezzanotte del primo
+        // gennaio diventa storto da se', e fa sparire delle righe in silenzio.
+        function annoNumbersValido(v) {
+            const a = String(v === null || v === undefined ? '' : v);
+            if (!/^\d{4}$/.test(a)) return false;
+            return a >= ANNO_NUMBERS_PRIMO && a <= String(Number(oggiISO().slice(0, 4)) + 1);
+        }
+
+        // L'anno del file Numbers: non c'entra con annoAttivo(), che e' l'anno
+        // di esercizio dei conti. Qui si parla di quale file sta sul telefono.
+        function annoNumbers() {
+            const a = leggiLocale(CHIAVE_NUMBERS_ANNO, '');
+            return annoNumbersValido(a) ? String(a) : ANNO_NUMBERS_PRIMO;
+        }
+
+        function salvaAnnoNumbers(v) {
+            const a = String(v === null || v === undefined ? '' : v).trim();
+            if (!annoNumbersValido(a)) return false;
+            return scriviLocale(CHIAVE_NUMBERS_ANNO, a);
+        }
+
+        // L'ELENCO DELLE GIA' MANDATE SI TIENE A PORTATA
+        // Cresce di una ventina di byte per corsa: su un anno pieno sono
+        // decine di kilobyte, e senza questa copia ogni disegno di Giornate -
+        // la schermata del turno, quella che si ridisegna a ogni corsa
+        // salvata - ne farebbe un JSON.parse. Stesso schema di
+        // rifornimentiCache: si rifa' solo quando si scrive.
+        // Non si pota mai: potare vorrebbe dire rimandare una riga che nel
+        // foglio c'e' gia'.
+        let inviateNumbersCache = null;
+        function inviateNumbers() {
+            if (!inviateNumbersCache) {
+                const grezzo = leggiLocale(CHIAVE_NUMBERS_INVIATE, []);
+                inviateNumbersCache = new Set(Array.isArray(grezzo) ? grezzo.map(x => String(x)) : []);
+            }
+            return inviateNumbersCache;
+        }
+
+        // Torna false se il disco ha rifiutato: chi chiama non deve dire
+        // «segnate» quando sul disco non c'e' scritto niente.
+        function scriviInviateNumbers(insieme) {
+            const ok = scriviLocale(CHIAVE_NUMBERS_INVIATE, Array.from(insieme));
+            // Rifiutata la scrittura, la copia in memoria sarebbe piu' avanti
+            // del disco: si butta e alla prossima lettura si riparte da li'.
+            inviateNumbersCache = ok ? new Set(insieme) : null;
+            return ok;
+        }
+
+        // L'ORA DI FINE DI UN TURNO CHE SCAVALCA LA MEZZANOTTE
+        // Serve solo a ordinare: su un 19-07 del 5 gennaio la corsa delle
+        // 20:00 e' prima di quella delle 02:00, e nel foglio le righe si
+        // accodano, quindi l'ordine del testo E' l'ordine nel foglio.
+        // Si guarda la FINE e non l'inizio: con l'inizio, su un turno di
+        // giorno 08-20 una corsa delle 7:50 finirebbe in fondo alla giornata.
+        // Un turno che non scavalca (08-20) e un riposo non correggono
+        // niente, e tornano ''. Con due turni nello stesso giorno (v192)
+        // vince la fine piu' alta.
+        function fineNotturna(data) {
+            const g = String(data || '');
+            let fine = '';
+            (window.shifts || []).forEach(t => {
+                if (!t || String(t.data || '') !== g || isRiposo(t)) return;
+                const i = String(t.inizio || ''), f = String(t.fine || '');
+                if (!i || !f || !(f < i)) return;
+                if (f > fine) fine = f;
+            });
+            return fine;
+        }
+
+        // La chiave e' tutta di stringhe, come l'ordine delle date (vedi
+        // L'ORDINE DELLE DATE SI FA SULLE STRINGHE): niente Date, niente fusi.
+        // Due corse alla stessa ora si separano con l'id, come i rifornimenti.
+        // Una corsa senza ora (vecchia o importata) resta all'inizio del suo
+        // giorno e non finisce in mezzo alla notte: senza ora non si puo' dire
+        // che sia di dopo mezzanotte.
+        // L'ora si impagina a cinque caratteri, e per questo: l'id viene
+        // subito dopo, e i nostri id sono cifre. Senza riempimento la chiave
+        // di una corsa senza ora diventava «2027-01-030» + l'id, e finiva
+        // ordinata in mezzo alle altre in un punto deciso dalle cifre
+        // dell'id - fra le 10 e le 18 per un id che comincia per 17. Lo
+        // spazio viene prima di ogni cifra, cosi' quelle senza ora stanno
+        // ferme all'inizio del loro giorno.
+        function chiaveOrdineNumbers(r) {
+            const data = String(r && r.data || '');
+            const ora = String(r && r.ora || '').slice(0, 5);
+            const fine = fineNotturna(data);
+            return data + (ora && fine && ora < fine ? '1' : '0') + ora.padEnd(5, ' ') + String(r && r.id || '');
+        }
+
+        // Le corse dell'anno del foglio che hanno diritto a una riga: solo
+        // incassi, solo date vere (la stessa regola di rigaBackupValida: una
+        // data storta non diventa una riga nel foglio dei conti), solo importi
+        // sopra zero. Le spese non entrano mai, e nemmeno gli anni diversi da
+        // quello del file.
+        // Senza argomento e' l'anno del file, che e' il caso di tutti i giorni.
+        // Con un anno dentro serve al disegno, per contare quante corse stanno
+        // aspettando il foglio di un ALTRO anno (vedi corseAltriAnniNumbers):
+        // la regola di chi ha diritto a una riga resta scritta qui e in un posto
+        // solo, se no il conto del tasto e quello della riga dell'altro anno
+        // comincerebbero a raccontare due cose diverse.
+        function corseMandabili(annoChiesto) {
+            const anno = annoChiesto || annoNumbers();
+            return memo('numbers:mandabili:' + anno, () => movimenti(anno).filter(r => r
+                && r.tipo === 'ENTRATA'
+                && /^\d{4}-\d{2}-\d{2}$/.test(String(r.data || ''))
+                && importoDi(r.importo) > 0));
+        }
+
+        // Quelle che non risultano ancora mandate, nell'ordine in cui devono
+        // entrare nel foglio. Sta dentro memo() perche' in un disegno la
+        // chiedono sia il tasto sia il conto di controllo.
+        // La lista di movimenti() non si tocca: .filter() ne fa gia' una
+        // copia, e il .sort() lavora solo su quella.
+        function corseDaMandare() {
+            return memo('numbers:daMandare', () => {
+                const gia = inviateNumbers();
+                return corseMandabili()
+                    .filter(r => !gia.has(String(r.id)))
+                    .map(r => ({ r, k: chiaveOrdineNumbers(r) }))
+                    .sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0)
+                    .map(x => x.r);
+            });
+        }
+
+        // Data;Ora;Mese;Giorno;Tipo;Importo;Note - le sette colonne di CORSE APP.
+        // La data si prende a pezzi dalla stringa: nessun new Date(), cosi' il
+        // fuso orario non puo' spostare un giorno.
+        // L'ora puo' mancare (una corsa vecchia o importata): la cella esce
+        // vuota, e i campi restano sette. Non si scrive «00:00», che in un
+        // foglio di conti sarebbe un dato falso - e si puo' lasciarla vuota
+        // senza rischi, perche' nel file vero la parola «Ora» compare una
+        // volta sola, come intestazione di quella colonna: nessuna formula,
+        // nei dodici fogli mensili, la guarda (loro usano Mese e Giorno).
+        // Mese e giorno senza zero davanti, perche' sono proprio quei due
+        // numeri che le formule del foglio usano.
+        // LE NOTE: qui un «=» in testa si TOGLIE, mentre in exportCSV si
+        // mette un apostrofo davanti. Non e' una svista e non si unificano.
+        // Il CSV e' un file che si apre in Excel o Numbers, dove l'apostrofo
+        // e' il modo con cui il foglio stesso dice «questo e' testo», e la
+        // nota va conservata tutta perche' la legge il commercialista. Qui
+        // invece il testo passa dentro un indirizzo e lo consegna un comando
+        // rapido a una cella: l'apostrofo arriverebbe nel foglio come
+        // carattere vero, e il «=» lo si deve proprio togliere. Due
+        // destinazioni, due difese: chi le unisse romperebbe una delle due.
+        // L'ORA, SOLO SE E' UN'ORA
+        // E' l'unico campo che finiva nella riga senza controlli, e basta un
+        // «;» o un a-capo li' dentro per slittare tutte le colonne: con
+        // ora «12;30» la riga esce con OTTO campi, l'importo finisce sotto
+        // «Tipo» e nel foglio dei conti non se ne accorge nessuno. L'app
+        // scrive sempre «HH:MM» (il campo e' un <input type="time">), ma un
+        // backup rattoppato a mano o passato dal commercialista no, e
+        // «pulisciCampiBackup» controlla che «ora» sia una stringa, non che
+        // sia un orario. Si pretende la forma invece di ripulirla: un'ora che
+        // non e' un'ora non e' un'ora, e la cella vuota si legge per quello
+        // che e'. Nel foglio la colonna Ora non la usa nessuna formula
+        // (verificato nel file vero), quindi vuota non rompe niente.
+        function oraNumbers(ora) {
+            const o = String(ora === null || ora === undefined ? '' : ora);
+            return /^\d{2}:\d{2}/.test(o) ? o.slice(0, 5) : '';
+        }
+
+        // LA NOTA, RIPULITA PER UNA CELLA DI NUMBERS
+        // Tre mestieri, tutti e tre imparati sbagliando.
+        //  1. NIENTE CHE SPEZZI LA RIGA. Il «;» separa i campi e l'a-capo
+        //     separa le righe, ma gli a-capo non sono solo «\n» e «\r»: per
+        //     iOS lo sono anche la tabulazione verticale, l'avanzamento
+        //     modulo, NEL e i due separatori Unicode - ed e' proprio
+        //     «\u000b» quello che arriva incollando un'interruzione morbida
+        //     da Note, da Mail o da un PDF. Uno solo di quelli in mezzo a una
+        //     nota spezza la riga dentro il foglio: nasce una riga in piu' con
+        //     la coda della nota, e il foglio CONTROLLO ne conta una in piu'
+        //     di quelle partite - cioe' si sballa proprio il numero che deve
+        //     far stare tranquilli. Si prendono in blocco tutti i caratteri di
+        //     controllo, che in una nota non servono a niente.
+        //  2. NIENTE FORMULE. Una cella che comincia per «=», «+», «-» o «@»
+        //     Numbers prova a calcolarla. Toglierli con una passata sola non
+        //     bastava: «= =SOMMA(A1)» diventava «=SOMMA(A1)», cioe' ancora
+        //     una formula, perche' lo spazio in mezzo fermava lo spoglio e il
+        //     «trim» dopo lo rimetteva in testa. Peggio ancora con «+;=SOMMA»
+        //     e «@\t=SOMMA», dove lo spazio nasce dal passo 1. Adesso la
+        //     classe comprende anche gli spazi, cosi' una passata sola basta
+        //     davvero. Si perde il «+» di un prefisso telefonico scritto in
+        //     una nota: e' il prezzo, dichiarato nel README.
+        //  3. NIENTE SURROGATI SPAIATI. Mezza coppia di caratteri - ci si
+        //     arriva solo da un backup scritto a mano o da una
+        //     sincronizzazione andata storta - faceva LANCIARE
+        //     encodeURIComponent, e il tasto «Manda a Numbers» restava muto
+        //     per sempre senza dire niente, perche' sull'iPhone la console non
+        //     si legge. Si tolgono qui. Le emoji sono coppie intere e non
+        //     vengono toccate.
+        function ripulisciNotaNumbers(testo) {
+            return String(testo === null || testo === undefined ? '' : testo)
+                .replace(/\p{Surrogate}/gu, '')
+                .replace(/[;\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ')
+                .replace(/^[\s=+\-@]+/, '')
+                .trim();
+        }
+
+        function rigaNumbers(r) {
+            const d = String(r && r.data || '');
+            const buona = /^\d{4}-\d{2}-\d{2}$/.test(d);
+            const a = d.slice(0, 4), m = d.slice(5, 7), g = d.slice(8, 10);
+            const note = ripulisciNotaNumbers((r && r.nota) || (r && r.categoria) || '');
+            // Una data che non e' una data lascia le sue celle vuote invece di
+            // scrivere «NaN» nel foglio: capita solo confrontando una corsa
+            // corretta dopo l'invio, ma e' proprio li' che si guarda.
+            return [buona ? `${g}/${m}/${a}` : '',
+                    oraNumbers(r && r.ora),
+                    buona ? String(Number(m)) : '',
+                    buona ? String(Number(g)) : '',
+                    // «String()» perche' famigliaMetodo chiama toLowerCase: un
+                    // metodo che non e' una stringa (da un backup storto)
+                    // farebbe lanciare, e questa funzione la chiama anche
+                    // attesaNumbers(), che non deve lanciare mai - un'eccezione
+                    // li' dentro e' la schermata Giornate bianca in mezzo al
+                    // turno.
+                    TIPO_NUMBERS[famigliaMetodo(String((r && r.metodo) || ''))] || 'I',
+                    importoDi(r && r.importo).toFixed(2).replace('.', ','),
+                    note].join(';');
+        }
+
+        // Una riga per corsa, separate da un a capo e basta: nessuna riga
+        // vuota in fondo, perche' il comando rapido la prenderebbe per una
+        // corsa senza niente dentro.
+        function testoNumbers(corse) {
+            return (corse || []).map(rigaNumbers).join('\n');
+        }
+
+        // LA CODIFICA DELL'INDIRIZZO NON E' UNA QUESTIONE DI STILE
+        // Sulle corse la nota di solito non c'e', e in Note finisce la
+        // categoria, cioe' «Corsa #3». Senza encodeURIComponent su TUTTO il
+        // testo quel cancelletto taglia l'indirizzo al primo frammento e nel
+        // foglio arriva mezza prima riga: una riga monca dentro i conti e' il
+        // danno peggiore che questa funzione possa fare. Stesso discorso per
+        // «&» e «=», che spezzerebbero i parametri.
+        function urlNumbers(testo) {
+            return 'shortcuts://run-shortcut?name=' + encodeURIComponent('Corse a Numbers')
+                + '&input=text&text=' + encodeURIComponent(String(testo === null || testo === undefined ? '' : testo));
+        }
+
+        // La domanda aperta, con tutto quello che serve per raccontarla.
+        // Torna null quando non c'e' nessuna domanda.
+        // Nell'attesa si conserva IL TESTO della riga mandata, non solo l'id:
+        // e' l'unico modo per accorgersi che una corsa e' stata cancellata o
+        // corretta DOPO l'invio, e per dire quale riga cercare nel foglio.
+        // Costa un paio di kilobyte su cinquanta corse, e se ne vanno alla
+        // risposta.
+        // Quello che c'e' sul disco non si prende per buono: la prova sul
+        // telefono del titolare ha lasciato la forma vecchia, che era un
+        // semplice elenco di id. Se non ha la forma giusta si riparte puliti e
+        // in silenzio - niente eccezione, niente domanda inventata: una
+        // eccezione qui vorrebbe dire la schermata Giornate bianca in mezzo al
+        // turno.
+        // Sta dentro memo() perche' finche' la domanda e' aperta la chiede
+        // ogni disegno, e ogni id costa una scorsa di tutti i movimenti.
+        function attesaNumbers() {
+            return memo('numbers:attesa', () => {
+                const grezzo = leggiLocale(CHIAVE_NUMBERS_ATTESA, null);
+                if (!grezzo || typeof grezzo !== 'object' || Array.isArray(grezzo)) return null;
+                const salvate = grezzo.righe;
+                if (!salvate || typeof salvate !== 'object' || Array.isArray(salvate)) return null;
+                // Le righe tornano NELL'ORDINE IN CUI SONO PARTITE, che e'
+                // l'ordine in cui stanno nel foglio: la domanda a video dice
+                // «l'ultima e' questa», ed e' l'unico modo che ha il titolare
+                // di accorgersi di un invio arrivato monco. L'ordine arriva
+                // scritto dall'invio (vedi L'ORDINE DI PARTENZA SI SCRIVE) e
+                // non si ricalcola: e' quello di ALLORA, cosi' una corsa
+                // corretta nel frattempo non cambia posto, e una cancellata
+                // resta dov'era - la sua riga nel foglio c'e' ancora.
+                // Quello che l'ordine non nomina si accoda invece di sparire:
+                // perdere una riga qui vorrebbe dire sbagliare il conto delle
+                // righe mandate, ed e' il numero che deve far stare tranquilli.
+                const scritto = Array.isArray(grezzo.ordine) ? grezzo.ordine.map(x => String(x)) : [];
+                const chiavi = [];
+                const visti = new Set();
+                scritto.concat(Object.keys(salvate)).forEach(id => {
+                    if (visti.has(id) || typeof salvate[id] !== 'string') return;
+                    visti.add(id);
+                    chiavi.push(id);
+                });
+                const righe = [];
+                chiavi.forEach(id => {
+                    const r = movimentoPerId(id);
+                    // La corsa cancellata dopo l'invio: nel foglio la riga c'e'
+                    // ancora, quindi il conto delle righe mandate non cala, ma
+                    // lui la deve ritrovare - e per ritrovarla gli serve per
+                    // esteso.
+                    if (!r) { righe.push({ id: String(id), riga: salvate[id], adesso: null, stato: 'cancellata' }); return; }
+                    const adesso = rigaNumbers(r);
+                    righe.push({ id: String(id), riga: salvate[id], adesso,
+                                 stato: adesso === salvate[id] ? 'uguale' : 'cambiata' });
+                });
+                if (!righe.length) return null;
+                const quando = typeof grezzo.quando === 'string' ? grezzo.quando : '';
+                const giorno = /^\d{4}-\d{2}-\d{2}/.test(quando) ? quando.slice(0, 10) : '';
+                return {
+                    quando,
+                    giorno,
+                    ora: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(quando) ? quando.slice(11, 16) : '',
+                    // Quanti giorni fa e' stata fatta la domanda: serve a dire
+                    // «3 giorni fa». Non serve a chiuderla - non si chiude mai
+                    // da se'.
+                    giorniFa: giorno ? giorniFraDate(giorno, oggiISO()) : null,
+                    anno: annoNumbersValido(grezzo.anno) ? String(grezzo.anno) : '',
+                    mandate: righe.length,
+                    righe,
+                    cancellate: righe.filter(x => x.stato === 'cancellata'),
+                    corrette: righe.filter(x => x.stato === 'cambiata')
+                };
+            });
+        }
+
+        function scordaAttesaNumbers() {
+            try { localStorage.removeItem(CHIAVE_NUMBERS_ATTESA); return true; }
+            catch (err) { return scriviLocale(CHIAVE_NUMBERS_ATTESA, null); }
+        }
+
+        // IL CONTO DI CONTROLLO: «mandate 312 su 318»
+        // Quattro numeri, tutti presi dalla STESSA lista - le corse mandabili
+        // dell'anno del foglio. Da qui discende la proprieta' che toglie di
+        // mezzo il numero assurdo: mandate + daMandare fa sempre totali, e
+        // mandate non puo' superare totali.
+        // Il modo sbagliato e' a un carattere di distanza: mandate =
+        // inviate.length. Cancellata una corsa gia' mandata si leggerebbe
+        // «312 su 317», cioe' piu' righe mandate di quante ce ne siano -
+        // e il numero che deve far stare tranquillo diventa quello che
+        // preoccupa. Quelle sparite si contano a parte, come orfane.
+        // Dall'altra parte, dentro il file, c'e' il foglio CONTROLLO che
+        // conta le righe arrivate: questo dice quante ne sono partite, quello
+        // quante ne sono arrivate, e insieme chiudono il cerchio.
+        function contoNumbers() {
+            return memo('numbers:conto', () => {
+                const gia = inviateNumbers();
+                const tutte = corseMandabili();
+                let mandate = 0;
+                tutte.forEach(r => { if (gia.has(String(r.id))) mandate++; });
+                const esistenti = new Set((window.dailyRecords || []).map(r => String(r && r.id)));
+                let orfane = 0;
+                gia.forEach(id => { if (!esistenti.has(id)) orfane++; });
+                return { anno: annoNumbers(), totali: tutte.length, mandate,
+                         daMandare: tutte.length - mandate, orfane };
+            });
+        }
+
+        // ============================================================
+        //  LE TRE VIE D'USCITA DA UN «SI'» SBAGLIATO
+        //  Un «si'» sbagliato e' l'errore caro (vedi in cima): quelle corse
+        //  l'app non le ripropone mai piu'. Le vie per tornare indietro sono
+        //  tre, e si distinguono per quanto tempo e' passato:
+        //   - subito: l'«Annulla» del messaggio, sei secondi, lo fa il
+        //     frontend. Serve al dito che tocca il tasto sbagliato;
+        //   - nelle ore dopo: qui sotto, rimettiUltimoInvio(). E' il caso
+        //     vero - «ieri sera ho risposto si' di corsa, stamattina apro
+        //     Numbers e le righe non ci sono». A quel punto l'Annulla e'
+        //     scaduto da dodici ore;
+        //   - dopo: dimenticaInviate(), che e' un'accetta e svuota tutto.
+        //  Senza quella di mezzo l'unica strada nel caso piu' probabile
+        //  sarebbe l'accetta, che rimetterebbe in coda tutto l'anno.
+        // ============================================================
+
+        // L'ultimo «si'»: gli id che QUEL si' ha aggiunto all'elenco e quando.
+        // Si sovrascrive a ogni conferma, non si accumula: e' l'ultimo invio,
+        // non uno storico. Resta fuori dal backup come l'attesa e l'anno del
+        // foglio - e' una via d'uscita buona su questo telefono e in queste
+        // ore, non un dato da portarsi dietro.
+        function ultimoInvioNumbers() {
+            return memo('numbers:ultimo', () => {
+                const grezzo = leggiLocale(CHIAVE_NUMBERS_ULTIMO, null);
+                if (!grezzo || typeof grezzo !== 'object' || Array.isArray(grezzo)) return null;
+                const ids = Array.isArray(grezzo.ids) ? grezzo.ids.filter(x => typeof x === 'string' && x) : [];
+                if (!ids.length) return null;
+                const quando = typeof grezzo.quando === 'string' ? grezzo.quando : '';
+                // Il momento vero (in millisecondi) serve solo a misurare le
+                // ventiquattro ore; «quando» e' quello che si legge a video, e
+                // sta nell'ora locale come tutto il resto in casa.
+                const ms = Number.isFinite(grezzo.ms) ? grezzo.ms : null;
+                const passati = ms === null ? null : Date.now() - ms;
+                return {
+                    ids,
+                    quante: ids.length,
+                    quando,
+                    giorno: /^\d{4}-\d{2}-\d{2}/.test(quando) ? quando.slice(0, 10) : '',
+                    ora: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(quando) ? quando.slice(11, 16) : '',
+                    oreFa: passati === null ? null : Math.floor(passati / 3600000),
+                    // Dopo un giorno non e' piu' un annullo, e' un attrezzo -
+                    // e l'attrezzo c'e' gia'. Un orologio spostato all'indietro
+                    // mette «passati» sotto zero: in quel caso si offre lo
+                    // stesso, perche' sbagliare da questa parte costa un
+                    // doppione che si vede, e dall'altra un buco che non si
+                    // vede. Il frontend decide se disegnarlo.
+                    recente: passati !== null && passati < 24 * 3600000
+                };
+            });
+        }
+
+        function scordaUltimoInvio() {
+            try { localStorage.removeItem(CHIAVE_NUMBERS_ULTIMO); return true; }
+            catch (err) { return scriviLocale(CHIAVE_NUMBERS_ULTIMO, null); }
+        }
+
+        // Disfa l'ultimo «si'»: toglie dall'elenco SOLO quegli id, uno per
+        // uno. Non si rifa' l'elenco per differenza - una corsa cancellata nel
+        // frattempo sparirebbe dal conto, e il conto e' proprio la cosa che
+        // deve far stare tranquillo. Le corse tornano da sole fra quelle da
+        // mandare, come nel ramo «No» di confermaNumbers.
+        function rimettiUltimoInvio() {
+            const ultimo = ultimoInvioNumbers();
+            if (!ultimo) { showToast('Non c\'è nessun invio da rimettere in coda.'); return false; }
+            const insieme = new Set(inviateNumbers());
+            ultimo.ids.forEach(id => insieme.delete(id));
+            if (!scriviInviateNumbers(insieme)) {
+                // Come negli altri due punti: se sul disco non c'e' scritto
+                // niente non si dice che sono tornate. La via d'uscita resta
+                // li', cosi' si puo' ritentare.
+                showToast('Non sono riuscito a rimetterle in coda: riprova.', 'avviso');
+                return false;
+            }
+            scordaUltimoInvio();
+            showToast(ultimo.quante === 1
+                ? 'La corsa dell\'ultimo invio è tornata da mandare.'
+                : `Le ${ultimo.quante} corse dell'ultimo invio sono tornate da mandare.`);
+            renderContent();
+            return true;
+        }
+
+        // L'ATTREZZO DA RIPARAZIONE, NON UN TASTO DI TUTTI I GIORNI
+        // Serve a rimettere d'accordo l'app col foglio quando i due si sono
+        // persi: le corse della prova sul telefono risultavano mandate ma nel
+        // foglio vero non c'erano. Svuota l'elenco e basta - nessun dato
+        // dell'archivio si tocca, le corse tornano semplicemente da mandare.
+        function dimenticaInviate() {
+            const quante = inviateNumbers().size;
+            if (!quante) { showToast('Non risulta mandata nessuna corsa.'); return false; }
+            if (!scriviInviateNumbers(new Set())) {
+                showToast('Non sono riuscito a svuotare l\'elenco: riprova.', 'avviso');
+                return false;
+            }
+            // Svuotato tutto, non c'e' piu' niente da disfare: la via di mezzo
+            // si chiude, se no resterebbe a video a offrire un annullo che
+            // toglierebbe degli id gia' tolti.
+            scordaUltimoInvio();
+            showToast(`${quante} ${quante === 1 ? 'corsa rimessa' : 'corse rimesse'} in coda.`);
+            renderContent();
+            return true;
+        }
+
+        function apriComandoRapido(url) {
+            window.location.href = url;
+        }
+
+        // L'ORDINE DEI PASSI QUI CONTA
+        // Prima si scrive l'attesa, poi si disegna la domanda, e solo alla
+        // fine si lascia la pagina. Il prototipo mandava e poi disegnava: se
+        // iOS congela la pagina sulla navigazione verso il comando rapido, il
+        // disegno non avviene, e al rientro si rivede il tasto «Manda» invece
+        // della domanda - cioe' si rimanda tutto una seconda volta.
+        // E se il disco rifiuta l'attesa non si manda niente: mandare righe di
+        // cui l'app non conserva traccia e' il modo piu' diretto di fare
+        // doppioni.
+        // Nessun limite per invio: vanno tutte insieme.
+        function mandaANumbers() {
+            const corse = corseDaMandare();
+            if (!corse.length) { showToast('Nessuna corsa nuova da mandare.'); return false; }
+            // Le righe si calcolano una volta sola: quello che si conserva
+            // nell'attesa dev'essere ESATTAMENTE quello che e' partito.
+            const testi = corse.map(rigaNumbers);
+            // Il testo che parte lo compone «testoNumbers», non questa riga:
+            // il commento qui sotto promette «una regola sola, in un posto
+            // solo», e finche' il separatore stava scritto anche qui erano
+            // due. Chi cambiasse «testoNumbers» senza cambiare questa riga non
+            // avrebbe cambiato niente di quello che parte davvero, e la prova
+            // avrebbe continuato a dire che va tutto bene perche' confronta
+            // l'indirizzo proprio contro quella funzione.
+            const url = urlNumbers(testoNumbers(corse));
+            const righe = {};
+            corse.forEach((r, i) => { righe[String(r.id)] = testi[i]; });
+            // L'ORDINE DI PARTENZA SI SCRIVE, NON SI DEDUCE
+            // Le righe stanno in un oggetto per ritrovarle per id, ma l'ordine
+            // delle chiavi di un oggetto non e' quello di inserimento: una
+            // chiave che sembra un intero (sotto 2^32) il motore la rimette in
+            // testa, in ordine di valore. Con gli id veri - sedici cifre - non
+            // succede, ma un archivio con id piccoli arrivato da una vecchia
+            // importazione li farebbe risalire, e chi disegna mostrerebbe come
+            // «ultima riga mandata» una riga che nel foglio non e' in fondo.
+            // Il titolare guarderebbe l'ultima riga vera, non la
+            // riconoscerebbe, e risponderebbe «non ancora» a un invio
+            // RIUSCITO: un doppione per colpa nostra, proprio sulla funzione
+            // che esiste per non lasciare buchi. L'ordine lo decide
+            // testoNumbers, quindi lo mette per iscritto qui: una regola sola,
+            // in un posto solo.
+            const ordine = corse.map(r => String(r.id));
+            if (!scriviLocale(CHIAVE_NUMBERS_ATTESA, { quando: oggiISO() + 'T' + oraDiAdesso(), anno: annoNumbers(), ordine, righe })) {
+                showToast('Non riesco a ricordare questo invio, quindi non mando niente: libera spazio e riprova.', 'avviso');
+                return false;
+            }
+            renderContent();
+            apriComandoRapido(url);
+            return true;
+        }
+
+        // LA RISPOSTA ALLA DOMANDA
+        // «Si'» segna come mandate SOLO le corse di quell'invio, quelle che
+        // stanno nell'attesa. Non «tutte quelle da mandare adesso»: fra
+        // l'invio e la risposta puo' averne registrate altre tre, che nel
+        // foglio non ci sono e devono restare da mandare. E' la riga dove un
+        // carattere di troppo fa sparire delle corse senza che nessuno se ne
+        // accorga.
+        // «No» cancella solo l'attesa: le corse tornano da sole, perche'
+        // corseDaMandare() si rifa' dall'archivio e non si ricorda del blocco
+        // di prima - ed e' per questo che una corsa cancellata nel frattempo
+        // non ritorna.
+        function confermaNumbers(arrivate) {
+            const attesa = attesaNumbers();
+            if (!attesa) { scordaAttesaNumbers(); renderContent(); return false; }
+            if (arrivate) {
+                const gia = inviateNumbers();
+                // Gli id che questo «si'» aggiunge DAVVERO: quelli che erano
+                // gia' nell'elenco (ci possono finire rimettendo un backup)
+                // non sono roba di questo invio, e disfarlo non deve toglierli.
+                // Disfare vuol dire tornare com'era, non togliere di piu'.
+                const nuovi = attesa.righe.map(x => x.id).filter(id => !gia.has(id));
+                const insieme = new Set(gia);
+                attesa.righe.forEach(x => insieme.add(x.id));
+                if (!scriviInviateNumbers(insieme)) {
+                    // Non si dice «segnate» se sul disco non c'e' scritto
+                    // niente, e la domanda resta aperta: e' l'unica cosa che
+                    // tiene in piedi il conto.
+                    showToast('Non sono riuscito a segnarle come mandate: la domanda resta, riprova.', 'avviso');
+                    return false;
+                }
+                // La via d'uscita delle ventiquattro ore. Se questa scrittura
+                // non riesce non si dice niente e non si torna indietro:
+                // l'elenco e' gia' scritto - cioe' la cosa importante e'
+                // andata - e resta l'attrezzo. Dire «non riuscito» qui
+                // contraddirebbe il «segnate» che si sta per mostrare.
+                if (nuovi.length) {
+                    // Se la scrittura non riesce (disco pieno) non si dice
+                    // niente - l'elenco e' gia' scritto, cioe' la cosa
+                    // importante e' andata - ma l'invio di PRIMA si cancella:
+                    // se restasse sul disco, l'Annulla dei sei secondi e il
+                    // «Rimetti da mandare le ultime N» rimetterebbero in coda
+                    // gli id di quell'altro invio, non di questo.
+                    if (!scriviLocale(CHIAVE_NUMBERS_ULTIMO, { quando: oggiISO() + 'T' + oraDiAdesso(), ms: Date.now(), ids: nuovi })) scordaUltimoInvio();
+                }
+                else scordaUltimoInvio();
+            }
+            scordaAttesaNumbers();
+            showToast(arrivate
+                ? `${attesa.mandate} ${attesa.mandate === 1 ? 'corsa segnata come inviata' : 'corse segnate come inviate'}.`
+                : 'Restano da mandare.',
+                null,
+                // L'annulla dei sei secondi, per il dito che tocca il tasto
+                // sbagliato. C'e' solo se questo «si'» ha aggiunto davvero
+                // qualcosa all'elenco: quando non c'era niente di nuovo
+                // scordaUltimoInvio() ha gia' chiuso la via d'uscita, e offrire
+                // di disfare un invio che non c'e' piu' sarebbe una promessa
+                // vuota. Dopo i sei secondi restano le altre due vie d'uscita
+                // (vedi LE TRE VIE D'USCITA), che stanno in Gestione.
+                arrivate && ultimoInvioNumbers() ? annullaConfermaNumbers : null);
+            renderContent();
+            return true;
+        }
+
+        // ============================================================
+        //  IL DISEGNO: IL TASTO, LA DOMANDA, IL CONTO
+        //  Tre pezzi di schermo per una funzione che l'app non puo' controllare
+        //  fino in fondo. Dove stanno, e perche' li':
+        //   - il TASTO in Giornate, fra la corsa veloce e il registro: si manda
+        //     a fine turno, cioe' subito dopo aver segnato l'ultima corsa.
+        //     Sopra c'e' quello che si fa durante il turno, sotto quello che e'
+        //     gia' registrato: mandare e' la cerniera fra i due;
+        //   - la DOMANDA in cima a Giornate, fra gli avvisi, perche' il comando
+        //     rapido porta fuori dall'app e si torna dieci minuti dopo: tornando
+        //     la domanda si deve trovare senza scorrere. Gli avvisi che chiedono
+        //     qualcosa stanno gia' tutti li'. Tasto e domanda non si vedono mai
+        //     insieme - finche' c'e' una domanda aperta il tasto non si disegna,
+        //     perche' parlerebbero delle stesse righe dicendo due cose diverse;
+        //   - il CONTO in Gestione, dentro «Esporta i dati», accanto agli altri
+        //     modi di portare i dati fuori dall'app. Li' si va a controllare,
+        //     non a fine turno.
+        //  I testi dicono sempre QUANTE righe e QUALE riga: sono le due cose con
+        //  cui ci si accorge di un invio arrivato monco, e sono l'unico
+        //  controllo che esista, perche' il foglio da qui non si rilegge.
+        // ============================================================
+
+        // LA RIGA COM'E' NEL FOGLIO, NON COM'E' PARTITA
+        // Quello che parte e' «29/12/2026;23:35;12;29;C;32,00;Aeroporto»; quello
+        // che lui vede nel foglio sono celle. Per confrontare gli serve la riga
+        // come la legge li': i punti e virgola diventano separatori da leggere e
+        // Mese e Giorno cadono - sono i due numeri che servono alle formule dei
+        // dodici fogli mensili, e in mezzo alla riga sembrerebbero uno sbaglio
+        // («29/12/2026 · 23:35 · 12 · 29 · C»). Cadono anche le celle vuote: una
+        // corsa senza ora non deve far leggere due separatori di fila.
+        function rigaNumbersLeggibile(testo) {
+            const c = String(testo === null || testo === undefined ? '' : testo).split(';');
+            return [c[0], c[1], c[4], c[5], c[6]]
+                .filter(x => x !== undefined && String(x).trim() !== '')
+                .join(' · ');
+        }
+
+        // QUANDO, IN TRE MODI E BASTA
+        // «alle 23:40» per oggi, «ieri alle 23:40», e piu' in la' la data per
+        // esteso. Niente «4 giorni fa»: una distanza in giorni si deve contare,
+        // mentre una data si cerca nel foglio. La frase e' una sola perche' la
+        // usano in due - la domanda («Mandate ...») e il conto («Ultimo invio
+        // ...») - e nei due posti deve essere scritta uguale.
+        // Un orologio spostato all'indietro (giorni negativi) cade sul primo
+        // ramo: «alle 23:40» resta vero, «fra due giorni» no.
+        function quandoNumbersScritto(giorno, ora) {
+            const o = ora ? `alle ${ora}` : '';
+            const g = giorno ? giorniFraDate(giorno, oggiISO()) : null;
+            if (!giorno || !(g > 0)) return o;
+            if (g === 1) return `ieri ${o}`.trim();
+            return `il ${Number(giorno.slice(8, 10))} ${nomeMese(giorno.slice(5, 7)).toLowerCase()} ${o}`.trim();
+        }
+
+        // GLI ANNI CHE SI POSSONO SCEGLIERE
+        // L'anno del foglio si sceglie da un elenco e non si scrive a mano: in
+        // un campo di testo ci si batte dentro di tutto - vuoto, «2O27» con la
+        // lettera O, 2030 - e un anno sbagliato li' dentro fa sparire le corse
+        // dall'invio in silenzio. Gli anni si chiedono al motore uno per uno
+        // invece di rifare il conto del paletto alto: due paletti scritti in due
+        // posti diversi prima o poi si scordano l'uno dell'altro, e il premio
+        // sarebbe proprio un anno nell'elenco che l'app poi rifiuta.
+        function anniDelFoglio() {
+            const anni = [];
+            for (let a = Number(ANNO_NUMBERS_PRIMO); annoNumbersValido(String(a)); a++) anni.push(String(a));
+            // Un orologio indietro di un anno svuoterebbe l'elenco, e un elenco
+            // vuoto e' un campo che non si puo' piu' cambiare.
+            if (!anni.includes(annoNumbers())) anni.unshift(annoNumbers());
+            return anni;
+        }
+
+        // LE CORSE CHE ASPETTANO IL FOGLIO DI UN ALTRO ANNO
+        // Senza questo conto, il primo gennaio il tasto sparisce e basta: le
+        // corse nuove sono del 2028, l'app guarda ancora il file del 2027, e in
+        // Giornate non resta niente che parli di Numbers. E' il buco piu'
+        // probabile di tutta la funzione, e costa una riga di testo.
+        // Solo gli anni che si possono scegliere (vedi anniDelFoglio): il 2026
+        // sta tutto prima del primo foglio e non si puo' mandare da nessuna
+        // parte, quindi offrirlo vorrebbe dire mandare a sbattere.
+        function corseAltriAnniNumbers() {
+            return memo('numbers:altriAnni', () => {
+                const gia = inviateNumbers();
+                const anno = annoNumbers();
+                return anniDelFoglio()
+                    .filter(a => a !== anno)
+                    .map(a => ({ anno: a, quante: corseMandabili(a).filter(r => !gia.has(String(r.id))).length }))
+                    .filter(x => x.quante > 0);
+            });
+        }
+
+        function corseAltriAnniScritte() {
+            return corseAltriAnniNumbers()
+                .map(x => `${x.quante} ${x.quante === 1 ? 'corsa' : 'corse'} del ${x.anno}`)
+                .join(' e ');
+        }
+
+        // ============================================================
+        //  LA DOMANDA: IL «SI'» NON DEVE ESSERE LA RISPOSTA PIU' COMODA
+        //  In quest'app il giallo e' il colore di quello che si preme, e il
+        //  tasto piu' in basso e' il piu' comodo al pollice: tutti e due vanno
+        //  sul «Non ancora», cioe' sulla risposta che non fa danni (vedi in
+        //  cima: un «no» sbagliato costa un doppione che si vede nel foglio e si
+        //  cancella in dieci secondi, un «si'» sbagliato un buco nella rete che
+        //  si scopre mesi dopo). L'ordine di lettura resta Si' -> No, che e'
+        //  l'ordine naturale di una domanda.
+        //  Il «si'» non viene punito - e' la risposta giusta nove sere su dieci:
+        //  resta largo tutta la riga, alto 48 punti e scritto in chiaro. Paga
+        //  solo il grigio, i venti punti di distanza dal pollice e soprattutto
+        //  le parole: «si', sono arrivate» si risponde dal divano, «si', le vedo
+        //  nel foglio» si fa fatica a premerlo senza aver guardato.
+        //  Impilati e non affiancati: a 320 punti due tasti in riga sarebbero
+        //  larghi 120 coi centri a 128 punti, cioe' la geometria in cui il
+        //  pollice prende quello sbagliato. Dodici punti di stacco (space-y-3) e
+        //  non otto.
+        // ============================================================
+        function domandaNumbersHTML() {
+            const attesa = attesaNumbers();
+            if (!attesa) return '';
+            const n = attesa.mandate;
+            // L'ULTIMA RIGA, CIOE' QUELLA IN FONDO AL FOGLIO
+            // Le righe stanno nell'attesa nell'ordine in cui sono PARTITE, che
+            // e' l'ordine in cui il comando rapido le accoda. Quell'ordine lo
+            // scrive «mandaANumbers» nel campo «ordine» dell'attesa e lo
+            // rispetta «attesaNumbers»: NON si deduce dalle chiavi dell'oggetto
+            // «righe». Dedurlo da li' era un difetto vero, riprodotto: le
+            // chiavi che sembrano interi un motore JavaScript le riordina per
+            // valore crescente, e un archivio con id piccoli (da
+            // un'importazione vecchia) faceva mostrare una riga di mezzo. Il
+            // titolare non riconosceva l'ultima riga del foglio e rispondeva
+            // «Non ancora» a un invio RIUSCITO, cioe' si faceva un doppione per
+            // colpa nostra. Serve proprio l'ultima: e' quella che si legge in
+            // fondo al foglio senza scorrere, ed e' li' che si vede se l'invio
+            // e' arrivato intero.
+            const ultima = attesa.righe.length ? rigaNumbersLeggibile(attesa.righe[attesa.righe.length - 1].riga) : '';
+            // Cancellate prima, corrette dopo: le prime chiedono di togliere una
+            // riga, le seconde di correggerla.
+            const toccate = attesa.cancellate.concat(attesa.corrette);
+            // «Mandate alle 23:40», «Mandate ieri alle 23:40». Senza nemmeno
+            // l'ora - un'attesa scritta da una versione piu' vecchia - resta
+            // «Mandate» e basta: meglio una frase corta che una data inventata.
+            const quando = quandoNumbersScritto(attesa.giorno, attesa.ora);
+            return `
+                <div id="numbers-domanda" class="riquadro-tinto tinta-gialla chiama rounded-2xl p-4 no-print">
+                    <p class="font-black text-gray-900">Sono arrivate in Numbers?</p>
+                    <p class="text-xs text-gray-600 mt-1 leading-relaxed">
+                        ${esc(quando ? 'Mandate ' + quando : 'Mandate')}.
+                        ${n === 1
+                            ? 'In fondo al foglio CORSE APP deve esserci una riga nuova in più, questa:'
+                            : `In fondo al foglio CORSE APP devono esserci ${n} righe nuove in più. L'ultima è questa:`}
+                    </p>
+                    <!-- La riga per esteso, in grassetto nero: e' il pezzo da
+                         confrontare con il foglio, non un dettaglio di servizio. -->
+                    <p class="riga-mandata text-sm font-black text-gray-900 mt-2">${esc(ultima)}</p>
+                    <div class="space-y-3 mt-3">
+                        <button onclick="confermaNumbers(true)" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3 px-4 rounded-xl">Sì, le vedo nel foglio</button>
+                        <button onclick="confermaNumbers(false)" class="w-full bg-yellow-400 hover:bg-yellow-500 text-gray-900 font-black py-3 px-4 rounded-xl shadow-sm">Non ancora</button>
+                    </div>
+                    <!-- «Mandale di nuovo» serve a chi ha visto il comando
+                         rapido non partire: rifa' lo stesso invio, non ne
+                         prepara un altro. -->
+                    <button onclick="mandaANumbers()" class="mt-3 text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Mandale di nuovo</button>
+                    ${toccate.length ? `
+                        <!-- Le corse toccate dopo l'invio: nel foglio la riga
+                             vecchia e' rimasta e l'app non la puo' piu' toccare.
+                             Si scrivono per esteso perche' vanno ritrovate a
+                             mano, una per una. -->
+                        <div class="mt-3 pt-3 border-t border-gray-100">
+                            <p class="text-xs font-black text-gray-900">${toccate.length === 1
+                                ? 'Una di queste corse l\'hai toccata dopo:'
+                                : `${toccate.length} di queste corse le hai toccate dopo:`}</p>
+                            <div class="space-y-2 mt-2">
+                                ${toccate.map(x => `
+                                    <p class="riga-mandata text-xs text-gray-600 leading-relaxed">${x.stato === 'cancellata'
+                                        ? `Cancellata: <strong class="text-gray-900">${esc(rigaNumbersLeggibile(x.riga))}</strong>. Nel foglio la riga è rimasta: toglila a mano.`
+                                        : `Corretta: <strong class="text-gray-900">${esc(rigaNumbersLeggibile(x.riga))}</strong>, adesso è <strong class="text-gray-900">${esc(rigaNumbersLeggibile(x.adesso))}</strong>. Nel foglio c'è la vecchia: correggila a mano.`}</p>`).join('')}
+                            </div>
+                        </div>` : ''}
+                </div>`;
+        }
+
+        // L'ANNULLA DEI SEI SECONDI, LA PRIMA DELLE TRE VIE D'USCITA
+        // Serve al dito che tocca «Sì» per sbaglio. Dentro fa esattamente la
+        // stessa cosa di «Rimetti da mandare le ultime», solo che il messaggio
+        // e' piu' corto: la cifra l'ha appena letta nel messaggio di prima, e
+        // qui basta sapere che si e' tornati indietro.
+        // Il secondo showToast non e' un messaggio in piu': prende il posto di
+        // quello che rimettiUltimoInvio() ha appena scritto, nello stesso giro
+        // di eventi, quindi a video se ne vede uno solo (vedi showToast: ogni
+        // messaggio nuovo riscrive il testo e rifa' partire il tempo).
+        function annullaConfermaNumbers() {
+            if (rimettiUltimoInvio()) showToast('Rimesse da mandare.');
+        }
+
+        // IL TASTO, E LA RIGA CHE PRENDE IL SUO POSTO IL PRIMO GENNAIO
+        // Tre stati, uno solo per volta: il tasto se c'e' qualcosa da mandare
+        // nell'anno del file; la riga dell'altro anno se le corse ci sono ma
+        // aspettano un altro foglio; niente, se non c'e' niente da mandare.
+        // Niente vuol dire proprio niente: Giornate e' la schermata del turno, e
+        // un tasto spento che dice «0 corse» sarebbe rumore ogni sera dopo aver
+        // mandato.
+        function tastoNumbersHTML() {
+            // Con una domanda aperta il tasto non c'e': la domanda sta in cima
+            // alla schermata e parla proprio di quelle righe.
+            if (attesaNumbers()) return '';
+            const n = corseDaMandare().length;
+            // Il fondo bianco che si scalda sotto il dito: il giallo pieno, qui,
+            // se lo prende la domanda. ATTENZIONE: «bg-white hover:bg-yellow-50»
+            // deve restare attaccato e in quest'ordine, e' la stringa che
+            // prove/testGrafica.mjs cerca nell'elenco dei riquadri ammessi.
+            if (n) return `
+                <div class="no-print">
+                    <button onclick="mandaANumbers()" class="w-full bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
+                        Manda a Numbers · ${n} ${n === 1 ? 'corsa' : 'corse'}
+                    </button>
+                    <p class="text-xs text-gray-400 mt-2 leading-relaxed">Mandale sempre da questo telefono.</p>
+                </div>`;
+            const altri = corseAltriAnniScritte();
+            if (!altri) return '';
+            return `
+                <div class="no-print">
+                    <p class="text-xs text-gray-500 leading-relaxed">Nel ${esc(annoNumbers())} non c'è più niente da mandare, ma ci sono ${esc(altri)}.</p>
+                    <button onclick="vaiAllAnnoNumbers()" class="text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2 mt-1">Cambia l'anno del file</button>
+                </div>`;
+        }
+
+        // Dalla riga dell'altro anno al campo dell'anno, che sta in fondo a una
+        // pagina lunga: portarlo in Gestione e basta vorrebbe dire lasciarlo a
+        // cercare. Stesso modo dell'avviso dei turni dell'altra persona.
+        function vaiAllAnnoNumbers() {
+            switchTab('cloud');
+            const s = document.getElementById('numbers-sezione');
+            if (s) s.scrollIntoView({ block: 'start' });
+        }
+
+        function cambiaAnnoNumbers(v) {
+            if (!salvaAnnoNumbers(v)) {
+                showToast('Quell\'anno non va bene: scegline uno dall\'elenco.', 'avviso');
+                return;
+            }
+            renderContent();
+        }
+
+        // L'attrezzo di riparazione chiede conferma una volta sola, con un
+        // confirm() come fa l'app per le cose serie: il danno possibile e' un
+        // doppione nel foglio, che si vede e si cancella, non una perdita.
+        function chiediDimenticaInviate() {
+            const quante = inviateNumbers().size;
+            if (!quante) { showToast('Non risulta mandata nessuna corsa.'); return; }
+            if (!confirm(`Rimetto in coda ${quante} ${quante === 1 ? 'corsa che l\'app aveva segnato come mandata' : 'corse che l\'app aveva segnato come mandate'}. Se in CORSE APP ci sono già, mandandole di nuovo le trovi due volte e le righe in più le cancelli a mano. Procedo?`)) return;
+            dimenticaInviate();
+        }
+
+        // IL CONTO DI CONTROLLO, IN GRIGIO
+        // Mai verde e mai rosso: la cosa normale e' che sia incompleto - le
+        // corse di stasera nel foglio non ci sono ancora - e un colore lo
+        // farebbe leggere come un guasto. E' una misura, non un giudizio.
+        // «Ultimo invio» si omette quando non si e' mai mandato niente: una
+        // frase che dice «mai» occupa una riga per non dire niente.
+        function contoNumbersScritto() {
+            const c = contoNumbers();
+            const u = ultimoInvioNumbers();
+            const frasi = [];
+            if (!c.totali) frasi.push(`Del ${c.anno} non hai ancora registrato nessuna corsa.`);
+            else if (!c.mandate) frasi.push(c.totali === 1
+                ? `L'unica corsa del ${c.anno} non è ancora in Numbers.`
+                : `Nessuna delle ${c.totali} corse del ${c.anno} è ancora in Numbers.`);
+            else if (c.mandate === c.totali) frasi.push(c.totali === 1
+                ? `Mandata a Numbers l'unica corsa del ${c.anno}.`
+                : `Mandate a Numbers tutte le ${c.totali} corse del ${c.anno}.`);
+            else frasi.push(`Mandate a Numbers ${c.mandate} corse su ${c.totali} del ${c.anno}.`);
+            if (c.mandate && u && (u.giorno || u.ora)) frasi.push(`Ultimo invio ${quandoNumbersScritto(u.giorno, u.ora)}.`);
+            // Le orfane si dicono a parte, e non si mescolano al conto: sono
+            // righe che nel foglio ci sono e nell'app no, cioe' l'unico caso in
+            // cui il foglio e l'app non si possono piu' rimettere d'accordo da
+            // soli.
+            if (c.orfane) frasi.push(c.orfane === 1
+                ? 'Una corsa che avevi mandato non c\'è più nell\'app: nel foglio la riga è rimasta.'
+                : `${c.orfane} corse che avevi mandato non ci sono più nell'app: nel foglio le righe sono rimaste.`);
+            return frasi.join(' ');
+        }
+
+        // ============================================================
+        //  LA SEZIONE IN GESTIONE
+        //  Sta dentro «Esporta i dati» perche' e' un modo di portare i dati
+        //  fuori dall'app, come il backup e il CSV. Qui, al contrario di
+        //  Giornate, c'e' scritto tutto: il conto si legge anche quando non c'e'
+        //  niente da mandare - anzi, e' proprio allora che serve, perche' quel
+        //  foglio e' la rete di sicurezza e una rete si controlla da ferma.
+        //  IL PIEGHEVOLE, E PERCHE' E' APERTO LA PRIMA VOLTA
+        //  Per esteso la sezione e' alta 821 punti a 320: tre paragrafi di
+        //  spiegazione e un attrezzo che si usa una volta nella vita. Dentro un
+        //  <details> finiscono proprio quelli, ma aperto la prima volta: la
+        //  prima apertura di questa versione e' esattamente il momento in cui
+        //  l'attrezzo serve (le corse della prova risultano mandate e nel foglio
+        //  non ci sono). Chiuso una volta, resta chiuso per sempre.
+        // ============================================================
+        function vaiAllaDomandaNumbers() {
+            switchTab('giornata');
+            const d = document.getElementById('numbers-domanda');
+            if (d) d.scrollIntoView({ block: 'start' });
+        }
+
+        function sezioneNumbersHTML() {
+            const c = contoNumbers();
+            // CON UNA DOMANDA APERTA, QUI IL TASTO NON C'E'
+            // Vale la stessa regola di Giornate (vedi l'intestazione del
+            // blocco): tasto e domanda non si vedono mai insieme, perche'
+            // parlerebbero delle stesse righe dicendo due cose diverse. In
+            // Giornate era rispettata, qui no, e la strada era quella piu'
+            // probabile: si manda da Giornate, iOS porta nel comando rapido,
+            // si torna, non si e' sicuri e si viene a controllare QUI - che e'
+            // il posto dichiarato per controllare. Si trovava un tasto «Manda
+            // a Numbers · 8 corse» (il conto non cala finche' non si risponde)
+            // e premendolo nel foglio arrivavano sedici righe per otto corse.
+            // Peggio: la nuova attesa prendeva il posto della vecchia, e con
+            // lei sparivano gli avvisi «Cancellata: ...» delle corse toccate
+            // nel frattempo.
+            const attesa = attesaNumbers();
+            const ultimo = ultimoInvioNumbers();
+            const segnate = inviateNumbers().size;
+            const altri = corseAltriAnniNumbers();
+            const anno = annoNumbers();
+            return `
+                <div id="numbers-sezione" class="pt-3 border-t border-gray-100 no-print">
+                    <label for="numbers-anno" class="text-xs font-bold text-gray-600 uppercase">Il file Numbers è dell'anno</label>
+                    <select id="numbers-anno" onchange="cambiaAnnoNumbers(this.value)" class="w-full mt-1 p-2.5 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-yellow-400 font-medium">
+                        ${anniDelFoglio().map(a => `<option value="${esc(a)}" ${a === anno ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+                    </select>
+                    <p class="text-xs text-gray-400 mt-1 leading-relaxed">Si mandano solo le corse di quest'anno. Quando apri il file nuovo, scegli qui l'anno nuovo.</p>
+
+                    ${attesa ? `
+                        <p class="text-xs text-gray-500 mt-3 leading-relaxed">${attesa.mandate === 1 ? 'Una riga è' : esc(String(attesa.mandate)) + ' righe sono'} partite verso Numbers e ${attesa.mandate === 1 ? 'aspetta' : 'aspettano'} la tua risposta: finché non dici se le vedi nel foglio, da qui non si manda altro.</p>
+                        <button onclick="vaiAllaDomandaNumbers()" class="block mt-1 text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Vai alla domanda, in Giornate</button>` : c.daMandare ? `
+                        <button onclick="mandaANumbers()" class="w-full mt-3 bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
+                            Manda a Numbers · ${c.daMandare} ${c.daMandare === 1 ? 'corsa' : 'corse'}
+                        </button>` : ''}
+
+                    <p class="text-xs text-gray-500 mt-3 leading-relaxed">${esc(contoNumbersScritto())}</p>
+                    ${!c.daMandare && altri.length ? `
+                        <p class="text-xs text-gray-500 mt-2 leading-relaxed">Nel ${esc(anno)} non c'è più niente da mandare. Ci sono però ${esc(corseAltriAnniScritte())}: se il file Numbers adesso è quello del ${esc(altri[0].anno)}, scegli ${esc(altri[0].anno)} qui sopra.</p>` : ''}
+
+                    <!-- La via d'uscita delle ventiquattro ore sta nel corpo e
+                         non nel pieghevole: e' il caso vero - «ieri sera ho
+                         risposto si' di corsa, stamattina apro Numbers e le
+                         righe non ci sono» - e a quell'ora l'Annulla del
+                         messaggio e' scaduto da dodici ore. Dopo le
+                         ventiquattro non e' piu' un annullo ma un attrezzo, e
+                         l'attrezzo sta qui sotto. -->
+                    ${ultimo && ultimo.recente ? `
+                        <button onclick="rimettiUltimoInvio()" class="block mt-3 text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Non le trovi nel foglio? Rimetti da mandare ${ultimo.quante === 1 ? 'l\'ultima' : 'le ultime ' + ultimo.quante}</button>` : ''}
+
+                    <details class="mt-3" ${apertoPieghevole('numbers', true) ? 'open' : ''} ontoggle="ricordaPieghevole('numbers', this.open)">
+                        <summary class="cursor-pointer select-none text-xs font-black text-gray-500">Come funziona, e cosa fare se qualcosa non torna</summary>
+                        <div class="space-y-2 mt-2">
+                            <p class="text-xs text-gray-500 leading-relaxed">Mandale sempre dallo stesso dispositivo: iPhone e iPad non si passano da soli l'elenco di quelle già mandate, e mandando da tutti e due in Numbers le trovi due volte.</p>
+                            <p class="text-xs text-gray-500 leading-relaxed">Se correggi o cancelli una corsa dopo averla mandata, nel foglio resta la riga vecchia: l'app non può più toccarla, la sistemi a mano.</p>
+                            <p class="text-xs text-gray-500 leading-relaxed">Nel foglio ci vanno solo gli incassi: spese, turni, scadenze e foto no. Il backup che tiene tutto resta il file .json qui sopra.</p>
+                            ${segnate ? `
+                                <div class="pt-2">
+                                    <button onclick="chiediDimenticaInviate()" class="block text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Rimetti in coda ${segnate === 1 ? 'la corsa già segnata' : 'le ' + segnate + ' corse già segnate'}</button>
+                                    <p class="text-xs text-gray-400 mt-1 leading-relaxed">Serve solo se l'app crede di aver già mandato corse che nel foglio non ci sono, per esempio dopo una prova.</p>
+                                </div>` : ''}
+                        </div>
+                    </details>
                 </div>`;
         }
 
@@ -18259,6 +19272,24 @@
                 turniNuovi: tur.nuove,
                 movimentiDiversi: mov.diverse,
                 turniDiversi: tur.diverse,
+                // Le corse che il backup rimette fra quelle GIA' MANDATE a
+                // Numbers e che adesso non ci sono. Si contano qui per poterlo
+                // dire nella domanda di conferma: l'unione e' quella voluta
+                // (un backup vecchio non deve cancellare l'elenco di adesso),
+                // ma non dirla e' la strada per cui una corsa non viene
+                // riproposta mai piu' senza che nessuno l'abbia chiesto -
+                // dopo l'attrezzo «Rimetti in coda le gia' segnate», un
+                // ripristino le rimetteva segnate in silenzio.
+                numbersTornano: (() => {
+                    if (!Array.isArray(data.numbersInviate)) return 0;
+                    const gia = inviateNumbers();
+                    const visti = new Set();
+                    data.numbersInviate.forEach(id => {
+                        const k = String(id);
+                        if (idBackupBuono(k) && !gia.has(k)) visti.add(k);
+                    });
+                    return visti.size;
+                })(),
                 altre
             };
         }
@@ -18306,6 +19337,14 @@
                 // Non «prendono il posto di quelle di adesso»: si leggeva come
                 // una cancellazione, e invece quello che manca nel backup resta.
                 testo += `\n\nAnche ${elenco} tornano come nel backup; quello che hai aggiunto dopo resta.`;
+            }
+            // Detto a parte, e non insieme alle altre categorie, perche' non
+            // «torna come nel backup»: resta segnato, e segnato vuol dire che
+            // quelle corse non verranno piu' riproposte per Numbers.
+            if (r.numbersTornano) {
+                testo += `\n\n${r.numbersTornano === 1
+                    ? 'Nel backup risulta 1 corsa già mandata a Numbers che adesso non risulta: resterà segnata come mandata'
+                    : `Nel backup risultano ${n(r.numbersTornano)} corse già mandate a Numbers che adesso non risultano: resteranno segnate come mandate`}, quindi non te le riproporrà più. Se le avevi rimesse in coda apposta, rimettile in coda di nuovo da «Esporta i dati» dopo il ripristino.`;
             }
             return testo + '\n\nContinuare?';
         }
@@ -18366,6 +19405,27 @@
                 if (Object.values(pulito).some(Boolean)) {
                     salvaProfilo(pulito);
                     schedaTornata = true;
+                }
+            }
+
+            // LE CORSE GIA' MANDATE A NUMBERS SI UNISCONO, NON SI SOSTITUISCONO
+            // Qui si fa l'unione di due insiemi: quello del backup e quello di
+            // questo telefono. Un backup vecchio, che questo campo non ce
+            // l'ha, non deve CANCELLARE l'elenco di adesso - sarebbe il
+            // doppione a rovescio, e nel foglio ogni corsa dell'anno
+            // tornerebbe una seconda volta. Gli identificativi passano dalla
+            // stessa regola delle righe (idBackupBuono): un file lo scrive
+            // chiunque, e qui dentro ci va solo quello che un id nostro puo'
+            // davvero essere.
+            // Sta prima del controllo qui sotto, come la scheda del tassista:
+            // un backup fatto appena installata l'app puo' non avere
+            // movimenti, e l'elenco andrebbe perso lo stesso.
+            if (Array.isArray(data.numbersInviate)) {
+                const buoni = data.numbersInviate.filter(idBackupBuono).map(x => String(x));
+                if (buoni.length) {
+                    const insieme = new Set(inviateNumbers());
+                    buoni.forEach(id => insieme.add(id));
+                    scriviInviateNumbers(insieme);
                 }
             }
 
@@ -18815,6 +19875,25 @@
         // dall'avvio: l'appuntamento delle due va ricontrollato anche qui.
         document.addEventListener('visibilitychange', function () {
             if (document.visibilityState === 'visible') controllaIstantanea();
+        });
+
+        // TORNANDO DAL COMANDO RAPIDO L'APP NON SI RICARICA
+        // «Manda a Numbers» porta fuori dall'app, e un'app aperta dalla
+        // schermata Home e ripresa dallo sfondo non riesegue la pagina: senza
+        // questo, tornando si rivedrebbe la schermata com'era quando se n'e'
+        // andati. La domanda e' scritta prima di partire (vedi L'ORDINE DEI
+        // PASSI), ma quello che le sta intorno invecchia: «Mandate alle 23:40»
+        // il giorno dopo e' «Mandate ieri alle 23:40», e una corsa corretta o
+        // cancellata nel frattempo - da un'altra scheda, o dal Cloud - deve
+        // comparire fra quelle da sistemare a mano.
+        // Solo con una domanda aperta e solo in Giornate, che e' l'unica
+        // schermata dove la domanda si disegna: un ridisegno a ogni rientro
+        // costerebbe senza cambiare niente. Mai sopra un modulo aperto, se no si
+        // butta via quello che si sta battendo (vedi formConDatiNonSalvati).
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState !== 'visible') return;
+            if (window.activeTab !== 'giornata' || formConDatiNonSalvati()) return;
+            if (attesaNumbers()) renderContent();
         });
 
         // Le schede delle tre copie, lette una volta e tenute qui per non
