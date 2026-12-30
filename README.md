@@ -150,6 +150,143 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 208 — «Manda a Numbers» manda anche le spese e i turni
+
+Chiesta dal titolare dopo il primo invio vero andato a buon fine: «manda a Numbers vuol dire anche
+mandare sia gli incassi sia le spese», e poi «puoi anche aggiungere il turno?». Il file
+*Calendario_Lavoro_2027* nel frattempo ha i fogli *DETTAGLIO SPESE*, *SPESE PER MESE* e *COSTI FISSI*.
+
+**Un tocco solo, tre fogli.** Il tasto resta uno. Il testo che parte è diviso in blocchi da due
+separatori, e il comando rapido scorre le righe una per una tenendosi da parte dove sta scrivendo:
+
+```
+30/12/2026;12;30;C;10,00;Corsa #1                CORSE APP      Data Mese Giorno Tipo Importo Note
+---SPESE---
+30/12/2026;Q8 corso Francia;45,00;Carb P;Sì;     DETTAGLIO SPESE  Data Dettaglio Costo Categoria Fattura Esercente
+---TURNI---
+30/12/2026;Lavoro;19:00 - 7:00                   TURNI APP        Data «Tipo giorno» Turno
+```
+
+I separatori **non hanno nessun `;`**, e una riga di dati ne ha sempre almeno due: è questo che li rende
+impossibili da confondere, non la conta dei campi — corse e spese hanno tutte e due sei campi. I
+separatori li mettono **gli interruttori, non i dati**: se il blocco delle spese è acceso il suo
+separatore c'è anche quando di spese non ce n'è nessuna, se no il comando rapido non saprebbe più in che
+blocco si trova.
+
+**Due interruttori, spenti di nascita**, in *Gestione → Backup e impostazioni*. Finché restano spenti il
+testo che parte è **identico carattere per carattere a quello della v207**: chi non ha ancora rifatto il
+comando rapido non rischia niente. Accenderli chiede conferma; spegnerli no. E **non entrano nel backup**
+apposta: ripristinare un backup su un telefono col comando rapido vecchio non deve poter accendere
+l'invio da sé.
+
+**Tre elenchi di «già mandate», mai uno.** Corse, spese e turni hanno id che nascono tutti dalla stessa
+funzione, quindi un elenco solo avrebbe potuto far passare una spesa per una corsa già mandata e saltarla
+in silenzio. Le tre chiavi sono nuove e additive; il backup resta **versione 3**, un backup vecchio
+rientra identico e un backup nuovo su un telefono con la versione vecchia passa inosservato. Al rientro
+i tre elenchi si **uniscono**, non si sostituiscono: un id perso vorrebbe dire una riga rimandata, cioè
+un doppione nei conti veri.
+
+**Le categorie dell'app diventano le colonne del foglio.** `Carburante` va in *Carb C* o *Carb P* secondo
+come è stato pagato, `Lavaggio` in *Manutenzione*, `Parcheggio / Pedaggio` e `Multa` in *Spese gestione*.
+Le voci che il foglio *COSTI FISSI* tiene a stima (assicurazioni, finanziamento, radio taxi, tasse,
+IRPEF) **non partono**, per scelta del titolare: quelle colonne le compila lui. Il turno arriva con
+l'etichetta del modello, non con l'orario, perché nel foglio *Turno* è una colonna di testo.
+
+### Due difetti sui soldi, trovati dalla revisione prima che uscissero di qui
+
+**Il carburante pagato senza metodo scritto finiva in `Carb P`.** La regola era stata riscritta da capo
+copiando `raggruppaPerPagamento`, che serve a raggruppare a video; quella fiscale, centralizzata e
+documentata, è `metodoTracciato`, e dice che **senza metodo scritto la spesa sta coi contanti** — è
+anche quello che il registro spese scrive nero su bianco, «contanti o senza metodo». Lo stesso pieno da
+45 € sarebbe stato nei contanti dentro l'app e fra i tracciati nel foglio, e i due *Carb* non sarebbero
+tornati a fine anno. Adesso la regola è una sola: `metodoTracciato(r.metodo) ? 'Carb P' : 'Carb C'`.
+
+**Un pedaggio da 3 € e una multa da 80 € arrivavano identici.** La colonna *Dettaglio* si svuotava quando
+la descrizione ripeteva la categoria — giusto per `Ristoro` e `Manutenzione`, che nel foglio si chiamano
+come nell'app. Ma il confronto era con la categoria **dell'app**, non con la colonna **del foglio**: per
+le tre categorie che cambiano nome per strada non c'era nessuna intestazione da non ripetere, e si
+buttava via l'unica cella che distingue un lavaggio da un tagliando. Adesso il confronto è con la colonna
+di destinazione, e `Lavaggio`, `Multa` e `Parcheggio / Pedaggio` arrivano scritte. Effetto laterale
+voluto: anche `Carburante` scritto nudo adesso scrive «Carburante» nel dettaglio, come
+`Carburante / Diesel` ha sempre fatto.
+
+In tutti e due i casi **la prova di allora inchiodava il comportamento sbagliato**: non bastava correggere
+il codice.
+
+### Velocità: la v208 disegna più in fretta della v207
+
+Due cose erano peggiorate, e nessuna delle due era il lavoro nuovo.
+
+Per decidere se mostrare il tasto, l'app **costruiva e ordinava** la lista di tutto quello che c'è da
+mandare — quattromila righe — quando le bastava sapere se ce n'è almeno una. *Gestione* era passata da
+**8,6 a 27,7 ms per disegno anche a interruttori spenti**. Adesso il tasto prende i tre numeri da
+`contoNumbers()`, che li calcola già: una copia della regola in meno, non una in più, e il numero del
+tasto non può più scordarsi della frase del conto venti righe sotto.
+
+E finché la domanda di conferma resta aperta — cioè per ore, a ogni corsa registrata — `attesaNumbers()`
+rileggeva ogni riga in attesa con una scorsa lineare di tutto l'archivio: con settecento righe su
+quattromila movimenti, **tre milioni di confronti per disegno**. Adesso c'è un indice costruito una volta
+per disegno. La guardia `if (!perId.has(k))` **non è ridondante**: una `Map` riempita senza tiene
+l'*ultimo* doppione mentre `.find()` teneva il *primo*, e con due movimenti dello stesso id una riga
+sbagliata sarebbe stata dichiarata «giusta nel foglio».
+
+| | v207 | v208 senza le correzioni | v208 |
+| --- | --- | --- | --- |
+| Giornate (interruttori accesi) | 22 ms | 30 ms | **4-6 ms** |
+| Gestione | 8,6 ms | 27,7 ms | **9 ms** |
+| `attesaNumbers()`, 715 righe aperte | — | 39 ms | **2 ms** |
+
+Avvio invariato (396 contro 401 ms su 10.080 movimenti). `index.html` cresce di 58 kB, **14 kB
+compressi**; il foglio di stile non è stato toccato, nessuna classe nuova.
+
+### Le prove
+
+`prove/testNumbers.mjs` passa da 535 a **964 controlli** in 25 sezioni: spese, turni, un testo solo per
+tre tabelle, gli interruttori, un «Sì» che segna tutti e tre i blocchi, la compatibilità con la v207, il
+disegno a 320 px, la copertura della mappa dei turni, l'equivalenza del conto del tasto e il doppione
+dell'indice. Giro completo in quattro parti: tutte uscita 0, nessun «***», 97 prove.
+
+**Diciannove sabotaggi**, ognuno rimette a mano un difetto in una copia e deve accendere dei controlli
+*e* arrivare in fondo: categoria letta grezza **50** · «Lavaggio» categoria sua **6** · carburante sempre
+`Carb P` **13** · niente domanda senza corse **7** · separatore tolto **14** · separatori anche a
+interruttore spento **24** · turni mappati sugli orari **3** · dettaglio grezzo **10** · spesa a quattro
+campi **23** · «tornate» sommate insieme **1** · conferma solo corse **4** · ultimo invio solo corse
+**2** · interruttore acceso di nascita **33** · tasto che conta solo le corse **17** · «Spese Gestione»
+con la G maiuscola **5** · turni mappati sull'etichetta grezza **39** · **carburante senza metodo 9** ·
+**dettaglio confrontato con la categoria 9** · **guardia del doppione tolta 8**.
+
+Tre ancore del sabotatore erano scadute dopo la revisione e fallivano con «ancora non unica»: un
+sabotaggio non applicato passa per un sabotaggio che non accende niente, quindi il sabotatore va riletto
+a ogni revisione.
+
+### Quello che resta dichiarato, non risolto
+
+- **Il primo invio è il più grosso della storia dell'app.** Con 50 corse, 300 spese e 365 turni in coda
+  sono **715 righe, 27.638 caratteri di testo e 42.817 di indirizzo** — quindici volte la v207.
+  Prepararlo costa 0,7 ms, quindi dalla parte dell'app non c'è niente da ottimizzare; **dove stia il
+  muro vero di iOS sugli schemi personalizzati continua a non saperlo nessuno qui**, e nessuno se l'è
+  inventato. Se tronca, la rete regge: si contano le righe arrivate, si risponde «Non ancora» e non resta
+  segnato niente. Conviene accendere gli interruttori appena aperto il foglio dell'anno nuovo, quando le
+  righe sono poche.
+- **Un blocco vuoto fra due separatori, e un testo che comincia con un separatore** (giorno di riposo con
+  un pieno) sono casi nuovi. Il comando rapido che scorre le righe una per una li regge; uno che tagliasse
+  il testo *sui* separatori scriverebbe una riga vuota nel foglio. **Da provare sull'iPhone vero** in
+  quattro combinazioni: corse senza spese con turno, solo una spesa, solo un turno, solo corse.
+- **Nessun tetto agli id che un backup può unire ai tre elenchi.** Un backup da 50 MB ne porterebbe
+  ~700.000 e mangerebbe la quota locale. Il tetto è peggio del rischio: perdere un id buono vuol dire
+  rimandare una riga che nel foglio c'è già, cioè un doppione in contabilità.
+- **`fattura` si prova per verità**, come negli altri sei punti dell'app che la leggono: un `"no"` scritto
+  a mano in un backup uscirebbe come «Sì». Stringere qui soltanto farebbe dire al foglio una cosa diversa
+  da quella che l'app mostra.
+- **La guardia del disco pieno in `confermaNumbers` non ha una prova.** Su un invio di sole spese con
+  `localStorage` che rifiuta, prima la domanda restava aperta per sempre e di lì si arrivava al doppione.
+  Servirebbe un `QuotaExceededError` simulato, come in `testSpedizione.mjs`.
+- **Chromium non è WebKit.** Altezze, contrasti e presenza dei tasti sono misurati su Chromium. Il
+  margine della frase «Non ancora» sopra la barra è di **8 px** a 320 px di larghezza con tutti e tre i
+  blocchi: poco, misurato, e misurato sul motore sbagliato.
+- **Nel testo che parte adesso ci sono anche le descrizioni libere delle spese e un anno di orari di
+  lavoro**, che prima non uscivano mai dall'app. Vanno al comando rapido del titolare, sul suo telefono.
+
 ## Versione 207 — l'anno del foglio non è più una costante, e l'ora nel foglio non ci va
 
 Tre cose, tutte nate dal primo uso vero della v206 sull'iPhone del titolare.
