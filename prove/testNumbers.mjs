@@ -134,8 +134,16 @@ const apri = async ({ larghezza = 390, altezza = 900, quando = QUANDO, tema = 'c
 // Si semina il disco e POI si ricarica, come fa testEsporta: l'app deve
 // ripescare tutto da localStorage da sola, che e' quello che succede quando il
 // titolare riapre l'app dopo essere stato nel comando rapido.
+// Dalla v208 le chiavi da seminare sono quattro in piu': i due elenchi di
+// gia' mandati (spese e turni) e i due interruttori. Si scrivono con la stessa
+// regola delle corse - null vuol dire "togli la chiave", cioe' telefono appena
+// aggiornato - perche' il caso che conta di piu' e' proprio quello: la prima
+// apertura della v208, dove gli interruttori devono risultare SPENTI senza che
+// nessuno li abbia mai toccati.
 const semina = async (p, { corse = [], turni = TURNO_NOTTE, inviate = null, attesa = null,
-                           ultimo = null, anno = null, tema = 'chiaro' } = {}) => {
+                           ultimo = null, anno = null, tema = 'chiaro',
+                           speseInviate = null, turniInviati = null,
+                           speseOn = null, turniOn = null } = {}) => {
   await p.evaluate((d) => {
     localStorage.setItem('taxi_records', JSON.stringify(d.corse));
     localStorage.setItem('taxi_shifts', JSON.stringify(d.turni));
@@ -151,7 +159,17 @@ const semina = async (p, { corse = [], turni = TURNO_NOTTE, inviate = null, atte
     else localStorage.removeItem('taxi_numbers_ultimo');
     if (d.anno !== null) localStorage.setItem('taxi_numbers_anno', JSON.stringify(d.anno));
     else localStorage.removeItem('taxi_numbers_anno');
-  }, { corse, turni, inviate, attesa, ultimo, anno, tema });
+    if (d.speseInviate !== null) localStorage.setItem('taxi_numbers_spese_inviate', JSON.stringify(d.speseInviate));
+    else localStorage.removeItem('taxi_numbers_spese_inviate');
+    if (d.turniInviati !== null) localStorage.setItem('taxi_numbers_turni_inviati', JSON.stringify(d.turniInviati));
+    else localStorage.removeItem('taxi_numbers_turni_inviati');
+    // L'interruttore si scrive GREZZO quando e' una stringa: serve a provare i
+    // valori storti sul disco ('true', 1, {}), che devono valere spento.
+    if (d.speseOn !== null) localStorage.setItem('taxi_numbers_spese_on', typeof d.speseOn === 'string' ? d.speseOn : JSON.stringify(d.speseOn));
+    else localStorage.removeItem('taxi_numbers_spese_on');
+    if (d.turniOn !== null) localStorage.setItem('taxi_numbers_turni_on', typeof d.turniOn === 'string' ? d.turniOn : JSON.stringify(d.turniOn));
+    else localStorage.removeItem('taxi_numbers_turni_on');
+  }, { corse, turni, inviate, attesa, ultimo, anno, tema, speseInviate, turniInviati, speseOn, turniOn });
   await p.goto(APP);
   await p.waitForFunction(() => typeof window.switchTab === 'function');
   // LA FINZIONE, UNA SOLA: l'indirizzo si mette da parte invece di aprirlo.
@@ -567,8 +585,15 @@ for (const [nome, ids] of [
     c(`${nome}: le righe ci sono tutte e quattro`, !!letta && letta.length === 4, letta);
     c(`${nome}: nessun doppione`, !!letta && new Set(letta).size === letta.length, letta);
     c(`${nome}: nessun id inventato`, !!letta && letta.every(x => ['30', '4', '2', '1'].includes(x)), letta);
-    c(`${nome}: e la domanda dice «4 righe nuove»`,
-      /devono esserci 4 righe nuove/.test(String(await domandaATesto(p))), await domandaATesto(p));
+    // IL CONTO DELLE RIGHE ATTESE, CHE E' IL MOTIVO PER CUI LA DOMANDA ESISTE.
+    // Dalla v208 l'introduzione e' tagliata all'osso e il conto sta in un
+    // blocco per foglio: «CORSE APP · 4 righe nuove, l'ultima:». Quello che
+    // si difende non cambia - devono restare QUATTRO, qualunque porcheria
+    // abbia dentro il campo «ordine» - e adesso si pretende anche il nome
+    // del foglio, perche' con tre fogli aperti un «4 righe nuove» che non
+    // dice dove non serve a niente.
+    c(`${nome}: e la domanda dice «CORSE APP · 4 righe nuove»`,
+      /CORSE APP · 4 righe nuove/.test(String(await domandaATesto(p))), await domandaATesto(p));
     if (Array.isArray(ordine) && ordine.length === 2) {
       // La forma a meta': i due nominati vengono per primi, in quell'ordine, e
       // gli altri si accodano invece di sparire.
@@ -771,7 +796,7 @@ console.log('\n--- 8. cancellata o corretta dopo l\'invio ---');
     c('e sono due righe diverse, se no il confronto non direbbe niente', vecchiaLeggibile !== nuovaLeggibile);
     // IL CONTO DELLE RIGHE ATTESE NON CALA: nel foglio quella riga c'e'
     // ancora, e il numero che serve e' quante righe cercare.
-    c('il conto delle righe attese resta 8, non 7', /devono esserci 8 righe nuove/.test(testo), testo);
+    c('il conto delle righe attese resta 8, non 7', /CORSE APP · 8 righe nuove/.test(testo), testo);
     if (await premi(p, /Sì, le vedo nel foglio/, 'Sì, le vedo nel foglio')) {
       const segnate = await inviateSulDisco(p);
       c('«Sì» segna anche l\'id della corsa cancellata: la sua riga nel foglio c\'è',
@@ -1517,6 +1542,1313 @@ for (const caso of [
   c(`${caso.nome}: l'anno del foglio si puo' scegliere nell'elenco`,
     await p.evaluate(() => anniDelFoglio().includes(annoNumbers())),
     await p.evaluate(() => anniDelFoglio()));
+  await ctx.close();
+}
+
+// ============================================================
+//  DALLA v208 LO STESSO TASTO MANDA ANCHE LE SPESE E I TURNI
+//  Tre blocchi dentro UN testo solo, separati da «---SPESE---» e
+//  «---TURNI---», e due interruttori in Gestione spenti di nascita: finche' il
+//  titolare non aggiorna il comando rapido sull'iPhone, accenderli vuol dire
+//  far finire spese e turni in fondo a CORSE APP, in mezzo agli incassi - cioe'
+//  spazzatura dentro la contabilita' vera, da cancellare a mano una riga per
+//  volta. Per questo il controllo che vale di piu' di tutta la v208 e' quello
+//  della sezione 22: A INTERRUTTORI SPENTI IL TESTO DEV'ESSERE IDENTICO
+//  CARATTERE PER CARATTERE A QUELLO DELLA v207.
+//  Le stringhe del foglio - le undici categorie di SPESE PER MESE, i cinque
+//  orari del menu dei turni, «Recupero Festivo» con la F grande - sono state
+//  LETTE DAL FILE VERO (Calendario_Lavoro_2027.numbers del titolare), non
+//  dedotte dalla consegna: una «G» di troppo in «Spese gestione» non fa
+//  arrivare il totale da nessuna parte, e lui se ne accorge mesi dopo.
+// ============================================================
+
+// LE SPESE VERE, COSI' COME SONO SALVATE IN ARCHIVIO.
+// Il punto non e' decorativo: nell'app una spesa non si chiama «Carburante»,
+// si chiama «Carburante - Q8 corso Francia» oppure «Carburante / Diesel
+// (233362 Km)». Un confronto diretto (r.categoria === 'Carburante')
+// manderebbe solo le spese lampo e lascerebbe fuori, in silenzio, quasi tutte
+// le altre: il foglio direbbe che il carburante e' costato un terzo di quello
+// che e' costato.
+const SPESE_VERE = [
+  // id, data, categoria, metodo, importo, extra
+  { id: 'sp01', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8 corso Francia', metodo: 'Contanti', importo: 45, fattura: true },
+  { id: 'sp02', data: '2027-12-28', tipo: 'USCITA', categoria: 'Carburante / Diesel (233362 Km)', metodo: 'POS', importo: 62.4 },
+  { id: 'sp03', data: '2027-12-27', tipo: 'USCITA', categoria: 'Manutenzione - Tagliando olio e filtri', metodo: 'POS', importo: 180, nota: 'Officina Bianchi', fattura: true },
+  { id: 'sp04', data: '2027-12-26', tipo: 'USCITA', categoria: 'Lavaggio', metodo: 'Contanti', importo: 12 },
+  { id: 'sp05', data: '2027-12-25', tipo: 'USCITA', categoria: 'Parcheggio / Pedaggio', metodo: 'Contanti', importo: 3.5 },
+  { id: 'sp06', data: '2027-12-24', tipo: 'USCITA', categoria: 'Multa', metodo: 'Bonifico', importo: 42 },
+  { id: 'sp07', data: '2027-12-23', tipo: 'USCITA', categoria: 'Ristoro - Pranzo in piazza', metodo: 'Contanti', importo: 9 },
+  // Da qui in giu' NON devono partire.
+  { id: 'sp08', data: '2027-12-22', tipo: 'USCITA', categoria: 'Assicurazione - RCA annuale', metodo: 'Bonifico', importo: 1200 },
+  { id: 'sp09', data: '2027-12-21', tipo: 'USCITA', categoria: 'Radio taxi - quota mensile', metodo: 'Bonifico', importo: 325 },
+  { id: 'sp10', data: '2027-12-20', tipo: 'USCITA', categoria: 'Bollo / Tasse auto', metodo: 'Bonifico', importo: 180 },
+  { id: 'sp11', data: '2027-12-19', tipo: 'USCITA', categoria: 'Commercialista - dichiarazione', metodo: 'Bonifico', importo: 500 },
+  { id: 'sp12', data: '2027-12-18', tipo: 'USCITA', categoria: 'Costi fissi - Radio taxi (31 gg x 10,50 €)', metodo: 'Bonifico', importo: 325.5 },
+  { id: 'sp13', data: '2027-12-17', tipo: 'USCITA', categoria: 'Altro - non so dove metterla', metodo: 'Contanti', importo: 20 },
+  // Una manutenzione in garanzia: si registra a 0 € solo per far ripartire il
+  // conto alla rovescia del Parco Auto, e nel foglio delle spese non ha
+  // niente da dire.
+  { id: 'sp14', data: '2027-12-16', tipo: 'USCITA', categoria: 'Manutenzione - tagliando in garanzia', metodo: 'Contanti', importo: 0 },
+  // Data con la forma giusta ma impossibile, e anno diverso.
+  { id: 'sp15', data: '2027-13-45', tipo: 'USCITA', categoria: 'Lavaggio', metodo: 'Contanti', importo: 10 },
+  { id: 'sp16', data: '2026-12-10', tipo: 'USCITA', categoria: 'Lavaggio', metodo: 'Contanti', importo: 10 }
+];
+// Un incasso con la data dentro l'anno del foglio: le ENTRATE non sono spese e
+// nel foglio delle spese non ci vanno nemmeno per sbaglio. Sta FUORI da
+// SPESE_VERE e si aggiunge solo dov'e' il filtro a essere in prova, perche' in
+// archivio un'ENTRATA e' anche una CORSA mandabile: tenendolo nel mucchio
+// avrebbe falsato tutti i conti delle corse delle sezioni dopo.
+const UN_INCASSO = { id: 'sp17', data: '2027-12-15', tipo: 'ENTRATA', categoria: 'Corsa #99', metodo: 'Contanti', importo: 30 };
+// LA DATA IMPOSSIBILE PARTE, ED E' VOLUTO. «2027-13-45» ha la forma giusta ma
+// il 45 tredicesimo non esiste: l'app non la puo' scrivere, ci si arriva solo
+// da un backup rattoppato. Scartarla farebbe sparire una riga dal foglio che
+// serve da rete di sicurezza, IN SILENZIO; cosi' invece la riga parte, non si
+// incolonna in nessun mese e il foglio CONTROLLO lo fa notare. E' la stessa
+// scelta gia' dichiarata per le corse nella v206, e qui si misura che le spese
+// la seguano invece di inventarsi una regola loro.
+const SPESE_CHE_PARTONO = ['sp01', 'sp02', 'sp03', 'sp04', 'sp05', 'sp06', 'sp07', 'sp15'];
+
+// TUTTE LE VOCI DEL MENU DEI TURNI, PIU' QUELLO CHE NEL MENU NON C'E'.
+// Le etichette sono quelle vere di SHIFT_PRESETS: in archivio un turno
+// conserva l'ETICHETTA, non la chiave, e «Rinforzo (13:00 - 1:00)» e «L'una
+// (13:00 - 1:00)» hanno gli stessi orari - dagli orari non si distinguono.
+const TURNI_TUTTI = [
+  { id: 'tu01', data: '2027-12-01', turno: 'Le sei e trenta (6:30 - 18:30)', lavorato: true },
+  { id: 'tu02', data: '2027-12-02', turno: 'Le otto (8:00 - 20:00)', lavorato: true },
+  { id: 'tu03', data: '2027-12-03', turno: "L'una (13:00 - 1:00)", lavorato: true },
+  { id: 'tu04', data: '2027-12-04', turno: 'La notte (19:00 - 7:00)', lavorato: true },
+  { id: 'tu05', data: '2027-12-05', turno: 'Lo spezzato (7:30-13:00 / 15:00-21:30)', lavorato: true },
+  { id: 'tu06', data: '2027-12-06', turno: 'Rinforzo (13:00 - 1:00)', lavorato: true },
+  { id: 'tu07', data: '2027-12-07', turno: 'Festivo', lavorato: false },
+  { id: 'tu08', data: '2027-12-08', turno: 'Recupero festivo', lavorato: false },
+  { id: 'tu09', data: '2027-12-09', turno: 'Malattia', lavorato: false },
+  { id: 'tu10', data: '2027-12-10', turno: 'Sciopero', lavorato: false },
+  { id: 'tu11', data: '2027-12-11', turno: 'Personalizzato', lavorato: true },
+  // Etichette che il menu non conosce: da un backup rattoppato o da una
+  // versione piu' nuova.
+  { id: 'tu12', data: '2027-12-12', turno: 'Mezza giornata', lavorato: true },
+  { id: 'tu13', data: '2027-12-13', turno: 'Giornata strana', lavorato: false },
+  // Le due chiavi che pescano dal prototipo: senza Object.keys,
+  // SHIFT_PRESETS['__proto__'] torna qualcosa di vero e di la' arriverebbe
+  // «undefined» scritto in una cella.
+  { id: 'tu14', data: '2027-12-14', turno: '__proto__', lavorato: true },
+  { id: 'tu15', data: '2027-12-15', turno: 'constructor', lavorato: false },
+  // Data storta: fuori come per le corse.
+  { id: 'tu16', data: 'domani', turno: 'Festivo', lavorato: false },
+  { id: 'tu17', data: '2026-12-10', turno: 'Festivo', lavorato: false }
+];
+const TURNI_CHE_PARTONO = ['tu01', 'tu02', 'tu03', 'tu04', 'tu05', 'tu06', 'tu07',
+                           'tu08', 'tu09', 'tu10', 'tu11', 'tu12', 'tu14'];
+
+// Le undici colonne di SPESE PER MESE, lette dal file vero del titolare.
+// Una categoria che non e' ESATTAMENTE una di queste non fa arrivare il
+// totale da nessuna parte.
+const COLONNE_FOGLIO = ['Carb P', 'Carb C', 'Ristoro', 'Manutenzione', 'Spese gestione',
+                        'Tasse', 'IRPEF', 'Radio taxi', 'Assicurazione auto',
+                        'Assicurazione infortuni', 'Finanziamento'];
+
+const testoPartito = async (p) => {
+  const url = String(await urlPreso(p));
+  const pezzo = url.split('&text=')[1] || '';
+  try { return decodeURIComponent(pezzo); }
+  catch (err) { c('l\'indirizzo si lascia decodificare', false, String(err)); return ''; }
+};
+
+// ============================================================
+// 19. LE SPESE DEL TURNO VERSO «DETTAGLIO SPESE»
+//     La mappa si legge con categoriaBase, non con un confronto diretto: le
+//     spese vere in archivio si chiamano «Carburante - Q8 corso Francia», e un
+//     r.categoria === 'Carburante' le lascerebbe fuori tutte in silenzio.
+//     E ogni valore che esce nella colonna «Categoria» dev'essere esattamente
+//     una delle undici colonne del foglio: «Spese Gestione» con la G grande
+//     non somma da nessuna parte.
+// ============================================================
+console.log('\n--- 19. le spese del turno ---');
+{
+  const { p, ctx } = await apri({});
+  await semina(p, { corse: SPESE_VERE.concat([UN_INCASSO]), speseOn: true, turniOn: false });
+
+  // 19a. LA MAPPA SULLE CATEGORIE VERE.
+  const MAPPA = [
+    ['Carburante - Q8 corso Francia', 'Contanti', 'Carb C'],
+    ['Carburante - Q8 corso Francia', 'POS', 'Carb P'],
+    ['Carburante / Diesel (233362 Km)', 'Contanti', 'Carb C'],
+    ['Carburante / Diesel (233362 Km)', 'Carta di credito', 'Carb P'],
+    ['Carburante / Diesel (233362 Km)', 'Satispay', 'Carb P'],
+    ['Carburante / Diesel (233362 Km)', 'Conto', 'Carb P'],
+    ['Carburante / Diesel (233362 Km)', 'Bonifico', 'Carb P'],
+    // IL PIENO SENZA METODO SCRITTO STA NEI CONTANTI, come dappertutto
+    // nell'app. Prima qui c'era famigliaMetodo(...) === 'Contanti': su una
+    // stringa vuota famigliaMetodo cade nel ripiego e torna «App», quindi lo
+    // stesso pieno da 45 € stava fra i contanti nel registro spese (che scrive
+    // proprio «contanti o senza metodo») e in «Carb P» nel foglio - il foglio
+    // diceva una cosa che l'app negava, su una cifra che si legge per fare i
+    // conti dell'anno. Senza questi due casi il difetto appena chiuso non
+    // avrebbe niente che lo tenga chiuso.
+    ['Carburante - Q8 corso Francia', '', 'Carb C'],
+    ['Carburante / Diesel (233362 Km)', '   ', 'Carb C'],
+    ['Manutenzione - Tagliando olio e filtri', 'POS', 'Manutenzione'],
+    ['Lavaggio', 'Contanti', 'Manutenzione'],
+    ['Lavaggio - Lavaggio completo', 'Contanti', 'Manutenzione'],
+    ['Parcheggio / Pedaggio', 'Contanti', 'Spese gestione'],
+    ['Multa', 'Bonifico', 'Spese gestione'],
+    ['Ristoro - Pranzo in piazza', 'Contanti', 'Ristoro']
+  ];
+  for (const [categoria, metodo, atteso] of MAPPA) {
+    const col = await p.evaluate((d) => colonnaSpesaNumbers({ id: 'x', data: '2027-12-29', tipo: 'USCITA', categoria: d.categoria, metodo: d.metodo, importo: 10 }), { categoria, metodo });
+    c(`«${categoria}» pagata ${metodo.trim() ? metodo : 'SENZA METODO SCRITTO'} → «${atteso}»`, col === atteso, { col, atteso });
+  }
+  // Il metodo che non c'e' PROPRIO - la proprieta' mancante, un null, un
+  // numero arrivato da un backup rattoppato - e non soltanto vuoto. Anche li'
+  // il pieno sta nei contanti, e colonnaSpesaNumbers non deve lanciare: di qui
+  // passa anche attesaNumbers(), e un'eccezione dentro quella e' la schermata
+  // Giornate bianca in mezzo al turno.
+  // Un metodo che NON E' UNA STRINGA ma nemmeno vuoto (un 5 arrivato da un
+  //  backup rattoppato) resta tracciato come dappertutto nell'app: quello che
+  //  si pretende qui non e' una colonna scelta a mano, e' che il foglio dica
+  //  la STESSA cosa di metodoTracciato e che non lanci mai.
+  for (const [come, dati, atteso] of [
+    ['senza la proprietà «metodo»', { categoria: 'Carburante - Q8 corso Francia' }, 'Carb C'],
+    ['con metodo null', { categoria: 'Carburante - Q8 corso Francia', metodo: null }, 'Carb C'],
+    ['con metodo false', { categoria: 'Carburante - Q8 corso Francia', metodo: false }, 'Carb C'],
+    ['con metodo 5', { categoria: 'Carburante / Diesel (233362 Km)', metodo: 5 }, 'Carb P']
+  ]) {
+    const col = await p.evaluate((x) => {
+      try {
+        const r = Object.assign({ id: 'x', data: '2027-12-29', tipo: 'USCITA', importo: 10 }, x);
+        return { colonna: colonnaSpesaNumbers(r), tracciato: metodoTracciato(r.metodo) };
+      } catch (e) { return { colonna: 'ECCEZIONE: ' + e.message, tracciato: null }; }
+    }, dati);
+    c(`un pieno ${come} va in «${atteso}»`, col.colonna === atteso, col);
+    c(`e un pieno ${come} dice quello che dice metodoTracciato`,
+      col.colonna === (col.tracciato ? 'Carb P' : 'Carb C'), col);
+  }
+  // LO STESSO PIENO, LA STESSA REGOLA: a decidere e' metodoTracciato, la
+  // regola fiscale dell'app scritta in un posto solo, non un confronto
+  // riscritto dentro il foglio. Questi tre controlli dicono PERCHE' le due
+  // righe qui sopra valgono «Carb C» e non «Carb P».
+  const senzaMetodo = await p.evaluate(() => ({
+    tracciato: metodoTracciato(''),
+    famiglia: famigliaMetodo(''),
+    colonna: colonnaSpesaNumbers({ id: 'x', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8 corso Francia', metodo: '', importo: 45 })
+  }));
+  console.log('  senza metodo: ' + JSON.stringify(senzaMetodo));
+  c('metodoTracciato(\'\') e\' falso apposta: di una spesa senza metodo non si sa come e\' stata pagata',
+    senzaMetodo.tracciato === false, senzaMetodo);
+  c('mentre famigliaMetodo(\'\') ripiega su «App»: e\' la trappola che mandava il pieno in «Carb P»',
+    senzaMetodo.famiglia === 'App', senzaMetodo);
+  c('e il foglio segue metodoTracciato, non famigliaMetodo: «Carb C»',
+    senzaMetodo.colonna === 'Carb C', senzaMetodo);
+
+  // 19b. CHI NON PARTE. La mappa e' anche l'elenco di chi parte: quello che
+  //      non c'e' dentro torna '', e quel '' e' il modo con cui tutto il resto
+  //      sa che quella spesa non ha una riga.
+  const FUORI = ['Assicurazione - RCA annuale', 'Radio taxi - quota mensile',
+                 'Bollo / Tasse auto', 'Commercialista - dichiarazione',
+                 'Costi fissi - Radio taxi (31 gg x 10,50 €)',
+                 'Costi fissi - Finanziamento licenza (rata mensile)',
+                 'Altro - non so dove metterla', '', 'Qualcosa di nuovo'];
+  for (const categoria of FUORI) {
+    const col = await p.evaluate((x) => colonnaSpesaNumbers({ id: 'x', data: '2027-12-29', tipo: 'USCITA', categoria: x, metodo: 'Contanti', importo: 10 }), categoria);
+    c(`«${categoria || '(vuota)'}» non ha una colonna nel foglio: resta fuori`, col === '', col);
+  }
+
+  // 19c. CHI ENTRA, SULL'ARCHIVIO VERO.
+  const mandabili = await p.evaluate(() => speseMandabili().map(r => String(r.id)));
+  console.log('  mandabili: ' + JSON.stringify(mandabili));
+  c('partono esattamente le otto righe di spesa del turno (sette buone piu\' la data impossibile)',
+    JSON.stringify(mandabili.slice().sort()) === JSON.stringify(SPESE_CHE_PARTONO.slice().sort()), mandabili);
+  for (const fuori of ['sp08', 'sp09', 'sp10', 'sp11', 'sp12', 'sp13']) {
+    c(`la spesa fissa «${fuori}» non parte: nel file sta in COSTI FISSI, a stima`, !mandabili.includes(fuori));
+  }
+  c('la manutenzione in garanzia da 0 € non parte', !mandabili.includes('sp14'));
+  // DICHIARATO E NON CORRETTO, come per le corse nella v206: la data con la
+  // forma giusta ma impossibile PARTE. Scartarla sarebbe una riga che sparisce
+  // dal foglio di sicurezza senza che nessuno lo sappia.
+  c('la data impossibile «2027-13-45» parte lo stesso, come le corse', mandabili.includes('sp15'));
+  c('la spesa del 2026 non parte: il foglio e\' quello del 2027', !mandabili.includes('sp16'));
+  c('e un incasso non finisce nel foglio delle spese', !mandabili.includes('sp17'));
+
+  // 19d. LE SEI COLONNE, UNA PER UNA.
+  const righe = await p.evaluate(() => speseMandabili().map(r => ({ id: String(r.id), riga: rigaSpesaNumbers(r) })));
+  righe.forEach(x => console.log('  ' + x.id + ': ' + JSON.stringify(x.riga)));
+  const ATTESE = {
+    sp01: '29/12/2027;Q8 corso Francia;45,00;Carb C;Sì;',
+    sp02: '28/12/2027;Carburante / Diesel;62,40;Carb P;;',
+    sp03: '27/12/2027;Officina Bianchi;180,00;Manutenzione;Sì;',
+    // LE TRE CATEGORIE CHE CAMBIANO NOME PER STRADA tengono il «Dettaglio»:
+    // nel foglio la colonna dice «Manutenzione» o «Spese gestione», quindi li'
+    // non c'e' nessuna intestazione da non ripetere. Confrontando con
+    // categoriaBase un pedaggio da 3,50 € e una multa da 42 € arrivavano
+    // IDENTICI - «;;3,50;Spese gestione;;» e «;;42,00;Spese gestione;;» - cioe'
+    // si buttava via l'unica cella che distingue un pedaggio da una multa.
+    sp04: '26/12/2027;Lavaggio;12,00;Manutenzione;;',
+    sp05: '25/12/2027;Parcheggio / Pedaggio;3,50;Spese gestione;;',
+    sp06: '24/12/2027;Multa;42,00;Spese gestione;;',
+    sp07: '23/12/2027;Pranzo in piazza;9,00;Ristoro;;',
+    // La data impossibile esce com'e': nessun mese del foglio la raccoglie, e
+    // il foglio CONTROLLO fa notare che una riga non torna. Meglio una riga
+    // che non si incolonna di una riga che sparisce.
+    sp15: '45/13/2027;Lavaggio;10,00;Manutenzione;;'
+  };
+  for (const x of righe) {
+    c(`la riga di ${x.id} e' quella del foglio`, x.riga === ATTESE[x.id], { avuta: x.riga, attesa: ATTESE[x.id] });
+    c(`la riga di ${x.id} ha sei campi, cinque «;»`, x.riga.split(';').length === 6, x.riga);
+  }
+  // LA COLONNA «Categoria» NON PUO' CONTENERE NIENT'ALTRO CHE LE UNDICI DEL
+  // FOGLIO. E' il controllo che prende la dodicesima categoria inventata -
+  // «Lavaggio» mandato come «Lavaggio», «Spese Gestione» con la G grande -
+  // cioe' il totale che non arriva da nessuna parte.
+  const colonne = righe.map(x => x.riga.split(';')[3]);
+  c('ogni valore della colonna Categoria e\' ESATTAMENTE una delle undici del foglio',
+    colonne.every(x => COLONNE_FOGLIO.includes(x)),
+    { trovate: [...new Set(colonne)], ammesse: COLONNE_FOGLIO });
+  c('la data e\' gg/mm/aaaa come la colonna del foglio',
+    righe.every(x => /^\d{2}\/\d{2}\/2027$/.test(x.riga.split(';')[0])), righe.map(x => x.riga.split(';')[0]));
+  c('il costo ha due decimali e la virgola, mai il punto',
+    righe.every(x => /^\d+,\d{2}$/.test(x.riga.split(';')[2])), righe.map(x => x.riga.split(';')[2]));
+  c('la colonna Fattura e\' «Sì» o vuota, mai altro',
+    righe.every(x => ['Sì', ''].includes(x.riga.split(';')[4])), righe.map(x => x.riga.split(';')[4]));
+  c('e la colonna Esercente resta sempre vuota: l\'app non ha quel campo',
+    righe.every(x => x.riga.split(';')[5] === ''), righe.map(x => x.riga.split(';')[5]));
+  c('la fattura c\'e\' dove la spunta c\'e\' (sp01 e sp03) e non dove non c\'e\'',
+    righe.filter(x => x.riga.split(';')[4] === 'Sì').map(x => x.id).join(',') === 'sp01,sp03',
+    righe.filter(x => x.riga.split(';')[4] === 'Sì').map(x => x.id));
+
+  // 19e. LA COLONNA «DETTAGLIO»: PRIMA LA NOTA, POI LA DESCRIZIONE.
+  const DETTAGLI = [
+    [{ categoria: 'Carburante - Q8 corso Francia', nota: 'pieno prima del turno' }, 'pieno prima del turno'],
+    [{ categoria: 'Carburante - Q8 corso Francia' }, 'Q8 corso Francia'],
+    [{ categoria: 'Carburante - Q8 corso Francia', nota: '   ' }, 'Q8 corso Francia'],
+    // La nota passa dalla stessa pulizia delle corse: il «;» diventa spazio
+    // (se no spezza le colonne) e un «=» in testa non arriva come formula.
+    [{ categoria: 'Lavaggio', nota: 'con;punto e virgola' }, 'con punto e virgola'],
+    [{ categoria: 'Lavaggio', nota: '=SOMMA(A1:A9)' }, 'SOMMA(A1:A9)'],
+    [{ categoria: 'Lavaggio', nota: ' =SOMMA(A1:A9)' }, 'SOMMA(A1:A9)'],
+    [{ categoria: 'Lavaggio', nota: 'prima\u000bseconda' }, 'prima seconda'],
+    // LA CELLA SI SVUOTA SOLO QUANDO RIPETEREBBE DAVVERO L'INTESTAZIONE, e
+    // l'intestazione e' la COLONNA DEL FOGLIO, non la categoria dell'app. Il
+    // confronto era con categoriaBase, e li' tre categorie cambiano nome per
+    // strada - Lavaggio → Manutenzione, Parcheggio / Pedaggio e Multa → Spese
+    // gestione - quindi la cella si svuotava dove non ripeteva niente: nel
+    // foglio restavano un pedaggio e una multa indistinguibili.
+    [{ categoria: 'Lavaggio' }, 'Lavaggio'],
+    [{ categoria: 'Multa' }, 'Multa'],
+    [{ categoria: 'Parcheggio / Pedaggio' }, 'Parcheggio / Pedaggio'],
+    // IL QUARTO CASO, che la revisione non aveva nominato: «Carburante»
+    // scritto nudo e' la spesa lampo, quella battuta di corsa senza
+    // descrizione. Anche lei cambia nome per strada - la colonna e' «Carb C»
+    // o «Carb P» - quindi adesso il Dettaglio dice «Carburante», ed e' voluto:
+    // nel foglio quella cella e' l'unica che distingue il pieno battuto di
+    // fretta da una riga qualunque della colonna.
+    [{ categoria: 'Carburante' }, 'Carburante'],
+    [{ categoria: 'Carburante', metodo: 'POS' }, 'Carburante'],
+    // Mentre dove la categoria dell'app e la colonna del foglio si chiamano
+    // davvero uguali la cella resta vuota, che e' la meta' buona della regola:
+    // senza questi due il controllo direbbe soltanto «non svuotare mai».
+    [{ categoria: 'Manutenzione' }, ''],
+    [{ categoria: 'Ristoro' }, ''],
+    [{ categoria: 'Manutenzione - Gomme nuove' }, 'Gomme nuove']
+  ];
+  for (const [dati, atteso] of DETTAGLI) {
+    const d = await p.evaluate((x) => dettaglioSpesaNumbers(Object.assign({ id: 'x', data: '2027-12-29', tipo: 'USCITA', metodo: 'Contanti', importo: 10 }, x)), dati);
+    c(`dettaglio di ${JSON.stringify(dati)} → ${JSON.stringify(atteso)}`, d === atteso, d);
+  }
+
+  // 19f. L'ORDINE: per data, come le corse, e la lista dell'archivio non si tocca.
+  const ordine = await p.evaluate(() => speseDaMandare().map(r => String(r.id)));
+  console.log('  da mandare: ' + JSON.stringify(ordine));
+  c('le spese escono in ordine di data, dalla piu' + ' vecchia (la data impossibile in fondo)',
+    JSON.stringify(ordine) === JSON.stringify(['sp07', 'sp06', 'sp05', 'sp04', 'sp03', 'sp02', 'sp01', 'sp15']), ordine);
+  // Un metodo che non e' una stringa: da qui passa anche attesaNumbers(), che
+  // non deve lanciare mai - un'eccezione li' dentro e' la schermata Giornate
+  // bianca in mezzo al turno.
+  const quantiPrima = erroriJS.length;
+  const storta = await p.evaluate(() => {
+    try { return rigaSpesaNumbers({ id: 'x', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8', metodo: 5, importo: 10 }); }
+    catch (e) { return 'ECCEZIONE: ' + e.message; }
+  });
+  c('un metodo che non e\' una stringa non fa lanciare rigaSpesaNumbers',
+    !/^ECCEZIONE/.test(storta) && storta.split(';').length === 6, storta);
+  c('e non ha lasciato errori in pagina', erroriJS.length === quantiPrima, erroriJS.slice(quantiPrima));
+  await ctx.close();
+}
+
+// ============================================================
+// 20. I TURNI VERSO «TURNI APP»
+//     Tre colonne sole, perche' il comando rapido sa solo accodare righe in
+//     fondo a una tabella. La mappa e' indicizzata sulla CHIAVE del modello e
+//     non sull'etichetta ne' sugli orari: «Rinforzo (13:00 - 1:00)» e «L'una
+//     (13:00 - 1:00)» hanno gli stessi orari, e una mappa che guardasse quelli
+//     farebbe diventare «Lavoro» una giornata di rinforzo - cioe' nel foglio
+//     il titolare perderebbe le giornate pagate di piu'.
+// ============================================================
+console.log('\n--- 20. i turni ---');
+{
+  const { p, ctx } = await apri({});
+  await semina(p, { corse: [], turni: TURNI_TUTTI, speseOn: false, turniOn: true });
+
+  const mandabili = await p.evaluate(() => turniMandabili().map(t => String(t.id)));
+  console.log('  mandabili: ' + JSON.stringify(mandabili));
+  c('partono esattamente i tredici turni del 2027 con un\'etichetta utilizzabile',
+    JSON.stringify(mandabili.slice().sort()) === JSON.stringify(TURNI_CHE_PARTONO.slice().sort()), mandabili);
+  c('una giornata NON lavorata con un\'etichetta che il menu non conosce resta fuori: non sapremmo cosa scrivere in «Tipo giorno»',
+    !mandabili.includes('tu13'), mandabili);
+  c('e nemmeno «constructor», che non e\' un turno', !mandabili.includes('tu15'), mandabili);
+  c('la data storta resta fuori', !mandabili.includes('tu16'), mandabili);
+  c('e il turno del 2026 pure: il foglio e\' quello del 2027', !mandabili.includes('tu17'), mandabili);
+
+  const righe = await p.evaluate(() => turniMandabili().map(t => ({ id: String(t.id), riga: rigaTurnoNumbers(t) })));
+  righe.forEach(x => console.log('  ' + x.id + ': ' + JSON.stringify(x.riga)));
+  // Gli orari sono COPIATI DAL MENU DEL FILE, carattere per carattere: lo
+  // spezzato non ha spazi attorno al primo trattino e ha le ore abbreviate
+  // («7:30-13 / 15-21:30»), e scritto diversamente il menu non lo riconosce.
+  // «Recupero Festivo» ha la F grande come nel file. «Sciopero» nel file ha
+  // uno spazio in fondo: l'app lo manda PULITO, perche' il titolare lo toglie
+  // dai dodici menu dei mesi.
+  const ATTESI = {
+    tu01: '01/12/2027;Lavoro;6:30 - 18:30',
+    tu02: '02/12/2027;Lavoro;8:00 - 20:00',
+    tu03: '03/12/2027;Lavoro;13:00 - 1:00',
+    tu04: '04/12/2027;Lavoro;19:00 - 7:00',
+    tu05: '05/12/2027;Lavoro;7:30-13 / 15-21:30',
+    tu06: '06/12/2027;Rinforzo;13:00 - 1:00',
+    tu07: '07/12/2027;Festivo;',
+    tu08: '08/12/2027;Recupero Festivo;',
+    tu09: '09/12/2027;Malattia;',
+    tu10: '10/12/2027;Sciopero;',
+    tu11: '11/12/2027;Lavoro;',
+    tu12: '12/12/2027;Lavoro;',
+    tu14: '14/12/2027;Lavoro;'
+  };
+  for (const x of righe) {
+    c(`la riga di ${x.id} e' quella del foglio`, x.riga === ATTESI[x.id], { avuta: x.riga, attesa: ATTESI[x.id] });
+    c(`la riga di ${x.id} ha tre campi, due «;»`, x.riga.split(';').length === 3, x.riga);
+  }
+  c('«Sciopero» parte PULITO, senza lo spazio che ha nel file',
+    (ATTESI.tu10 === (righe.find(x => x.id === 'tu10') || {}).riga) && !/Sciopero ;/.test(String((righe.find(x => x.id === 'tu10') || {}).riga)),
+    (righe.find(x => x.id === 'tu10') || {}).riga);
+  c('un\'etichetta «__proto__» non fa uscire «undefined» da nessuna parte',
+    righe.every(x => !/undefined/.test(x.riga)), righe.map(x => x.riga));
+  c('«Tipo giorno» non e\' mai vuoto: di la\' quella colonna decide tutto',
+    righe.every(x => x.riga.split(';')[1] !== ''), righe.map(x => x.riga.split(';')[1]));
+
+  // 20b. RINFORZO CONTRO L'UNA NELLO STESSO GIORNO. E' il caso che distingue
+  //      la mappa sull'etichetta da una mappa sugli orari: stessa data, stessi
+  //      orari, due righe con «Tipo giorno» DIVERSO.
+  const coppia = [
+    { id: 'r1', data: '2027-11-10', turno: "L'una (13:00 - 1:00)", lavorato: true },
+    { id: 'r2', data: '2027-11-10', turno: 'Rinforzo (13:00 - 1:00)', lavorato: true }
+  ];
+  await semina(p, { corse: [], turni: coppia, turniOn: true });
+  const due = await p.evaluate(() => turniDaMandare().map(t => rigaTurnoNumbers(t)));
+  console.log('  stesso giorno, stessi orari: ' + JSON.stringify(due));
+  c('due righe, non una: in TURNI APP una riga e\' un turno, non un giorno', due.length === 2, due);
+  c('stessa data e stesso orario', due.every(x => x.startsWith('10/11/2027;')) && due.every(x => x.endsWith(';13:00 - 1:00')), due);
+  c('ma «Tipo giorno» e\' diverso: Lavoro e Rinforzo',
+    JSON.stringify(due.map(x => x.split(';')[1]).slice().sort()) === JSON.stringify(['Lavoro', 'Rinforzo']), due);
+
+  // 20c. Due turni nello stesso giorno, ordine per data su piu' giorni.
+  const sparsi = [
+    { id: 'd1', data: '2027-03-05', turno: 'Le otto (8:00 - 20:00)', lavorato: true },
+    { id: 'd2', data: '2027-01-02', turno: 'Festivo', lavorato: false },
+    { id: 'd3', data: '2027-03-05', turno: 'La notte (19:00 - 7:00)', lavorato: true },
+    { id: 'd4', data: '2027-02-09', turno: 'Malattia', lavorato: false }
+  ];
+  await semina(p, { corse: [], turni: sparsi, turniOn: true });
+  const inOrdine = await p.evaluate(() => turniDaMandare().map(t => String(t.id)));
+  console.log('  ordine: ' + JSON.stringify(inOrdine));
+  c('i turni escono in ordine di data', JSON.stringify(inOrdine.slice(0, 2)) === JSON.stringify(['d2', 'd4']), inOrdine);
+  c('e i due dello stesso giorno ci sono tutti e due, di fila',
+    inOrdine.slice(2).slice().sort().join(',') === 'd1,d3', inOrdine);
+
+  // 20d. LA COPERTURA DELLA MAPPA: UNA RIGA PER OGNI MODELLO DI TURNO.
+  //      TURNI_NUMBERS e SHIFT_PRESETS hanno oggi le stesse undici chiavi, ma
+  //      finora non lo controllava niente, e la tabella ATTESI qui sopra
+  //      inchioda le undici righe A MANO: un modello aggiunto domani non la
+  //      farebbe cadere. Ed e' gia' successo - il rinforzo e' arrivato dopo -
+  //      quindi non e' un'ipotesi. Quel turno uscirebbe nel foglio come
+  //      «Lavoro» con la casella dell'orario vuota, IN SILENZIO: nel foglio
+  //      sparirebbe proprio la giornata che si distingue dalle altre, e il
+  //      titolare se ne accorgerebbe mesi dopo, facendo i conti dell'anno.
+  const chiavi = await p.evaluate(() => ({ presets: Object.keys(SHIFT_PRESETS), numbers: Object.keys(TURNI_NUMBERS) }));
+  console.log('  SHIFT_PRESETS: ' + JSON.stringify(chiavi.presets));
+  console.log('  TURNI_NUMBERS: ' + JSON.stringify(chiavi.numbers));
+  const senzaRiga = chiavi.presets.filter(k => !chiavi.numbers.includes(k));
+  const inPiu = chiavi.numbers.filter(k => !chiavi.presets.includes(k));
+  c('ogni modello di turno del menu ha la sua riga in TURNI_NUMBERS',
+    senzaRiga.length === 0, { mancano_in_TURNI_NUMBERS: senzaRiga });
+  c('e TURNI_NUMBERS non nomina modelli che nel menu non esistono',
+    inPiu.length === 0, { in_piu_in_TURNI_NUMBERS: inPiu });
+  c('le due mappe hanno esattamente le stesse chiavi, nello stesso numero',
+    chiavi.presets.length === chiavi.numbers.length
+    && JSON.stringify(chiavi.presets.slice().sort()) === JSON.stringify(chiavi.numbers.slice().sort()),
+    chiavi);
+  c('nessuna riga della mappa lascia «Tipo giorno» vuoto: li\' una cella vuota non si incolonna in nessun mese',
+    (await p.evaluate(() => Object.keys(TURNI_NUMBERS).filter(k => !TURNI_NUMBERS[k] || !TURNI_NUMBERS[k].giorno))).length === 0,
+    await p.evaluate(() => Object.keys(TURNI_NUMBERS).filter(k => !TURNI_NUMBERS[k] || !TURNI_NUMBERS[k].giorno)));
+  // E la copertura si guarda anche dal lato dell'uso, senza nessun elenco
+  // scritto a mano: per ogni modello del menu si fabbrica un turno con la SUA
+  // etichetta e si pretende che ritrovi la sua chiave e esca con le celle
+  // della mappa, invece di cascare nel ripiego «Lavoro» con l'orario vuoto.
+  // Questo controllo resta vero anche il giorno in cui si aggiunge un modello.
+  const giro = await p.evaluate(() => Object.keys(SHIFT_PRESETS).map(k => {
+    const t = { id: 'cp-' + k, data: '2027-05-04', turno: SHIFT_PRESETS[k].label,
+                lavorato: SHIFT_PRESETS[k].lavorato !== false };
+    const v = vociTurnoNumbers(t);
+    const m = TURNI_NUMBERS[k];
+    return { k, etichetta: t.turno, chiave: chiaveDelPreset(t.turno), riga: rigaTurnoNumbers(t),
+             uguale: !!v && !!m && v.giorno === m.giorno && v.turno === m.turno };
+  }));
+  giro.forEach(x => console.log(`  ${x.k} («${x.etichetta}»): ${JSON.stringify(x.riga)}`));
+  c('ogni etichetta del menu ritrova la sua chiave',
+    giro.every(x => x.chiave === x.k), giro.filter(x => x.chiave !== x.k));
+  c('e ogni modello esce con le due celle della SUA riga di TURNI_NUMBERS, mai per ripiego',
+    giro.every(x => x.uguale), giro.filter(x => !x.uguale));
+  await ctx.close();
+}
+
+// ============================================================
+// 21. UN TESTO SOLO, TRE TABELLE
+//     I due separatori non contengono NESSUN «;», ed e' questo che li rende
+//     impossibili da confondere con un dato: ogni riga di dati ha cinque «;»
+//     (corse e spese) o due (turni). Chi legge conta i «;» e sa dove si trova.
+//     La trappola che conta e' l'ultima: una nota che contiene «---SPESE---»,
+//     un «;», un «\u000b» e mezza coppia di surrogati non deve generare ne' un
+//     separatore falso ne' una riga in piu' - se no la domanda «devono
+//     esserci N righe» ne fa trovare N+1 e il titolare risponde «Non ancora»
+//     a un invio riuscito, cioe' si fa un doppione per colpa nostra.
+// ============================================================
+console.log('\n--- 21. un testo solo, tre tabelle ---');
+{
+  const { p, ctx } = await apri({});
+  const corse = CORSE(3);
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true });
+  await vaiA(p, 'giornata');
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    const testo = await testoPartito(p);
+    const righe = testo.split('\n');
+    console.log('  ' + righe.length + ' righe, ' + testo.length + ' caratteri');
+    righe.slice(0, 6).forEach(r => console.log('    ' + JSON.stringify(r)));
+    c('il testo non finisce con un a-capo', !/\n$/.test(testo), JSON.stringify(testo.slice(-20)));
+    c('e non contiene nessuna riga vuota', righe.every(r => r !== ''), righe.map((r, i) => [i, r]).filter(x => x[1] === ''));
+    const iSpese = righe.indexOf('---SPESE---');
+    const iTurni = righe.indexOf('---TURNI---');
+    c('c\'e\' un «---SPESE---», uno solo', righe.filter(r => r === '---SPESE---').length === 1, iSpese);
+    c('c\'e\' un «---TURNI---», uno solo', righe.filter(r => r === '---TURNI---').length === 1, iTurni);
+    c('le corse stanno prima di «---SPESE---», che sta prima di «---TURNI---»',
+      iSpese === 3 && iTurni === 3 + 1 + 8, { iSpese, iTurni });
+    const riga = (i) => String(righe[i] === undefined ? '' : righe[i]);
+    c('nessuno dei due separatori contiene un «;»',
+      iSpese >= 0 && iTurni >= 0 && !riga(iSpese).includes(';') && !riga(iTurni).includes(';'),
+      [riga(iSpese), riga(iTurni)]);
+    // 5 / 5 / 2 PUNTI E VIRGOLA, RIGA PER RIGA: e' il conto su cui il comando
+    // rapido decide in quale tabella sta scrivendo.
+    const blocco = (da, a) => righe.slice(da, a);
+    const puntiVirgola = (r) => (r.match(/;/g) || []).length;
+    c('ogni riga di CORSE APP ha 5 punti e virgola',
+      blocco(0, iSpese).every(r => puntiVirgola(r) === 5), blocco(0, iSpese).map(puntiVirgola));
+    c('ogni riga di DETTAGLIO SPESE ha 5 punti e virgola',
+      blocco(iSpese + 1, iTurni).every(r => puntiVirgola(r) === 5), blocco(iSpese + 1, iTurni).map(puntiVirgola));
+    c('ogni riga di TURNI APP ha 2 punti e virgola',
+      blocco(iTurni + 1, righe.length).every(r => puntiVirgola(r) === 2), blocco(iTurni + 1, righe.length).map(puntiVirgola));
+    c('le righe sono 3 corse + 8 spese + 13 turni + 2 separatori = 26', righe.length === 26, righe.length);
+    // L'indirizzo decodificato dev'essere IDENTICO al testo: senza
+    // encodeURIComponent su tutto, un «#» lo taglia al primo frammento e nel
+    // foglio arriva mezza riga.
+    const atteso = await p.evaluate(() => testoNumbersCompleto(corseDaMandare(), speseDaMandare(), turniDaMandare()));
+    c('l\'indirizzo decodificato e\' identico al testo che l\'app dice di mandare', testo === atteso,
+      { testo: testo.length, atteso: atteso.length });
+    const parteTesto = String(await urlPreso(p)).split('&text=')[1] || '';
+    c('e dopo «&text=» non c\'e\' nessun «#», «&» o «=» non codificato', !/[#&=]/.test(parteTesto), parteTesto.slice(0, 120));
+  }
+
+  // 21b. LA TRAPPOLA. Una nota che prova a fabbricarsi un separatore.
+  const cattiva = [{ id: 'z1', data: '2027-12-29', tipo: 'USCITA', categoria: 'Lavaggio', metodo: 'Contanti', importo: 10,
+                     nota: 'prima ---SPESE--- dentro;e\u000bdopo \ud800 mezzo' }];
+  await semina(p, { corse: cattiva, turni: [], speseOn: true, turniOn: true });
+  await vaiA(p, 'giornata');
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    const testo = await testoPartito(p);
+    const righe = testo.split('\n');
+    console.log('  trappola: ' + JSON.stringify(testo));
+    c('la nota avvelenata non fabbrica un separatore in piu\'',
+      righe.filter(r => r === '---SPESE---').length === 1
+      && righe.filter(r => r === '---TURNI---').length === 1, righe);
+    c('e non fabbrica una riga in piu\': una spesa resta UNA riga',
+      righe.length === 3 && righe[0] === '---SPESE---' && righe[2] === '---TURNI---', righe);
+    const quella = String(righe[1] === undefined ? '' : righe[1]);
+    c('la riga della spesa ha ancora cinque «;»', (quella.match(/;/g) || []).length === 5, quella);
+    c('il «\\u000b» e\' diventato uno spazio, non un a-capo', !/[\u000b\u000c\u0085\u2028\u2029]/.test(testo), JSON.stringify(testo));
+    c('e il «---SPESE---» dentro la nota e\' rimasto dentro la riga',
+      quella.includes('---SPESE---'), quella);
+    c('nessun surrogato spaiato e\' sopravvissuto: encodeURIComponent non ha lanciato',
+      (await urlPreso(p)) !== null, await urlPreso(p));
+  }
+  await ctx.close();
+}
+
+// ============================================================
+// 22. I DUE INTERRUTTORI
+//     E' IL CONTROLLO PIU' IMPORTANTE DELLA v208. Finche' il comando rapido
+//     sull'iPhone non sa leggere i blocchi nuovi, accendere vuol dire far
+//     finire spese e turni in fondo a CORSE APP in mezzo agli incassi, e le
+//     righe in piu' si cancellano a mano una per una - al primo invio possono
+//     essere centinaia. Quindi: spenti di nascita, e SPENTI IL TESTO DEV'ESSERE
+//     IDENTICO CARATTERE PER CARATTERE A QUELLO DELLA v207. Il confronto si fa
+//     con la stringa attesa scritta qui dentro, e con le spese e i turni
+//     PRESENTI IN ARCHIVIO: su un archivio di sole corse il controllo sarebbe
+//     vuoto e passerebbe anche se gli interruttori non esistessero.
+// ============================================================
+console.log('\n--- 22. i due interruttori ---');
+{
+  const { p, ctx } = await apri({});
+  const corse = CORSE(2);
+  // 22a. SPENTI ALLA PRIMA APERTURA, senza che nessuno li abbia mai toccati.
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI });
+  c('appena aggiornata l\'app, le spese NON partono', (await p.evaluate(() => speseNumbersAccese())) === false);
+  c('e nemmeno i turni', (await p.evaluate(() => turniNumbersAccesi())) === false);
+  c('sul disco le due chiavi non esistono proprio',
+    (await disco(p, 'taxi_numbers_spese_on')) === null && (await disco(p, 'taxi_numbers_turni_on')) === null);
+
+  // 22b. IL TESTO DELLA v207, CARATTERE PER CARATTERE.
+  // Le due corse di CORSE(2) sono del 29 dicembre 2027, 18,50 € in contanti e
+  // 19,50 € col POS: questa e' esattamente la stringa che mandava la v207.
+  const V207 = '29/12/2027;12;29;C;18,50;Corsa #1\n29/12/2027;12;29;P;19,50;Corsa #2';
+  const quante = await p.evaluate(() => ({ spese: speseMandabili().length, turni: turniMandabili().length }));
+  console.log('  in archivio: ' + JSON.stringify(quante));
+  c('nell\'archivio ci sono davvero spese e turni da mandare, se no il confronto sarebbe vuoto',
+    quante.spese === 8 && quante.turni === 13, quante);
+  await vaiA(p, 'giornata');
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    const testo = await testoPartito(p);
+    console.log('  spento: ' + JSON.stringify(testo));
+    c('a interruttori spenti il testo e\' IDENTICO a quello della v207, carattere per carattere',
+      testo === V207, { avuto: testo, atteso: V207 });
+    c('nessun separatore', !/---SPESE---|---TURNI---/.test(testo), testo);
+    c('e nell\'attesa non risulta partita nessuna spesa ne\' nessun turno',
+      JSON.stringify(await p.evaluate(() => { const a = attesaNumbers(); return [a.mandate, a.mandateSpese, a.mandatiTurni, a.totaleRighe]; })) === '[2,0,0,2]',
+      await p.evaluate(() => { const a = attesaNumbers(); return [a.mandate, a.mandateSpese, a.mandatiTurni]; }));
+    // IL VECCHIO NOME NON DEVE ESISTERE PIU'. attesaNumbers() esponeva
+    // «mandateTurni» e contoNumbers() «mandatiTurni»: due nomi a un carattere
+    // di distanza letti dallo stesso disegno a venti righe di distanza, e chi
+    // sbaglia prende undefined - che e' falso, non da' errore e fa sparire in
+    // silenzio il blocco dei turni dalla domanda. Adesso e' «mandatiTurni»
+    // dappertutto, e questo controllo e' quello che inchioda la trappola: se
+    // qualcuno rimettesse il vecchio nome accanto al nuovo «per compatibilita'»
+    // la confusione tornerebbe identica.
+    c('l\'attesa NON espone piu\' il vecchio nome «mandateTurni»',
+      (await p.evaluate(() => { const a = attesaNumbers(); return ['mandateTurni' in a, 'mandatiTurni' in a, JSON.stringify(a).includes('mandateTurni')]; })).join(',') === 'false,true,false',
+      await p.evaluate(() => Object.keys(attesaNumbers())));
+    // E la domanda dice ancora quello che diceva: un foglio solo, «nel foglio».
+    const dom = String(await domandaATesto(p));
+    c('la domanda nomina solo CORSE APP', /CORSE APP · 2 righe nuove/.test(dom) && !/DETTAGLIO SPESE|TURNI APP/.test(dom), dom);
+    c('e il tasto del «Sì» e\' al singolare, «nel foglio»',
+      (await p.getByRole('button', { name: /Sì, le vedo nel foglio/ }).count()) === 1
+      && (await p.getByRole('button', { name: /Sì, le vedo nei fogli/ }).count()) === 0);
+    await premi(p, 'Non ancora', 'Non ancora');
+  }
+
+  // 22c. ACCESI UNO PER VOLTA.
+  for (const caso of [
+    { nome: 'solo le spese', speseOn: true, turniOn: false, sep: ['---SPESE---'], no: ['---TURNI---'] },
+    { nome: 'solo i turni', speseOn: false, turniOn: true, sep: ['---TURNI---'], no: ['---SPESE---'] },
+    { nome: 'tutti e due', speseOn: true, turniOn: true, sep: ['---SPESE---', '---TURNI---'], no: [] }
+  ]) {
+    await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: caso.speseOn, turniOn: caso.turniOn });
+    await vaiA(p, 'giornata');
+    if (await premi(p, /Manda a Numbers/, `Manda a Numbers (${caso.nome})`)) {
+      const testo = await testoPartito(p);
+      const righe = testo.split('\n');
+      console.log(`  ${caso.nome}: ${righe.length} righe`);
+      c(`${caso.nome}: il testo comincia con le due corse della v207`,
+        testo.startsWith(V207), testo.slice(0, 80));
+      caso.sep.forEach(s => c(`${caso.nome}: c'e' «${s}»`, righe.includes(s), righe));
+      caso.no.forEach(s => c(`${caso.nome}: e NON c'e' «${s}»`, !righe.includes(s), righe));
+      c(`${caso.nome}: le righe sono quelle attese`,
+        righe.length === 2 + (caso.speseOn ? 9 : 0) + (caso.turniOn ? 14 : 0), righe.length);
+      await premi(p, 'Non ancora', 'Non ancora');
+    }
+  }
+
+  // 22d. UN VALORE STORTO SUL DISCO VALE SPENTO. L'errore caro e' da una parte
+  //      sola: accendere per sbaglio sporca il foglio, quindi nel dubbio spento.
+  for (const storto of ['"true"', '1', '{}', '"si"', '[true]', 'null', '0', 'non-json']) {
+    await semina(p, { corse, speseOn: storto, turniOn: storto });
+    const stato = await p.evaluate(() => [speseNumbersAccese(), turniNumbersAccesi()]);
+    c(`il valore ${storto} sul disco vale SPENTO`, JSON.stringify(stato) === '[false,false]', stato);
+  }
+  // Mentre il true vero accende.
+  await semina(p, { corse, speseOn: true, turniOn: true });
+  c('solo un true vero accende', JSON.stringify(await p.evaluate(() => [speseNumbersAccese(), turniNumbersAccesi()])) === '[true,true]');
+
+  // 22e. SOPRAVVIVONO AL RICARICAMENTO, e non entrano nel backup.
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true });
+  await p.goto(APP);
+  await p.waitForFunction(() => typeof window.switchTab === 'function');
+  c('riaperta l\'app, gli interruttori sono ancora accesi',
+    JSON.stringify(await p.evaluate(() => [speseNumbersAccese(), turniNumbersAccesi()])) === '[true,true]');
+  await ctx.close();
+}
+{
+  // 22f. GLI INTERRUTTORI DAI TASTI VERI, in Gestione.
+  const { p, ctx } = await apri({});
+  await semina(p, { corse: CORSE(2).concat(SPESE_VERE), turni: TURNI_TUTTI });
+  await vaiA(p, 'cloud');
+  const spunte = await p.evaluate(() => ['numbers-spese', 'numbers-turni'].map(id => {
+    const i = document.getElementById(id);
+    if (!i) return null;
+    const l = i.closest('label');
+    const r = l.getBoundingClientRect();
+    return { id, spuntato: i.checked, alto: Math.round(r.height), largo: Math.round(r.width) };
+  }));
+  console.log('  spunte: ' + JSON.stringify(spunte));
+  c('i due interruttori ci sono', spunte.every(x => !!x), spunte);
+  c('e nascono SPENTI', spunte.every(x => x && x.spuntato === false), spunte);
+  // Il bersaglio del tocco e' l'etichetta intera, non il quadratino da 20 px.
+  spunte.forEach(x => c(`il bersaglio di «${x && x.id}» e' alto almeno 44 px`, !!x && x.alto >= 44, x));
+  // Da spento la riga sotto dice quante ne partiranno al primo invio.
+  const sezione = await p.evaluate(() => document.getElementById('numbers-sezione').innerText);
+  c('da spento si legge quante spese partiranno al primo invio',
+    /Al primo invio partiranno anche le 8 spese del 2027 già registrate/.test(sezione), sezione.slice(0, 600));
+  c('e quanti turni', /Al primo invio partiranno anche i 13 turni del 2027 già registrati/.test(sezione), sezione.slice(0, 600));
+
+  // ANNULLANDO LA DOMANDA, LA SPUNTA TORNA DOV'E' DAVVERO: se no lo schermo
+  // dice una cosa e il disco un'altra, e qui la differenza e' un foglio sporco.
+  p.removeAllListeners('dialog');
+  p.on('dialog', d => d.dismiss());
+  await p.click('#numbers-spese');
+  await p.waitForTimeout(500);
+  c('rispondendo «no» alla domanda l\'interruttore NON si accende',
+    (await p.evaluate(() => speseNumbersAccese())) === false);
+  c('e la spunta a video e\' tornata spenta',
+    (await p.evaluate(() => { const i = document.getElementById('numbers-spese'); return i ? i.checked : null; })) === false);
+  c('sul disco non c\'e\' scritto «acceso»', JSON.parse((await disco(p, 'taxi_numbers_spese_on')) || 'null') !== true);
+
+  // Rispondendo «sì» si accende per davvero.
+  p.removeAllListeners('dialog');
+  const chieste = [];
+  p.on('dialog', d => { chieste.push(d.message()); d.accept(); });
+  await p.click('#numbers-spese');
+  await p.waitForTimeout(600);
+  console.log('  domanda: ' + JSON.stringify(chieste[chieste.length - 1]));
+  c('accendendo si chiede, e la domanda nomina il comando rapido da aggiornare',
+    /comando rapido «Corse a Numbers»/.test(String(chieste[chieste.length - 1])), chieste);
+  c('e dice quante ne partono al primo invio',
+    /al primo invio ne partono 8/.test(String(chieste[chieste.length - 1])), chieste);
+  c('adesso le spese partono', (await p.evaluate(() => speseNumbersAccese())) === true);
+  await p.click('#numbers-turni');
+  await p.waitForTimeout(600);
+  c('la domanda dei turni nomina anche il foglio TURNI APP da aggiungere al file',
+    /foglio TURNI APP/.test(String(chieste[chieste.length - 1])), chieste[chieste.length - 1]);
+  c('e i turni partono', (await p.evaluate(() => turniNumbersAccesi())) === true);
+
+  // SPEGNERE NON CHIEDE: smette e basta, e quello che e' partito resta segnato.
+  const prima = chieste.length;
+  await p.click('#numbers-spese');
+  await p.waitForTimeout(600);
+  c('spegnere non chiede niente', chieste.length === prima, chieste.slice(prima));
+  c('e le spese non partono piu\'', (await p.evaluate(() => speseNumbersAccese())) === false);
+
+  // 22g. NON ENTRANO NEL BACKUP. Rimettere un backup non deve poter accendere
+  //      l'invio alle spalle di un comando rapido non ancora aggiornato.
+  await p.evaluate(() => { salvaSpeseNumbersAccese(true); salvaTurniNumbersAccesi(true); });
+  const [dl] = await Promise.all([
+    p.waitForEvent('download', { timeout: 15000 }),
+    p.click('button[onclick="exportBackup()"]')
+  ]);
+  const dati = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+  c('i due interruttori NON entrano nel backup',
+    !('numbersSpeseOn' in dati) && !('numbersTurniOn' in dati)
+    && !JSON.stringify(dati).includes('taxi_numbers_spese_on'), Object.keys(dati));
+  c('mentre i due elenchi di gia\' mandati ci sono',
+    'numbersSpeseInviate' in dati && 'numbersTurniInviati' in dati, Object.keys(dati));
+  c('e la versione del backup resta 3', dati.versione === 3, dati.versione);
+  await ctx.close();
+}
+
+// ============================================================
+// 23. UN «SÌ» SOLO SEGNA TUTTI E TRE
+//     Tre elenchi separati, mai uno solo: gli id di corse, spese e turni
+//     escono tutti da nuovoId(), e un insieme unico farebbe «spegnere» la
+//     corsa che per caso ha lo stesso id di un turno gia' mandato - quella
+//     corsa non verrebbe riproposta mai piu'.
+//     E il caso che chiude il buco piu' grosso: UN INVIO DI SOLE SPESE DEVE
+//     LASCIARE LA DOMANDA APERTA. Un giorno di riposo con un pieno di gasolio
+//     non ha nessuna corsa: con il «se non ci sono corse non c'e' domanda»
+//     della v207 la domanda spariva subito dopo la partenza, lui non vedeva
+//     niente, rimandava, e nel foglio quel pieno finiva due volte.
+// ============================================================
+console.log('\n--- 23. un «Sì» solo segna tutti e tre ---');
+const elenchiSulDisco = async (p) => ({
+  corse: JSON.parse((await disco(p, 'taxi_numbers_inviate')) || '[]'),
+  spese: JSON.parse((await disco(p, 'taxi_numbers_spese_inviate')) || '[]'),
+  turni: JSON.parse((await disco(p, 'taxi_numbers_turni_inviati')) || '[]')
+});
+{
+  const { p, ctx } = await apri({});
+  const corse = CORSE(3);
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true });
+  await vaiA(p, 'giornata');
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    // 23a. «NON ANCORA» NON SEGNA NIENTE, in nessuno dei tre elenchi.
+    await premi(p, 'Non ancora', 'Non ancora');
+    const dopoNo = await elenchiSulDisco(p);
+    console.log('  dopo «Non ancora»: ' + JSON.stringify(dopoNo));
+    c('«Non ancora» non segna nessuna corsa', dopoNo.corse.length === 0, dopoNo.corse);
+    c('«Non ancora» non segna nessuna spesa', dopoNo.spese.length === 0, dopoNo.spese);
+    c('«Non ancora» non segna nessun turno', dopoNo.turni.length === 0, dopoNo.turni);
+    c('e tutto e\' di nuovo da mandare',
+      JSON.stringify(await p.evaluate(() => [corseDaMandare().length, speseDaMandare().length, turniDaMandare().length])) === '[3,8,13]',
+      await p.evaluate(() => [corseDaMandare().length, speseDaMandare().length, turniDaMandare().length]));
+  }
+  // 23b. «SÌ» SEGNA TUTTI E TRE, e ognuno nel PROPRIO elenco.
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    if (await premi(p, /Sì, le vedo nei fogli/, 'Sì, le vedo nei fogli')) {
+      const dopoSi = await elenchiSulDisco(p);
+      console.log('  dopo «Sì»: ' + JSON.stringify(dopoSi).slice(0, 300));
+      c('«Sì» segna le 3 corse', dopoSi.corse.length === 3, dopoSi.corse);
+      c('«Sì» segna le 8 spese', dopoSi.spese.length === 8, dopoSi.spese);
+      c('«Sì» segna i 13 turni', dopoSi.turni.length === 13, dopoSi.turni);
+      c('e nessun id di spesa e\' finito nell\'elenco delle corse',
+        !dopoSi.corse.some(x => SPESE_CHE_PARTONO.includes(x)), dopoSi.corse);
+      c('ne\' nessun id di turno', !dopoSi.corse.some(x => TURNI_CHE_PARTONO.includes(x)), dopoSi.corse);
+      c('e le spese stanno nel loro elenco, non in quello dei turni',
+        SPESE_CHE_PARTONO.every(x => dopoSi.spese.includes(x) && !dopoSi.turni.includes(x)), dopoSi.turni);
+      const detti = await p.evaluate(() => window.__messaggi);
+      const messaggio = detti.filter(x => /segnat/.test(x.testo)).pop() || null;
+      console.log('  messaggio: ' + JSON.stringify(messaggio));
+      c('il messaggio conta in RIGHE, non in corse: 24 righe segnate',
+        /^24 righe segnate come inviate\.$/.test(String(messaggio && messaggio.testo)), messaggio || detti);
+      // 23c. L'ANNULLO DEI SEI SECONDI RIMETTE TUTTI E TRE.
+      c('e offre l\'Annulla', !!messaggio && !messaggio.nascosto && messaggio.premibile, messaggio);
+      if (messaggio && messaggio.premibile) {
+        await p.evaluate(() => document.getElementById('toast-annulla').click());
+        await p.waitForTimeout(700);
+        const dopoAnnulla = await elenchiSulDisco(p);
+        console.log('  dopo l\'Annulla: ' + JSON.stringify(dopoAnnulla));
+        c('l\'Annulla svuota tutti e tre gli elenchi',
+          dopoAnnulla.corse.length === 0 && dopoAnnulla.spese.length === 0 && dopoAnnulla.turni.length === 0, dopoAnnulla);
+        c('e tutte e 24 le righe sono di nuovo da mandare',
+          JSON.stringify(await p.evaluate(() => [corseDaMandare().length, speseDaMandare().length, turniDaMandare().length])) === '[3,8,13]');
+      }
+    }
+  }
+  await ctx.close();
+}
+{
+  // 23d. «RIMETTI LE ULTIME N» rimette tutti e tre. Il numero nel tasto sono
+  //      le RIGHE, non le corse: dire «3» e rimetterne in coda 23 sarebbe la
+  //      stessa bugia del conto.
+  const { p, ctx } = await apri({});
+  const corse = CORSE(3);
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true });
+  await vaiA(p, 'giornata');
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    await premi(p, /Sì, le vedo nei fogli/, 'Sì, le vedo nei fogli');
+    await vaiA(p, 'cloud');
+    const u = await p.evaluate(() => ultimoInvioNumbers());
+    console.log('  ultimo invio: ' + JSON.stringify({ q: u && u.quante, c: u && u.ids.length, s: u && u.idsSpese.length, t: u && u.idsTurni.length }));
+    c('l\'ultimo invio ricorda tutti e tre gli elenchi',
+      !!u && u.ids.length === 3 && u.idsSpese.length === 8 && u.idsTurni.length === 13, u && u.quante);
+    c('e «quante» sono le righe in tutto, 24', !!u && u.quante === 24, u && u.quante);
+    if (await premiSeCe(p, /Rimetti da mandare le ultime 24/, 'Rimetti da mandare le ultime 24')) {
+      const dopo = await elenchiSulDisco(p);
+      console.log('  dopo: ' + JSON.stringify(dopo));
+      c('rimette in coda tutti e tre gli elenchi',
+        dopo.corse.length === 0 && dopo.spese.length === 0 && dopo.turni.length === 0, dopo);
+      const detti = await p.evaluate(() => window.__messaggi);
+      const m = detti.filter(x => /tornate|tornata/.test(x.testo)).pop() || null;
+      c('e il messaggio parla di righe, non di corse',
+        /^Le 24 righe dell'ultimo invio sono tornate da mandare\.$/.test(String(m && m.testo)), m || detti);
+    }
+  }
+  await ctx.close();
+}
+{
+  // 23e. L'ATTREZZO SVUOTA TUTTI E TRE: lasciarne uno pieno vorrebbe dire
+  //      rimettere in coda le corse e non le spese dello stesso turno, cioe'
+  //      lasciare l'app e il foglio d'accordo a meta'.
+  const { p, ctx } = await apri({});
+  const corse = CORSE(3);
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true,
+                    inviate: corse.map(r => String(r.id)), speseInviate: SPESE_CHE_PARTONO,
+                    turniInviati: TURNI_CHE_PARTONO });
+  await vaiA(p, 'cloud');
+  const sezione = await p.evaluate(() => document.getElementById('numbers-sezione').innerText);
+  c('il tasto dell\'attrezzo dice 24 RIGHE, non 3 corse',
+    /Rimetti in coda le 24 righe già segnate/.test(sezione), sezione.slice(-700));
+  if (await premiSeCe(p, /Rimetti in coda le 24 righe già segnate/, 'Rimetti in coda le 24 righe già segnate')) {
+    const dopo = await elenchiSulDisco(p);
+    console.log('  dopo l\'attrezzo: ' + JSON.stringify(dopo));
+    c('l\'attrezzo svuota tutti e tre gli elenchi',
+      dopo.corse.length === 0 && dopo.spese.length === 0 && dopo.turni.length === 0, dopo);
+    c('e tutte e 24 le righe tornano da mandare',
+      JSON.stringify(await p.evaluate(() => [corseDaMandare().length, speseDaMandare().length, turniDaMandare().length])) === '[3,8,13]');
+  }
+  await ctx.close();
+}
+{
+  // 23f. IL CONTO NON PUO' DIRE UN NUMERO ASSURDO SU NESSUNO DEI TRE.
+  //      «mandate + daMandare === totali», la proprieta' che toglie di mezzo
+  //      il «312 su 311».
+  const { p, ctx } = await apri({});
+  const corse = CORSE(8);
+  const CASI = [
+    { nome: 'niente mandato', inviate: [], spese: [], turni: [] },
+    { nome: 'tutto mandato', inviate: corse.map(r => String(r.id)), spese: SPESE_CHE_PARTONO, turni: TURNI_CHE_PARTONO },
+    { nome: 'a meta\'', inviate: corse.slice(0, 4).map(r => String(r.id)), spese: SPESE_CHE_PARTONO.slice(0, 3), turni: TURNI_CHE_PARTONO.slice(0, 6) },
+    { nome: 'con degli orfani in tutti e tre', inviate: ['mai-esistita'], spese: ['mai-esistita-2'], turni: ['mai-esistito-3'] }
+  ];
+  for (const caso of CASI) {
+    await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true,
+                      inviate: caso.inviate, speseInviate: caso.spese, turniInviati: caso.turni });
+    const q = await p.evaluate(() => contoNumbers());
+    console.log(`  ${caso.nome}: ` + JSON.stringify(q));
+    c(`${caso.nome}: corse, mandate + daMandare fa totali`, q.mandate + q.daMandare === q.totali, q);
+    c(`${caso.nome}: spese, mandate + daMandare fa totali`, q.mandateSpese + q.daMandareSpese === q.totaliSpese, q);
+    c(`${caso.nome}: turni, mandati + daMandare fa totali`, q.mandatiTurni + q.daMandareTurni === q.totaliTurni, q);
+    c(`${caso.nome}: nessuno dei tre dice piu' mandate di quante ce ne siano`,
+      q.mandate <= q.totali && q.mandateSpese <= q.totaliSpese && q.mandatiTurni <= q.totaliTurni, q);
+    const frase = await p.evaluate(() => contoNumbersScritto());
+    console.log('    «' + frase + '»');
+    c(`${caso.nome}: la frase non contiene NaN, undefined o un numero negativo`,
+      !/NaN|undefined|-\d/.test(frase), frase);
+  }
+  // Gli orfani dei turni si cercano fra i TURNI, non fra i movimenti:
+  // cercandoli li' risulterebbero orfani tutti e tredici.
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true,
+                    inviate: [], speseInviate: [], turniInviati: TURNI_CHE_PARTONO });
+  const q2 = await p.evaluate(() => contoNumbers());
+  console.log('  turni tutti mandati: ' + JSON.stringify(q2));
+  c('con tutti i turni mandati gli orfani sono ZERO, non tredici', q2.orfaniTurni === 0, q2.orfaniTurni);
+  c('e risultano mandati tutti e tredici', q2.mandatiTurni === 13, q2.mandatiTurni);
+  const frase2 = await p.evaluate(() => contoNumbersScritto());
+  console.log('  «' + frase2 + '»');
+  c('e la frase lo dice', /Mandati a Numbers tutti i 13 turni del 2027\./.test(frase2), frase2);
+  await ctx.close();
+}
+{
+  // 23g. IL CASO CHE CHIUDE IL BUCO: UN INVIO DI SOLE SPESE.
+  //      Un giorno di riposo con un pieno di gasolio: nessuna corsa, una
+  //      spesa. Fino alla v207 la domanda sarebbe sparita subito dopo la
+  //      partenza - lui non vede niente, rimanda, e nel foglio quel pieno c'e'
+  //      due volte.
+  const { p, ctx } = await apri({});
+  const riposo = [{ id: 'rp', data: '2027-12-29', turno: 'Festivo', lavorato: false }];
+  const pieno = [{ id: 'pieno', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8 corso Francia', metodo: 'Contanti', importo: 45, fattura: true }];
+  await semina(p, { corse: pieno, turni: riposo, speseOn: true, turniOn: false });
+  await vaiA(p, 'giornata');
+  c('in un giorno di riposo con un pieno il tasto COMPARE lo stesso',
+    (await p.getByRole('button', { name: /^Manda a Numbers$/ }).count()) > 0);
+  c('e non c\'e\' nessuna corsa da mandare', (await p.evaluate(() => corseDaMandare().length)) === 0);
+  if (await premi(p, /Manda a Numbers/, 'Manda a Numbers')) {
+    const testo = await testoPartito(p);
+    console.log('  testo: ' + JSON.stringify(testo));
+    c('parte un testo di sole spese, senza righe di corse',
+      testo === '---SPESE---\n29/12/2027;Q8 corso Francia;45,00;Carb C;Sì;', testo);
+    const dom = String(await domandaATesto(p));
+    console.log('  ' + dom);
+    c('LA DOMANDA RESTA APERTA', dom !== 'null' && /Sono arrivate in Numbers\?/.test(dom), dom);
+    c('e nomina DETTAGLIO SPESE con una riga sola',
+      /DETTAGLIO SPESE · una riga nuova, questa:/.test(dom), dom);
+    c('mentre CORSE APP, che non ha righe, NON si nomina affatto',
+      !/CORSE APP/.test(dom), dom);
+    c('e da nessuna parte si legge «0 righe»', !/0 righe/.test(dom), dom);
+    if (await premi(p, /Sì, le vedo nel foglio/, 'Sì, le vedo nel foglio')) {
+      const dopo = await elenchiSulDisco(p);
+      c('«Sì» segna la spesa', dopo.spese.length === 1 && dopo.spese[0] === 'pieno', dopo);
+      c('e non segna niente nell\'elenco delle corse', dopo.corse.length === 0, dopo.corse);
+      // E la via d'uscita c'e' lo stesso: un «Sì» sbagliato su un invio di
+      // sole spese si disfa come gli altri.
+      await vaiA(p, 'cloud');
+      const u = await p.evaluate(() => ultimoInvioNumbers());
+      c('l\'ultimo invio esiste anche se era di sole spese', !!u && u.quante === 1, u);
+      c('e la via delle 24 ore si offre',
+        (await p.getByRole('button', { name: /Rimetti da mandare l'ultima/ }).count()) > 0);
+      // DECISIONE 1 DEL TITOLARE, dalla v206: un solo dispositivo, niente
+      // sincronizzazione. I tre elenchi e i due interruttori NON devono
+      // partire per Firestore - iPhone e iPad che si passassero l'elenco a
+      // meta' farebbero arrivare nel foglio le stesse righe due volte. Si
+      // misura che dopo un invio e un «si'» il registro delle scritture in
+      // sospeso verso il Cloud sia ancora vuoto.
+      const registro = await disco(p, 'taxi_in_sospeso');
+      c('niente delle chiavi di Numbers e\' finito nel registro delle scritture in sospeso verso il Cloud',
+        registro === null || registro === '{}' || registro === '[]'
+        || !/numbers/i.test(String(registro)), registro);
+    }
+  }
+  await ctx.close();
+}
+
+// ============================================================
+// 24. COMPATIBILITA' CON QUELLO CHE C'ERA
+//     Il titolare puo' aggiornare l'app CON UNA DOMANDA APERTA: l'attesa e
+//     l'ultimo invio sul suo telefono sono scritti nella forma della v207, e
+//     devono continuare a leggersi tali e quali. E un backup fatto prima della
+//     v208 non ha i due campi nuovi: non deve cancellare niente.
+// ============================================================
+console.log('\n--- 24. compatibilità con la v207 ---');
+{
+  const { p, ctx } = await apri({});
+  const corse = CORSE(4);
+  const ids = corse.map(r => String(r.id));
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true });
+  const righe = await righeDi(p, corse);
+  // L'ATTESA NELLA FORMA v207: quattro campi e basta, nessuno dei quattro
+  // nuovi.
+  const quantiPrima = erroriJS.length;
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true,
+                    attesa: { quando: '2027-12-29T23:40', anno: '2027', ordine: ids, righe } });
+  await vaiA(p, 'giornata');
+  const dom = String(await domandaATesto(p));
+  console.log('  ' + dom);
+  c('un\'attesa scritta dalla v207 si disegna lo stesso', dom !== 'null' && /Sono arrivate in Numbers\?/.test(dom), dom);
+  c('e dice CORSE APP · 4 righe nuove', /CORSE APP · 4 righe nuove/.test(dom), dom);
+  c('senza inventare blocchi per spese e turni', !/DETTAGLIO SPESE|TURNI APP/.test(dom), dom);
+  c('nessuna eccezione in pagina', erroriJS.length === quantiPrima, erroriJS.slice(quantiPrima));
+  const letta = await p.evaluate(() => { const a = attesaNumbers(); return [a.mandate, a.mandateSpese, a.mandatiTurni, a.totaleRighe]; });
+  c('i numeri sono giusti: 4 corse, 0 spese, 0 turni, 4 righe in tutto',
+    JSON.stringify(letta) === '[4,0,0,4]', letta);
+  if (await premi(p, /Sì, le vedo nel foglio/, 'Sì, le vedo nel foglio')) {
+    const dopo = await elenchiSulDisco(p);
+    console.log('  dopo: ' + JSON.stringify(dopo));
+    c('«Sì» su un\'attesa della v207 segna SOLO le corse', dopo.corse.length === 4, dopo.corse);
+    c('e non segna nessuna spesa', dopo.spese.length === 0, dopo.spese);
+    c('ne\' nessun turno', dopo.turni.length === 0, dopo.turni);
+  }
+  // L'ULTIMO INVIO NELLA FORMA v207: solo «ids», niente «idsSpese» e
+  // «idsTurni». La via delle 24 ore deve funzionare lo stesso.
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true,
+                    inviate: ids,
+                    ultimo: { quando: '2027-12-29T23:40', ms: new Date(QUANDO).getTime() - 3600000, ids } });
+  const u = await p.evaluate(() => ultimoInvioNumbers());
+  console.log('  ultimo invio v207: ' + JSON.stringify(u && { q: u.quante, s: u.idsSpese, t: u.idsTurni }));
+  c('un ultimo invio della v207 si legge lo stesso, con quante = 4',
+    !!u && u.quante === 4 && u.idsSpese.length === 0 && u.idsTurni.length === 0, u && u.quante);
+  await vaiA(p, 'cloud');
+  c('e il tasto dice ancora «nel foglio», non «nei fogli»',
+    (await p.getByRole('button', { name: /Non le trovi nel foglio\? Rimetti da mandare le ultime 4/ }).count()) > 0,
+    await p.evaluate(() => [...document.querySelectorAll('button')].map(b2 => b2.textContent.trim()).filter(t => /Rimetti/.test(t))));
+  if (await premiSeCe(p, /Rimetti da mandare le ultime 4/, 'Rimetti da mandare le ultime 4')) {
+    const dopo = await elenchiSulDisco(p);
+    c('e rimette in coda le 4 corse', dopo.corse.length === 0, dopo);
+  }
+  await ctx.close();
+}
+{
+  // IL BACKUP. Un backup senza i due campi nuovi non cancella gli elenchi, e
+  // l'unione somma invece di sostituire.
+  const { p, ctx } = await apri({});
+  const corse = CORSE(3);
+  await semina(p, { corse: corse.concat(SPESE_VERE), turni: TURNI_TUTTI, speseOn: true, turniOn: true,
+                    inviate: corse.map(r => String(r.id)),
+                    speseInviate: SPESE_CHE_PARTONO.slice(0, 4), turniInviati: TURNI_CHE_PARTONO.slice(0, 5) });
+  await vaiA(p, 'cloud');
+  const [dl] = await Promise.all([
+    p.waitForEvent('download', { timeout: 15000 }),
+    p.click('button[onclick="exportBackup()"]')
+  ]);
+  const dati = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+  c('il backup porta le 4 spese gia\' mandate',
+    Array.isArray(dati.numbersSpeseInviate) && dati.numbersSpeseInviate.length === 4, dati.numbersSpeseInviate);
+  c('e i 5 turni',
+    Array.isArray(dati.numbersTurniInviati) && dati.numbersTurniInviati.length === 5, dati.numbersTurniInviati);
+  // Un backup di PRIMA della v208: i due campi non ci sono.
+  const vecchio = JSON.parse(JSON.stringify(dati));
+  delete vecchio.numbersSpeseInviate;
+  delete vecchio.numbersTurniInviati;
+  await p.evaluate((d) => { applicaBackup(d); }, vecchio);
+  await p.waitForTimeout(900);
+  const dopoVecchio = await elenchiSulDisco(p);
+  console.log('  dopo un backup senza i campi nuovi: ' + JSON.stringify({ s: dopoVecchio.spese.length, t: dopoVecchio.turni.length }));
+  c('un backup senza i campi nuovi NON cancella l\'elenco delle spese mandate',
+    dopoVecchio.spese.length === 4, dopoVecchio.spese);
+  c('ne\' quello dei turni', dopoVecchio.turni.length === 5, dopoVecchio.turni);
+  // E l'unione somma.
+  const altro = JSON.parse(JSON.stringify(dati));
+  altro.numbersSpeseInviate = SPESE_CHE_PARTONO.slice(4);
+  altro.numbersTurniInviati = TURNI_CHE_PARTONO.slice(5);
+  await p.evaluate((d) => { applicaBackup(d); }, altro);
+  await p.waitForTimeout(900);
+  const unito = await elenchiSulDisco(p);
+  console.log('  dopo l\'unione: ' + JSON.stringify({ s: unito.spese.length, t: unito.turni.length }));
+  c('l\'unione somma invece di sostituire: 8 spese', unito.spese.length === 8, unito.spese);
+  c('e 13 turni', unito.turni.length === 13, unito.turni);
+  c('ogni id e\' finito nel PROPRIO elenco: nessun id di turno fra le spese',
+    !unito.spese.some(x => TURNI_CHE_PARTONO.includes(x)) && !unito.turni.some(x => SPESE_CHE_PARTONO.includes(x)),
+    { spese: unito.spese, turni: unito.turni });
+  // La domanda di conferma del ripristino dice quante righe tornano fra le
+  // gia' mandate: non dirlo e' la strada per cui una riga non viene
+  // riproposta mai piu' senza che nessuno l'abbia chiesto.
+  await p.evaluate(() => { scriviSpeseInviateNumbers(new Set()); scriviTurniInviatiNumbers(new Set()); scriviInviateNumbers(new Set()); });
+  const frase = await p.evaluate((d) => testoConfermaBackup(riepilogoBackup(d)), dati);
+  console.log('  conferma: ' + JSON.stringify(String(frase).split('\n\n').filter(x => /Numbers/.test(x))));
+  c('la conferma del ripristino conta le righe che tornano segnate, con il dettaglio',
+    /già mandate a Numbers 12 righe che adesso non risultano \(3 corse, 4 spese e 5 turni\)/.test(String(frase)),
+    String(frase).slice(-700));
+  await ctx.close();
+}
+
+// ============================================================
+// 24bis. IL DISEGNO DEI TRE BLOCCHI
+//     A 320x568 la domanda con tre blocchi e' la piu' alta che la v208 possa
+//     disegnare, e i due tasti della risposta devono restare sopra la barra in
+//     basso, che li' comincia a 503 px. E' il motivo per cui l'introduzione e'
+//     tagliata all'osso: qualunque coda la manda a due righe, e due righe
+//     spingono «Non ancora» sotto la barra.
+// ============================================================
+console.log('\n--- 24bis. il disegno dei tre blocchi ---');
+for (const larghezza of [320, 390, 1280]) {
+  const altezza = larghezza === 320 ? 568 : 844;
+  for (const tema of ['chiaro', 'scuro']) {
+    const dove = `${larghezza}/${tema}`;
+    const { p, ctx } = await apri({ larghezza, altezza, tema });
+    // La nota lunga 54 caratteri SENZA SPAZI va sulla spesa che esce ULTIMA,
+    // cioe' quella che il riquadro scrive per esteso: messa su un'altra non
+    // comparirebbe e il controllo misurerebbe il vuoto.
+    const spese = [
+      { id: 'q1', data: '2027-12-20', tipo: 'USCITA', categoria: 'Lavaggio', metodo: 'Contanti', importo: 12 },
+      { id: 'q2', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8', metodo: 'Contanti', importo: 45,
+        nota: 'ViaPietroMicca12interno3scalaBcitofonoRossiMarioGiusep' }
+    ];
+    await semina(p, { corse: CORSE(8).concat(spese), turni: TURNI_TUTTI, speseOn: true, turniOn: true, tema });
+    await vaiA(p, 'giornata');
+    if (!(await premi(p, /Manda a Numbers/, `${dove}: Manda a Numbers`))) { await ctx.close(); continue; }
+    const m = await p.evaluate(() => {
+      const d = document.getElementById('numbers-domanda');
+      if (!d) return null;
+      d.scrollIntoView({ block: 'end' });
+      const box = d.getBoundingClientRect();
+      const barra = document.getElementById('barra-basso');
+      return {
+        alto: Math.round(box.height), fondoY: Math.round(box.bottom),
+        barra: barra ? Math.round(barra.getBoundingClientRect().top) : null,
+        testo: d.innerText.replace(/\n+/g, ' | '),
+        tasti: [...d.querySelectorAll('button')].map(t => {
+          const r = t.getBoundingClientRect();
+          return { testo: t.textContent.trim(), cima: Math.round(r.top), fondoY: Math.round(r.bottom), alto: Math.round(r.height) };
+        }),
+        righe: [...d.querySelectorAll('.riga-mandata')].map(r => ({
+          dentro: Math.round(r.clientWidth), serve: Math.round(r.scrollWidth),
+          sbordo: Math.round(r.getBoundingClientRect().right - box.right), testo: r.textContent.trim()
+        })),
+        sbordoPagina: document.documentElement.scrollWidth - innerWidth
+      };
+    });
+    if (!m) { c(`${dove}: la domanda si disegna`, false); await ctx.close(); continue; }
+    console.log(`  ${dove}: riquadro alto ${m.alto}, fondo a ${m.fondoY}, barra a ${m.barra}`);
+    m.tasti.forEach(t => console.log(`      «${t.testo.slice(0, 24)}» da ${t.cima} a ${t.fondoY}`));
+    c(`${dove}: i tre blocchi ci sono tutti e tre`,
+      /CORSE APP/.test(m.testo) && /DETTAGLIO SPESE/.test(m.testo) && /TURNI APP/.test(m.testo), m.testo.slice(0, 300));
+    c(`${dove}: e nessun blocco dice «0 righe»`, !/0 righe/.test(m.testo), m.testo.slice(0, 300));
+    c(`${dove}: ci sono tre righe per esteso, una per foglio`, m.righe.length === 3, m.righe.map(r => r.testo.slice(0, 30)));
+    // LA NOTA DI 54 CARATTERI SENZA SPAZI dentro «.riga-mandata»: senza
+    // «overflow-wrap: anywhere» esce dal riquadro e si porta dietro la pagina.
+    const lunga = m.righe.find(r => /ViaPietroMicca/.test(r.testo));
+    c(`${dove}: la nota di 54 caratteri senza spazi va a capo invece di uscire`,
+      !!lunga && lunga.serve <= lunga.dentro + 1,
+      lunga ? { serve: lunga.serve, dentro: lunga.dentro } : m.righe.map(r => r.testo.slice(0, 40)));
+    c(`${dove}: nessuna riga per esteso sborda dal riquadro`, m.righe.every(r => r.sbordo <= 1), m.righe.map(r => r.sbordo));
+    c(`${dove}: niente sborda dalla pagina`, m.sbordoPagina <= 0, m.sbordoPagina);
+    const si = m.tasti.find(t => /^Sì/.test(t.testo));
+    const no = m.tasti.find(t => /^Non ancora/.test(t.testo));
+    c(`${dove}: ci sono tutti e due i tasti della decisione`, !!si && !!no, m.tasti.map(t => t.testo));
+    if (si && no) {
+      c(`${dove}: «Non ancora» sta più in basso del «Sì»`, no.cima > si.cima, { si: si.cima, no: no.cima });
+      c(`${dove}: tutti e due alti almeno 44 px`, si.alto >= 44 && no.alto >= 44, { si: si.alto, no: no.alto });
+      if (larghezza === 320) {
+        // Con la barra in basso che comincia a 503 px: tutti e due i tasti
+        // della risposta devono finire sopra.
+        c(`${dove}: col riquadro portato in fondo allo schermo il «Sì» finisce entro i 503 px della barra`,
+          si.fondoY <= 503, si.fondoY);
+        c(`${dove}: e «Non ancora» pure`, no.fondoY <= 503, no.fondoY);
+      }
+    }
+    await ctx.close();
+  }
+}
+{
+  // IL TASTO CON ZERO CORSE E UNA SPESA SOLA, e con zero corse e un turno solo:
+  // sono i due casi in cui contare le sole corse lascia l'app muta.
+  const { p, ctx } = await apri({});
+  const pieno = [{ id: 'pieno', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8', metodo: 'Contanti', importo: 45 }];
+  const riposo = [{ id: 'rp', data: '2027-12-29', turno: 'Festivo', lavorato: false }];
+  await semina(p, { corse: pieno, turni: riposo, speseOn: true, turniOn: false });
+  await vaiA(p, 'giornata');
+  c('zero corse e una spesa sola: il tasto c\'è in Giornate',
+    (await p.getByRole('button', { name: /^Manda a Numbers$/ }).count()) > 0);
+  await vaiA(p, 'cloud');
+  c('e c\'è anche in Gestione: il conto è lo stesso nelle due schermate',
+    (await p.getByRole('button', { name: /^Manda a Numbers$/ }).count()) > 0);
+  await semina(p, { corse: [], turni: riposo, speseOn: false, turniOn: true });
+  await vaiA(p, 'giornata');
+  c('zero corse e un turno solo: il tasto c\'è', (await p.getByRole('button', { name: /^Manda a Numbers$/ }).count()) > 0);
+  // E a interruttori spenti, con solo una spesa in archivio, l'app resta muta
+  // come la v207: quelle righe non partono da nessuna parte.
+  await semina(p, { corse: pieno, turni: riposo, speseOn: false, turniOn: false });
+  await vaiA(p, 'giornata');
+  c('a interruttori spenti, invece, il tasto NON c\'è: quelle righe non partono',
+    (await p.getByRole('button', { name: /Manda a Numbers/ }).count()) === 0);
+  await ctx.close();
+}
+
+// ============================================================
+// 25. LE DUE CORREZIONI DI VELOCITA' NON DEVONO CAMBIARE I CONTI
+//     Due cose sole sono diventate piu' svelte dopo la revisione, e tutte e
+//     due stanno su una strada dove un errore non si vede: il numero che
+//     accende il tasto e lo stato delle righe in attesa. Qui non si misura il
+//     tempo - quello cambia da macchina a macchina - si misura che il
+//     RISULTATO sia identico a quello di prima, compresi i casi storti.
+// ============================================================
+console.log('\n--- 25. le due correzioni di velocità non cambiano i conti ---');
+{
+  // 25a. IL TASTO CONTA ANCORA LE STESSE RIGHE.
+  //      daMandareNumbers() costruiva e ORDINAVA le tre liste (corseDaMandare
+  //      e compagne) per rispondere «quante ce ne sono?»: ordinare quattromila
+  //      righe costava venti millisecondi a ogni disegno di Giornate e di
+  //      Gestione, interruttori spenti compresi, e l'ordine li' non si mostra
+  //      mai. Adesso i tre numeri arrivano da contoNumbers(). La somma dev'essere
+  //      la STESSA della somma delle tre liste: se fosse piu' alta il tasto
+  //      comparirebbe per niente, se fosse piu' bassa - ed e' il danno vero -
+  //      sparirebbe con delle righe ancora da mandare, e quelle righe non
+  //      partirebbero mai piu' senza che nessuno se ne accorga.
+  const { p, ctx } = await apri({});
+  const corse8 = CORSE(8);
+  const corse50 = TANTE(50);
+  const ARCHIVI = [
+    { nome: 'archivio vuoto', corse: [], turni: [] },
+    { nome: 'niente ancora mandato', corse: corse8.concat(SPESE_VERE), turni: TURNI_TUTTI },
+    { nome: 'tutto mandato', corse: corse8.concat(SPESE_VERE), turni: TURNI_TUTTI,
+      inviate: corse8.map(r => String(r.id)), speseInviate: SPESE_CHE_PARTONO, turniInviati: TURNI_CHE_PARTONO },
+    { nome: 'a metà', corse: corse8.concat(SPESE_VERE), turni: TURNI_TUTTI,
+      inviate: corse8.slice(0, 5).map(r => String(r.id)), speseInviate: SPESE_CHE_PARTONO.slice(0, 3),
+      turniInviati: TURNI_CHE_PARTONO.slice(0, 6) },
+    { nome: 'con degli orfani in tutti e tre', corse: corse8.concat(SPESE_VERE), turni: TURNI_TUTTI,
+      inviate: ['mai-esistita'], speseInviate: ['mai-esistita-2'], turniInviati: ['mai-esistito-3'] },
+    { nome: 'cinquanta corse e nessun turno', corse: corse50.concat(SPESE_VERE), turni: [] }
+  ];
+  for (const a of ARCHIVI) {
+    for (const [speseOn, turniOn] of [[false, false], [true, false], [false, true], [true, true]]) {
+      const dove = `${a.nome} · spese ${speseOn ? 'ON' : 'off'} / turni ${turniOn ? 'ON' : 'off'}`;
+      await semina(p, { corse: a.corse, turni: a.turni, speseOn, turniOn,
+                        inviate: a.inviate || null, speseInviate: a.speseInviate || null,
+                        turniInviati: a.turniInviati || null });
+      const m = await p.evaluate(() => {
+        // Le tre liste, costruite e ordinate come faceva daMandareNumbers
+        // prima della correzione.
+        const liste = corseDaMandare().length
+          + (speseNumbersAccese() ? speseDaMandare().length : 0)
+          + (turniNumbersAccesi() ? turniDaMandare().length : 0);
+        const c2 = contoNumbers();
+        return { liste, veloce: daMandareNumbers(),
+                 pezzi: [c2.daMandare, c2.daMandareSpese, c2.daMandareTurni] };
+      });
+      console.log(`  ${dove}: liste ${m.liste}, contoNumbers ${m.veloce} ${JSON.stringify(m.pezzi)}`);
+      c(`${dove}: il conto svelto e\' la somma delle tre liste`, m.veloce === m.liste, m);
+      // E quello che si vede: il tasto c'e' se e solo se c'e' qualcosa da
+      // mandare. E' lo stesso numero, letto dalla schermata invece che dalla
+      // funzione.
+      await vaiA(p, 'giornata');
+      const tasto = await p.getByRole('button', { name: /^Manda a Numbers$/ }).count();
+      c(`${dove}: il tasto c\'è se e solo se il conto è maggiore di zero`,
+        (tasto > 0) === (m.veloce > 0), { tasto, conto: m.veloce });
+    }
+  }
+  await ctx.close();
+}
+{
+  // 25b. L'INDICE «Map» AL POSTO DI movimentoPerId: STESSO RISULTATO, ANCHE
+  //      COI DOPPIONI.
+  //      rileggi() chiede un movimento per ogni riga in attesa, e
+  //      movimentoPerId e' un .find() su tutto l'archivio: con 700 righe aperte
+  //      e 4.300 movimenti fanno tre milioni di confronti a ogni disegno, e la
+  //      domanda resta aperta per ore mentre lui continua a registrare corse.
+  //      LA TRAPPOLA DA INCHIODARE: una Map costruita con set() secco tiene
+  //      l'ULTIMO doppione, mentre .find() teneva il PRIMO. Con due movimenti
+  //      dello stesso id - backup rattoppato, sincronizzazione storta - la riga
+  //      cambierebbe stato da «cambiata» a «uguale», cioe' l'app direbbe «la
+  //      riga nel foglio e' giusta» di una riga che nel foglio e' sbagliata, e
+  //      quella correzione lui non la farebbe mai. Nel codice c'e' la guardia
+  //      «if (!perId.has(k))»: questi controlli si accendono se qualcuno la
+  //      toglie.
+  const { p, ctx } = await apri({});
+  const primo = { id: 'dup', data: '2027-12-29', tipo: 'ENTRATA', categoria: 'Corsa vera',
+                  metodo: 'Contanti', importo: 18.5, ora: '10:35' };
+  const secondo = { id: 'dup', data: '2027-12-28', tipo: 'ENTRATA', categoria: 'Corsa doppia',
+                    metodo: 'POS', importo: 99, ora: '11:35' };
+  await semina(p, { corse: [primo, secondo] });
+  const r = await p.evaluate(() => ({
+    tutte: dailyRecords.filter(x => String(x.id) === 'dup').map(x => rigaNumbers(x)),
+    perId: rigaNumbers(movimentoPerId('dup'))
+  }));
+  console.log('  i due doppioni: ' + JSON.stringify(r.tutte));
+  c('in archivio ci sono davvero due movimenti con lo stesso id', r.tutte.length === 2, r.tutte);
+  c('e fanno due righe DIVERSE, se no il caso non direbbe niente', r.tutte[0] !== r.tutte[1], r.tutte);
+  c('movimentoPerId tiene il PRIMO dei due, come ha sempre fatto: e\' quello che leggono gli altri nove posti dell\'app',
+    r.perId === r.tutte[0], r);
+  for (const caso of [
+    { nome: 'nel foglio c\'è la riga del PRIMO', riga: r.tutte[0], stato: 'uguale' },
+    { nome: 'nel foglio c\'è la riga del DOPPIONE', riga: r.tutte[1], stato: 'cambiata' }
+  ]) {
+    await semina(p, { corse: [primo, secondo],
+                      attesa: { quando: '2027-12-29T23:40', anno: '2027', ordine: ['dup'], righe: { dup: caso.riga } } });
+    const x = await p.evaluate(() => { const a = attesaNumbers(); return a && a.righe[0]; });
+    console.log(`  ${caso.nome}: ` + JSON.stringify(x));
+    c(`${caso.nome}: lo stato e\' «${caso.stato}»`, !!x && x.stato === caso.stato, x);
+    c(`${caso.nome}: e «adesso» e\' la riga del PRIMO, identica a quella di movimentoPerId`,
+      !!x && x.adesso === r.tutte[0], x);
+  }
+  // Lo stesso indice serve anche le SPESE: li' un doppione fa dire «la riga
+  // del pieno nel foglio e' giusta» di un importo che non e' quello.
+  const spesaA = { id: 'dups', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8 corso Francia', metodo: 'Contanti', importo: 45 };
+  const spesaB = { id: 'dups', data: '2027-12-29', tipo: 'USCITA', categoria: 'Carburante - Q8 corso Francia', metodo: 'POS', importo: 62.4 };
+  await semina(p, { corse: [spesaA, spesaB], speseOn: true });
+  const rs = await p.evaluate(() => dailyRecords.filter(x => String(x.id) === 'dups').map(x => rigaSpesaNumbers(x)));
+  console.log('  i due doppioni di spesa: ' + JSON.stringify(rs));
+  c('anche le due righe di spesa sono diverse', rs[0] !== rs[1], rs);
+  for (const caso of [
+    { nome: 'spesa, nel foglio c\'è la riga del PRIMO', riga: rs[0], stato: 'uguale' },
+    { nome: 'spesa, nel foglio c\'è la riga del DOPPIONE', riga: rs[1], stato: 'cambiata' }
+  ]) {
+    await semina(p, { corse: [spesaA, spesaB], speseOn: true,
+                      attesa: { quando: '2027-12-29T23:40', anno: '2027', ordine: [], righe: {},
+                                ordineSpese: ['dups'], righeSpese: { dups: caso.riga } } });
+    const x = await p.evaluate(() => { const a = attesaNumbers(); return a && a.spese[0]; });
+    console.log(`  ${caso.nome}: ` + JSON.stringify(x));
+    c(`${caso.nome}: lo stato e\' «${caso.stato}»`, !!x && x.stato === caso.stato, x);
+    c(`${caso.nome}: e «adesso» e\' la riga del PRIMO`, !!x && x.adesso === rs[0], x);
+  }
+  // E SUL CASO NORMALE L'INDICE DEV'ESSERE INDISTINGUIBILE da movimentoPerId:
+  // cinquanta corse in attesa, e per ognuna la riga ricalcolata dev'essere
+  // esattamente quella che darebbe movimentoPerId. E' l'equivalenza che la
+  // correzione prometteva.
+  const tante = TANTE(50);
+  const idsTante = tante.map(x => String(x.id));
+  await semina(p, { corse: tante });
+  const righeTante = await righeDi(p, tante);
+  await semina(p, { corse: tante,
+                    attesa: { quando: '2027-12-29T23:40', anno: '2027', ordine: idsTante, righe: righeTante } });
+  const conf = await p.evaluate(() => {
+    const a = attesaNumbers();
+    if (!a) return null;
+    return { quante: a.righe.length,
+             diverse: a.righe.filter(x => x.adesso !== rigaNumbers(movimentoPerId(x.id))).map(x => x.id),
+             nonUguali: a.righe.filter(x => x.stato !== 'uguale').map(x => x.id) };
+  });
+  console.log('  cinquanta righe in attesa: ' + JSON.stringify(conf));
+  c('le cinquanta righe in attesa si rileggono tutte', !!conf && conf.quante === 50, conf);
+  c('e per ognuna l\'indice dice ESATTAMENTE quello che dice movimentoPerId',
+    !!conf && conf.diverse.length === 0, conf && conf.diverse);
+  c('nessuna risulta cambiata: l\'archivio e\' quello di prima',
+    !!conf && conf.nonUguali.length === 0, conf && conf.nonUguali);
+  // E la riga cancellata dopo l'invio resta «cancellata»: l'indice non deve
+  // inventarsi un movimento che non c'e'.
+  await semina(p, { corse: tante.slice(1),
+                    attesa: { quando: '2027-12-29T23:40', anno: '2027', ordine: idsTante, righe: righeTante } });
+  const persa = await p.evaluate(() => { const a = attesaNumbers(); return a && a.righe.find(x => x.id === 'c1'); });
+  c('una riga cancellata dopo l\'invio resta «cancellata», con la riga per esteso',
+    !!persa && persa.stato === 'cancellata' && persa.adesso === null && typeof persa.riga === 'string', persa);
   await ctx.close();
 }
 
