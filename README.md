@@ -181,7 +181,9 @@ chiede conferma.
 
 ### Cosa resta da sapere
 
-- **La prima volta va aperto il dispositivo che ha già mandato** (il Mac): è lui che porta su l'elenco.
+- **La prima volta va aperto il dispositivo che ha già mandato** (il Mac), con la rete accesa: è lui che
+  porta su l'elenco. Con tre o più dispositivi conta ancora di più: se un altro ha già portato su anche
+  una riga sola, il terzo non sa che l'elenco grosso deve ancora arrivare.
 - La domanda «Sono arrivate in Numbers?» resta sul dispositivo che ha mandato. Finché non si risponde,
   l'altro propone ancora quelle righe.
 - Un dispositivo fermo alla v208 non legge e non scrive l'elenco comune: vanno aggiornati tutti.
@@ -192,7 +194,7 @@ chiede conferma.
 
 `testNumbersCloud.mjs` (nuova): due dispositivi con archivi separati e il Cloud finto portato dall'uno
 all'altro. Il finto adesso imita `arrayUnion`, `arrayRemove` e il riavviso dopo un rifiuto. Le prove girano
-su Chromium: Safari non è stato provato. Ventiquattro difetti rimessi apposta, uno alla volta: la prova li vede
+su Chromium: Safari non è stato provato. Venticinque difetti rimessi apposta, uno alla volta: la prova li vede
 tutti e arriva in fondo. Giro completo in quattro parti: tutte uscita 0, nessun «***», 98 prove.
 
 ## Versione 208 — «Manda a Numbers» manda anche le spese e i turni

@@ -19334,8 +19334,11 @@
                 // dispositivo solo, o l'altro non e' ancora stato aperto con
                 // questa versione - e allora qui sembrerebbe tutto da mandare.
                 if (!confirm('Sul Cloud non è ancora arrivato l\'elenco di nessun altro dispositivo. Se hai già mandato da un altro, prima apri TaxiManager lì con la rete accesa. Mando lo stesso?')) return false;
-                // Ha risposto: non glielo si chiede piu'.
-                if (conCloud && conCloud.solo) { conCloud.solo = false; scriviLocale(CHIAVE_NUMBERS_CLOUD, conCloud); }
+                // Ha risposto: non glielo si chiede piu'. L'appunto si rilegge:
+                // mentre la domanda era a video un'altra finestra puo' averci
+                // scritto, e la copia di prima cancellerebbe quelle righe.
+                const adesso = statoNumbersCloud();
+                if (adesso && adesso.solo) { adesso.solo = false; scriviLocale(CHIAVE_NUMBERS_CLOUD, adesso); }
             }
             // Le righe si calcolano una volta sola: quello che si conserva
             // nell'attesa dev'essere ESATTAMENTE quello che e' partito.

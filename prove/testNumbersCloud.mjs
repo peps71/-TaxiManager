@@ -192,6 +192,13 @@ await caso('l\'iPhone con una riga sola, aperto prima del Mac', async () => {
   c('e dopo un «OK» non lo richiede', m.r === true && !tel.domande.length, tel.domande);
 });
 
+await caso('un\'altra finestra scrive mentre la domanda e\' a video', async () => {
+  await semina(tel, { corse: ['a1'] }); await accendi(tel);
+  await tel.p.evaluate(() => { window.confirm = () => { const x = JSON.parse(localStorage.taxi_numbers_cloud); x.piu.corse.push('a2'); localStorage.taxi_numbers_cloud = JSON.stringify(x); return true; }; mandaANumbers(); });
+  const s = await stato(tel);
+  c('quello che ha segnato l\'altra resta', s.appunto.piu.corse.includes('a2') && s.appunto.solo === false, s.appunto);
+});
+
 await caso('sul Cloud c\'e\' un elenco, ma vuoto', async () => {
   await semina(tel, { doc: { corse: [], spese: [], turni: [] } }); await accendi(tel); tel.rispondi = false; const m = await manda(tel);
   c('niente risulta mandato da nessuno: chiede', m.r === false && tel.domande.length === 1, { m, d: tel.domande });
