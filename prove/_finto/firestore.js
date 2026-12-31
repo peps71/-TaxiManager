@@ -69,7 +69,10 @@
 //     rifiuta;
 //   - un identificativo «__qualcosa__», «.» o «..» fa rifiutare dal server
 //     tutto il blocco (invalid-argument).
-//  setDoc e batch.set con { merge: true } uniscono i campi come il vero.
+//  setDoc e batch.set con { merge: true } uniscono i campi come il vero;
+//  arrayUnion e arrayRemove li risolve il "server", quando la scrittura arriva.
+//  Un no a una scrittura su numbers/inviate riavvisa gli ascolti, come il
+//  vero quando disfa la scrittura locale (e' cosi' che nasce un giro senza fine).
 // ============================================================
 const leggi = () => JSON.parse(localStorage.getItem('__cloud') || '{}');
 const scrivi = (o) => localStorage.setItem('__cloud', JSON.stringify(o));
@@ -86,11 +89,18 @@ const listaInLista = (v) => Array.isArray(v) ? v.some(e => Array.isArray(e) || l
 const nonAccettato = (msg) => Object.assign(new Error(msg), { code: 'invalid-argument' });
 // Su una copia: un ascolto puo' staccarsi mentre lo si avvisa.
 function avvisa() { ascolti.slice().forEach(f => { if (ascolti.includes(f)) f(); }); }
+export const arrayUnion = (...v) => ({ __op: 'piu', v });
+export const arrayRemove = (...v) => ({ __op: 'meno', v });
+const risolvi = (prima, d) => Object.fromEntries(Object.entries(d).map(([k, x]) => {
+  if (!x || !x.__op) return [k, x];
+  const c = Array.isArray(prima && prima[k]) ? prima[k] : [];
+  return [k, x.__op === 'piu' ? c.concat(x.v.filter(y => !c.includes(y))) : c.filter(y => !x.v.includes(y))];
+}));
 function applica(ops) {
   const o = leggi();
   ops.forEach(([t, r, d, opz]) => {
     window.__scritture.push([t, r.path, opz && opz.merge ? 'merge' : '']);
-    if (t === 's') o[r.path] = JSON.parse(JSON.stringify(opz && opz.merge ? Object.assign({}, o[r.path] || {}, d) : d));
+    if (t === 's') o[r.path] = JSON.parse(JSON.stringify(opz && opz.merge ? Object.assign({}, o[r.path] || {}, risolvi(o[r.path], d)) : d));
     else delete o[r.path];
   });
   scrivi(o); avvisa();
@@ -113,6 +123,7 @@ function eseguiVero(ops) {
   const rid = localStorage.getItem('__rifiutaId');
   if (rid && ops.some(o => o[1].path.endsWith('/' + rid))) return Promise.reject(nonAccettato('INVALID_ARGUMENT doc ' + rid));
   window.__tentativi = (window.__tentativi || 0) + 1;
+  if (localStorage.getItem('__rifiuta') === '1' && ops.some(o => o[1].path.endsWith('/numbers/inviate'))) setTimeout(avvisa, 5);
   if (localStorage.getItem('__rifiuta') === '1') return Promise.reject(Object.assign(new Error('permission-denied'), { code: 'permission-denied' }));
   if (offline()) {
     pendenti.push(...ops);
@@ -165,7 +176,8 @@ function snap(path, filtri) {
 }
 export async function getDocs(c) { const s = snap(c.path, c.filtri); window.__letture += s.size; return s; }
 const vive = [];
-export function onSnapshot(r, cb) {
+export function onSnapshot(r, opz, cb) {
+  if (typeof opz === 'function') cb = opz;
   const viste = new Map(); let dallaMemoria = null; const testo = (docs) => docs.map(d => d.id + JSON.stringify(d.data())).sort().join();
   if (r.tipo === 'col') window.__ascoltati.push(r.path.split('/').pop() + (r.filtri || []).map(x => ' ' + x.campo + x.op + x.v).join(''));
   const v = { path: r.path, viste };
