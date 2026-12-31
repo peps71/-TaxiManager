@@ -51,6 +51,7 @@ titolo "integrita' dei dati";     giro testIntegrita.mjs
 titolo "ripristino con conferma"; giro testRipristino.mjs
 titolo "file che escono (CSV e nomi)"; giro testEsporta.mjs
 titolo "corse, spese e turni verso Numbers"; giro testNumbers.mjs
+titolo "gia' mandate a Numbers dal Cloud"; giro testNumbersCloud.mjs
 titolo "il giro dei giorni";      giro testGiorni.mjs
 titolo "previsione e realta'";    giro testPrevisioneRealta.mjs
 titolo "indice dei pagamenti";    giro testIndiceVivo.mjs

@@ -150,6 +150,53 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 209 — l'elenco delle righe già mandate a Numbers passa dal Cloud
+
+Il 31 dicembre 2026 il titolare ha mandato tutto l'anno dal Mac; la sera, finito l'ultimo turno, l'iPhone
+gli riproponeva tutte le corse da gennaio: «Come mai?». Corse, spese e turni passano dal Cloud, ma
+l'elenco delle righe **già mandate** stava solo sul dispositivo che le aveva mandate. L'app lo scriveva in
+un testo chiuso in fondo alle impostazioni, dove non lo legge nessuno.
+
+**Adesso si manda da dove si vuole.** I tre elenchi (corse, spese, turni) stanno anche in un documento
+nuovo, `users/{uid}/numbers/inviate`, autorizzato dal titolare. Le regole di accesso non cambiano (la
+cartella è già sua soltanto), nessun dato esistente si tocca e il backup resta com'era. Costa una lettura
+ogni volta che si apre o si riprende l'app, e una a ogni cambiamento.
+
+**Si spediscono le differenze, non la lista.** Ogni dispositivo segna cosa ha aggiunto e cosa ha tolto
+(`taxi_numbers_cloud`) finché il server non conferma, anche senza campo e anche chiudendo l'app; le mette
+insieme il server (`arrayUnion`, `arrayRemove`). Così due dispositivi che mandano insieme non si cancellano
+niente, e «Rimetti da mandare» fatto su uno vale anche sull'altro.
+
+**Nel dubbio non si toglie.** Documento mancante, campo storto, copia in memoria o disco pieno non levano
+niente: un id perso è una riga due volte nel foglio.
+
+**Prima di mandare, se non è sicura, l'app chiede.** Senza campo, appena aperta o appena ripresa non sa se
+un altro dispositivo ha mandato qualcosa, e lo dice. Lo dice anche, una volta, il dispositivo arrivato per
+primo sul Cloud: può essere che l'altro non sia ancora stato aperto con questa versione.
+
+**L'iPhone ripreso dalla tasca.** Lo ha trovato la revisione: un'app sospesa mentre si mandava dal Mac
+tornava a video con l'elenco vecchio credendolo buono, e un «Manda» svelto rimandava tutto senza
+chiedere. Adesso ogni volta che si torna sull'app l'elenco si richiede al server, e finché non risponde si
+chiede conferma.
+
+### Cosa resta da sapere
+
+- **La prima volta va aperto il dispositivo che ha già mandato** (il Mac), con la rete accesa: è lui che
+  porta su l'elenco. Con tre o più dispositivi conta ancora di più: se un altro ha già portato su anche
+  una riga sola, il terzo non sa che l'elenco grosso deve ancora arrivare.
+- La domanda «Sono arrivate in Numbers?» resta sul dispositivo che ha mandato. Finché non si risponde,
+  l'altro propone ancora quelle righe.
+- Un dispositivo fermo alla v208 non legge e non scrive l'elenco comune: vanno aggiornati tutti.
+- Il documento ha un tetto, stimato in circa trentacinquemila righe in tutto (non misurato): oltre,
+  l'elenco smetterebbe di allinearsi, e l'app lo direbbe.
+
+### Prove
+
+`testNumbersCloud.mjs` (nuova): due dispositivi con archivi separati e il Cloud finto portato dall'uno
+all'altro. Il finto adesso imita `arrayUnion`, `arrayRemove` e il riavviso dopo un rifiuto. Le prove girano
+su Chromium: Safari non è stato provato. Venticinque difetti rimessi apposta, uno alla volta: la prova li vede
+tutti e arriva in fondo. Giro completo in quattro parti: tutte uscita 0, nessun «***», 98 prove.
+
 ## Versione 208 — «Manda a Numbers» manda anche le spese e i turni
 
 Chiesta dal titolare dopo il primo invio vero andato a buon fine: «manda a Numbers vuol dire anche
