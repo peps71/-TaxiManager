@@ -167,6 +167,57 @@ await caso('l\'iPhone aperto prima del Mac', async () => {
   c('aperto il Mac, parte solo quello che manca e non chiede', uguale(s.da, ['oggi1']) && m2.r === true && !tel.domande.length, { s, m2 });
 });
 
+await caso('ripresa dallo sfondo: il Mac ha mandato mentre l\'iPhone era in tasca', async () => {
+  const doc = { corse: ['a1'], spese: ['s1'], turni: ['t1'] };
+  await semina(tel, { ...doc, doc }); await accendi(tel);
+  // il server cambia e l'ascolto non lo sa: la connessione e' morta
+  const cambia = () => tel.p.evaluate(({ D, V }) => { const o = JSON.parse(localStorage.__cloud); o[D] = { corse: V, spese: ['s1'], turni: ['t1'] }; localStorage.__cloud = JSON.stringify(o); }, { D: DOC, V: VECCHIE });
+  await cambia(); tel.rispondi = false;
+  const m = await tel.p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.__url = []; const r = mandaANumbers(); return { r, n: window.__url.length }; });
+  c('un «Manda» svelto chiede prima', m.r === false && m.n === 0 && tel.domande.length === 1 && /controllare sul Cloud/.test(tel.domande[0]), { m, d: tel.domande });
+  await tel.p.waitForTimeout(80); let s = await stato(tel);
+  c('un attimo dopo l\'elenco e\' quello nuovo, senza piu\' domande', uguale(s.da, ['oggi1']) && s.controlla === false, s);
+  await tel.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await tel.p.waitForTimeout(80); s = await stato(tel);
+  c('ripresa senza novita\': la spia si riaccende lo stesso', s.controlla === false, s);
+});
+
+await caso('l\'iPhone con una riga sola, aperto prima del Mac', async () => {
+  await semina(tel, { corse: ['a1'] }); await accendi(tel); tel.rispondi = false; let m = await manda(tel);
+  c('chiede anche se qui qualcosa risulta mandato', m.r === false && tel.domande.length === 1 && /nessun altro dispositivo/.test(tel.domande[0]), { m, d: tel.domande });
+  await tel.p.evaluate(({ D, V }) => { const o = JSON.parse(localStorage.__cloud); o[D] = { corse: V, spese: ['s1'], turni: ['t1'] }; localStorage.__cloud = JSON.stringify(o); window.__tornaRete(); }, { D: DOC, V: VECCHIE });
+  await tel.p.waitForTimeout(80); tel.domande.length = 0; m = await manda(tel);
+  c('arrivato l\'elenco del Mac non chiede piu\'', m.r === true && !tel.domande.length && m.righe[0].startsWith('31/12/2026'), { m, d: tel.domande });
+  await semina(tel, { corse: ['a1'] }); await accendi(tel); await manda(tel);
+  await tel.p.evaluate(() => confermaNumbers(false)); tel.domande.length = 0; m = await manda(tel);
+  c('e dopo un «OK» non lo richiede', m.r === true && !tel.domande.length, tel.domande);
+});
+
+await caso('sul Cloud c\'e\' un elenco, ma vuoto', async () => {
+  await semina(tel, { doc: { corse: [], spese: [], turni: [] } }); await accendi(tel); tel.rispondi = false; const m = await manda(tel);
+  c('niente risulta mandato da nessuno: chiede', m.r === false && tel.domande.length === 1, { m, d: tel.domande });
+});
+
+await caso('appena passati alla v209, senza campo', async () => {
+  await semina(tel, { corse: ['a1'], altro: { taxi_in_sospeso: JSON.stringify({ uid: 'u1', n: 0, per: {} }), taxi_records: JSON.stringify(RIGHE) } });
+  await tel.p.route('**/firebasejs/**', r => r.abort());
+  await tel.p.goto(APP); await tel.p.waitForTimeout(300); tel.domande.length = 0; tel.rispondi = false;
+  const m = await manda(tel);
+  c('sa di avere un account, e chiede', m.r === false && tel.domande.length === 1, { m, d: tel.domande });
+  await tel.p.unroute('**/firebasejs/**');
+});
+
+await caso('«Si\'», «Annulla», «Si\'» di fila', async () => {
+  await semina(tel, { ...PIENO, doc: { corse: VECCHIE, spese: ['s1'], turni: ['t1'] } }); await accendi(tel);
+  await tel.p.evaluate(() => { localStorage.__passano = '2'; localStorage.__passanoSu = 'numbers/inviate';
+    const f = (g) => { const x = new Set(inviateNumbers()); g(x); scriviInviateNumbers(x); };
+    f(x => x.add('oggi1')); f(x => x.delete('oggi1')); f(x => x.add('oggi1')); });
+  await tel.p.waitForTimeout(80); let s = await stato(tel);
+  c('la conferma del primo non depenna il terzo', uguale(s.appunto.piu.corse, ['oggi1']), s);
+  await spegni(tel); await tel.p.evaluate(() => { delete localStorage.__passano; delete localStorage.__passanoSu; });
+  await accendi(tel); s = await stato(tel);
+  c('e alla riapertura la riga resta mandata', !s.da.length && (await documento(tel)).corse.includes('oggi1'), s);
+});
+
 await caso('due dispositivi scrivono insieme', async () => {
   const doc = { corse: VECCHIE.slice(0, 1), spese: ['s1'], turni: ['t1'] };
   await semina(mac, { corse: ['a1'], spese: ['s1'], turni: ['t1'], doc }); await semina(tel, { corse: ['a1'], spese: ['s1'], turni: ['t1'], doc });
@@ -209,6 +260,17 @@ await caso('il Cloud dice no', async () => {
   c('niente si perde e resta da spedire', uguale(s.disco, VECCHIE) && s.appunto.piu.corse.length === 5, s);
   await spegni(tel); await tel.p.evaluate(() => { delete localStorage.__rifiuta; }); await accendi(tel); s = await stato(tel);
   c('alla riapertura parte', !s.appunto.piu.corse.length && (await documento(tel)).corse.length === 5, s);
+});
+
+await caso('dopo un no riparte da solo', async () => {
+  await semina(tel, { ...PIENO, doc: { corse: VECCHIE, spese: ['s1'], turni: ['t1'] } }); await accendi(tel);
+  await tel.p.evaluate(() => { const vero = window.setTimeout; window.__dopo = []; window.setTimeout = (f, ms, ...x) => ms > 60000 ? (window.__dopo.push(f), 0) : vero(f, ms, ...x);
+    localStorage.__rifiuta = '1'; const x = new Set(inviateNumbers()); x.add('oggi1'); scriviInviateNumbers(x); });
+  await tel.p.waitForTimeout(80); await tel.p.clock.setFixedTime(new Date('2026-12-31T20:01:01+01:00'));
+  await tel.p.evaluate(() => { delete localStorage.__rifiuta; window.__dopo.forEach(f => f()); }); await tel.p.waitForTimeout(60);
+  const s = await stato(tel);
+  c('passato il minuto, senza toccare niente, arriva', (await documento(tel)).corse.includes('oggi1') && !s.appunto.piu.corse.length, s);
+  await tel.p.clock.setFixedTime(new Date('2026-12-31T20:00:00+01:00'));
 });
 
 await caso('una tolta che il Cloud non ha ancora accettato', async () => {

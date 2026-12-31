@@ -160,7 +160,7 @@ un testo chiuso in fondo alle impostazioni, dove non lo legge nessuno.
 **Adesso si manda da dove si vuole.** I tre elenchi (corse, spese, turni) stanno anche in un documento
 nuovo, `users/{uid}/numbers/inviate`, autorizzato dal titolare. Le regole di accesso non cambiano (la
 cartella è già sua soltanto), nessun dato esistente si tocca e il backup resta com'era. Costa una lettura
-a ogni apertura e una a ogni cambiamento.
+ogni volta che si apre o si riprende l'app, e una a ogni cambiamento.
 
 **Si spediscono le differenze, non la lista.** Ogni dispositivo segna cosa ha aggiunto e cosa ha tolto
 (`taxi_numbers_cloud`) finché il server non conferma, anche senza campo e anche chiudendo l'app; le mette
@@ -170,9 +170,14 @@ niente, e «Rimetti da mandare» fatto su uno vale anche sull'altro.
 **Nel dubbio non si toglie.** Documento mancante, campo storto, copia in memoria o disco pieno non levano
 niente: un id perso è una riga due volte nel foglio.
 
-**Prima di mandare, se non è sicura, l'app chiede.** Senza campo o appena aperta non sa se un altro
-dispositivo ha mandato qualcosa, e lo dice. Lo dice anche quando non risulta mandato niente da nessuno:
-può essere che l'altro dispositivo non sia ancora stato aperto con questa versione.
+**Prima di mandare, se non è sicura, l'app chiede.** Senza campo, appena aperta o appena ripresa non sa se
+un altro dispositivo ha mandato qualcosa, e lo dice. Lo dice anche, una volta, il dispositivo arrivato per
+primo sul Cloud: può essere che l'altro non sia ancora stato aperto con questa versione.
+
+**L'iPhone ripreso dalla tasca.** Lo ha trovato la revisione: un'app sospesa mentre si mandava dal Mac
+tornava a video con l'elenco vecchio credendolo buono, e un «Manda» svelto rimandava tutto senza
+chiedere. Adesso ogni volta che si torna sull'app l'elenco si richiede al server, e finché non risponde si
+chiede conferma.
 
 ### Cosa resta da sapere
 
@@ -180,13 +185,14 @@ può essere che l'altro dispositivo non sia ancora stato aperto con questa versi
 - La domanda «Sono arrivate in Numbers?» resta sul dispositivo che ha mandato. Finché non si risponde,
   l'altro propone ancora quelle righe.
 - Un dispositivo fermo alla v208 non legge e non scrive l'elenco comune: vanno aggiornati tutti.
-- Un documento tiene un megabyte: a una ventina di byte per riga sono circa quarantamila righe.
+- Il documento ha un tetto, stimato in circa trentacinquemila righe in tutto (non misurato): oltre,
+  l'elenco smetterebbe di allinearsi, e l'app lo direbbe.
 
 ### Prove
 
 `testNumbersCloud.mjs` (nuova): due dispositivi con archivi separati e il Cloud finto portato dall'uno
 all'altro. Il finto adesso imita `arrayUnion`, `arrayRemove` e il riavviso dopo un rifiuto. Le prove girano
-su Chromium: Safari non è stato provato. Sedici difetti rimessi apposta, uno alla volta: la prova li vede
+su Chromium: Safari non è stato provato. Ventiquattro difetti rimessi apposta, uno alla volta: la prova li vede
 tutti e arriva in fondo. Giro completo in quattro parti: tutte uscita 0, nessun «***», 98 prove.
 
 ## Versione 208 — «Manda a Numbers» manda anche le spese e i turni

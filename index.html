@@ -2112,6 +2112,7 @@
             // L'ELENCO DALLA COPIA IN MEMORIA)
             if (window.azzeraListeDalServer) window.azzeraListeDalServer();
             numbersInVolo = '';
+            numbersInvii++;
             numbersRifiutatoIl = 0;
             if (window.numbersCloudFermo) window.numbersCloudFermo();
         }
@@ -2552,9 +2553,9 @@
         // Si riparte quando torna la rete e quando l'app torna in primo
         // piano: su iPhone e' il momento in cui ci si rimette a lavorare.
         // Con la rete tornata l'attesa dopo un no riparte da capo.
-        window.addEventListener('online', () => { attesaDaCapo(); inviaSospesi({ forza: true }); inviaNumbers(); });
+        window.addEventListener('online', () => { attesaDaCapo(); inviaSospesi({ forza: true }); riagganciaNumbers(); });
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') { inviaSospesi(); inviaNumbers(); }
+            if (document.visibilityState === 'visible') { inviaSospesi(); riagganciaNumbers(); }
         });
 
         // ============================================================
@@ -2573,6 +2574,38 @@
         // nuovo l'ascolto, e l'ascolto rispedisce. Senza questa pausa sarebbe
         // un giro senza fine.
         const NUMBERS_RIPOSO_MS = 60000;
+        let numbersInvii = 0;
+        let staccaNumbers = null;
+
+        // Tornando sull'app dopo un po' l'elenco puo' essere vecchio, e
+        // l'ascolto non lo dice: una connessione morta mentre l'iPhone era in
+        // tasca ci mette secondi ad accorgersene, e intanto il titolare ha gia'
+        // toccato «Manda». Quindi al ritorno non ci si fida: si chiude
+        // l'ascolto e se ne apre uno nuovo, che risponde dal server. Costa una
+        // lettura. Spegnere solo la spia non basta (se non e' cambiato niente
+        // non arriva nessun avviso, e resterebbe spenta), e un getDoc con
+        // l'ascolto aperto ridarebbe la stessa copia vecchia.
+        function agganciaNumbers() {
+            if (staccaNumbers) staccaNumbers();
+            window.numbersCloudFermo();
+            const uid = uidCorrente();
+            let vivo = true;
+            // includeMetadataChanges serve a sapere quando il campo se ne va.
+            const stacca = onSnapshot(docNumbers(), { includeMetadataChanges: true }, (d) => {
+                if (!vivo) return;
+                const cambiato = window.applicaNumbersDalCloud(uid, d.exists() ? d.data() : null, !!d.metadata.fromCache);
+                inviaNumbers();
+                if (cambiato && !formConDatiNonSalvati()) window.renderDifferito();
+            }, (error) => {
+                console.error('Errore Sync Numbers:', error);
+                if (vivo) window.numbersCloudFermo();
+            });
+            staccaNumbers = () => { vivo = false; staccaNumbers = null; stacca(); };
+        }
+
+        function riagganciaNumbers() {
+            if (staccaNumbers && isCloudActive && uidCorrente()) agganciaNumbers();
+        }
 
         async function inviaNumbers() {
             const uid = uidCorrente();
@@ -2582,6 +2615,7 @@
             const impronta = uid + JSON.stringify(cosa);
             if (impronta === numbersInVolo || Date.now() - numbersRifiutatoIl < NUMBERS_RIPOSO_MS) return;
             numbersInVolo = impronta;
+            const giro = ++numbersInvii;
             try {
                 const batch = writeBatch(db);
                 const metti = (liste, come) => {
@@ -2592,16 +2626,23 @@
                 metti(cosa.piu, arrayUnion);
                 metti(cosa.meno, arrayRemove);
                 await batch.commit();
+                // Depenna solo l'ultimo invio, che porta gia' tutto quello che
+                // aspetta: «Si'», «Annulla», «Si'» di fila sono tre viaggi, e
+                // la conferma del primo non dice che e' arrivato il terzo.
+                if (giro !== numbersInvii) return;
                 numbersRifiutatoIl = 0;
                 window.numbersConsegnati(uid, cosa);
                 if (window.activeTab === 'cloud' && !formConDatiNonSalvati()) window.renderDifferito();
             } catch (err) {
                 // Resta tutto fra le cose da spedire: riparte dopo la pausa,
                 // col ritorno della rete o alla prossima apertura.
-                numbersRifiutatoIl = Date.now();
+                if (giro === numbersInvii && uid === uidCorrente()) {
+                    numbersRifiutatoIl = Date.now();
+                    setTimeout(inviaNumbers, NUMBERS_RIPOSO_MS + 1000);
+                }
                 console.error('Errore scrittura elenco Numbers:', err);
             } finally {
-                if (numbersInVolo === impronta) numbersInVolo = '';
+                if (giro === numbersInvii) numbersInVolo = '';
             }
         }
         window.inviaNumbers = inviaNumbers;
@@ -2659,18 +2700,9 @@
                 },
                 (error) => console.error('Errore Sync Impostazioni fiscali:', error)));
 
-            // Le righe gia' mandate a Numbers. includeMetadataChanges serve a
-            // sapere quando il campo se ne va: da li' in poi l'elenco puo'
-            // essere indietro, e mandaANumbers lo dice prima di spedire.
-            const uidNumbers = uidCorrente();
-            annullaAscolti.push(onSnapshot(docNumbers(), { includeMetadataChanges: true }, (d) => {
-                const cambiato = window.applicaNumbersDalCloud(uidNumbers, d.exists() ? d.data() : null, !!d.metadata.fromCache);
-                inviaNumbers();
-                if (cambiato && !formConDatiNonSalvati()) window.renderDifferito();
-            }, (error) => {
-                console.error('Errore Sync Numbers:', error);
-                window.numbersCloudFermo();
-            }));
+            // Le righe gia' mandate a Numbers
+            agganciaNumbers();
+            annullaAscolti.push(() => { if (staccaNumbers) staccaNumbers(); });
 
             // I candidati (vedi PORTARE I DATI DEL TELEFONO) si decidono
             // sull'elenco del server, mai su quello della copia in memoria.
@@ -18361,7 +18393,7 @@
         function statoNumbersCloud() {
             const g = leggiLocale(CHIAVE_NUMBERS_CLOUD, null);
             if (!g || typeof g !== 'object' || typeof g.uid !== 'string' || !g.uid) return null;
-            const s = { uid: g.uid, piu: {}, meno: {} };
+            const s = { uid: g.uid, piu: {}, meno: {}, solo: g.solo === true };
             CAMPI_NUMBERS_CLOUD.forEach(k => {
                 s.piu[k] = idNumbersBuoni(g.piu && g.piu[k]);
                 s.meno[k] = idNumbersBuoni(g.meno && g.meno[k]);
@@ -18418,7 +18450,7 @@
         // video puo' essere cambiato qualcosa.
         function applicaNumbersDalCloud(uid, dati, daCopia) {
             const eraFresco = numbersFresco;
-            if (!uid || daCopia) { numbersFresco = false; return eraFresco; }
+            if (!uid || daCopia) { numbersFresco = false; return eraFresco && window.activeTab === 'cloud'; }
             const elenchi = {
                 corse: [CHIAVE_NUMBERS_INVIATE, inviateNumbers, () => { inviateNumbersCache = null; }],
                 spese: [CHIAVE_NUMBERS_SPESE_INVIATE, speseInviateNumbers, () => { speseInviateNumbersCache = null; }],
@@ -18426,7 +18458,7 @@
             };
             const vecchio = statoNumbersCloud();
             const nuovoAccount = !vecchio || vecchio.uid !== uid;
-            const s = nuovoAccount ? { uid, piu: { corse: [], spese: [], turni: [] }, meno: { corse: [], spese: [], turni: [] } } : vecchio;
+            const s = nuovoAccount ? { uid, piu: { corse: [], spese: [], turni: [] }, meno: { corse: [], spese: [], turni: [] }, solo: !dati } : vecchio;
             const haLista = (k) => !!dati && Array.isArray(dati[k]);
             let daSegnare = nuovoAccount;
             CAMPI_NUMBERS_CLOUD.forEach(k => {
@@ -18436,6 +18468,14 @@
                 s.piu[k] = qui;
                 daSegnare = true;
             });
+            // «solo»: qui si e' arrivati per primi, lassu' non c'era niente.
+            // L'altro dispositivo puo' avere un anno di righe mandate e non
+            // averle ancora portate su (vedi mandaANumbers). Si spegne quando
+            // arriva un id che qui non c'era: l'altro si e' fatto vivo.
+            if (s.solo && CAMPI_NUMBERS_CLOUD.some(k => haLista(k) && idNumbersBuoni(dati[k]).some(id => !elenchi[k][1]().has(id) && !s.meno[k].includes(id)))) {
+                s.solo = false;
+                daSegnare = true;
+            }
             // Senza l'appunto sul disco non si sa cosa manca lassu': si puo'
             // solo aggiungere.
             const soloAggiunte = daSegnare && !scriviLocale(CHIAVE_NUMBERS_CLOUD, s);
@@ -18458,7 +18498,8 @@
                 cambiato = true;
             });
             numbersFresco = scritti;
-            return cambiato || eraFresco !== numbersFresco;
+            // La spia si legge solo in quella scheda: altrove non si ridisegna.
+            return cambiato || (eraFresco !== numbersFresco && window.activeTab === 'cloud');
         }
 
         function numbersCloudFermo() { numbersFresco = false; }
@@ -18466,7 +18507,9 @@
         // Questo telefono passa l'elenco dal Cloud, ma adesso non sa se e'
         // aggiornato: un altro dispositivo puo' aver mandato qualcosa.
         function numbersDaControllare() {
-            if (!statoNumbersCloud() && !window.cloudUtente) return false;
+            // Il registro delle modifiche in sospeso ricorda l'account anche
+            // senza campo, quando l'accesso non ha ancora risposto.
+            if (!statoNumbersCloud() && !window.cloudUtente && !leggiSospesi().uid) return false;
             return !numbersFresco || navigator.onLine === false;
         }
 
@@ -19280,14 +19323,20 @@
                     : 'Nessuna corsa nuova da mandare.');
                 return false;
             }
-            // L'elenco puo' essere indietro (senza campo, o app appena aperta):
+            // L'elenco puo' essere indietro (senza campo, o app appena ripresa):
             // si dice prima, perche' dopo le righe sono gia' nel foglio.
-            if (numbersDaControllare() && !confirm('Non ho ancora potuto controllare sul Cloud cosa hai già mandato da un altro dispositivo. Se hai mandato qualcosa da lì, in Numbers lo troveresti due volte. Mando lo stesso?')) return false;
-            // Nessuno ha ancora portato su un elenco: o e' il primo invio della
-            // vita, o l'altro dispositivo non e' ancora stato aperto con
-            // questa versione - e allora qui sembrerebbe tutto da mandare.
-            if (window.cloudUtente && !inviateNumbers().size && !speseInviateNumbers().size && !turniInviatiNumbers().size
-                && !confirm('Non risulta ancora mandato niente, da nessun dispositivo. Se hai già mandato da un altro, prima apri TaxiManager lì, così l\'elenco arriva anche qui. Mando lo stesso?')) return false;
+            const conCloud = statoNumbersCloud();
+            if (numbersDaControllare()) {
+                if (!confirm('Non ho ancora potuto controllare sul Cloud cosa hai già mandato da un altro dispositivo. Se hai mandato qualcosa da lì, in Numbers lo troveresti due volte. Mando lo stesso?')) return false;
+            } else if (window.cloudUtente && ((conCloud && conCloud.solo)
+                || (!inviateNumbers().size && !speseInviateNumbers().size && !turniInviatiNumbers().size))) {
+                // Nessun altro ha ancora portato su il suo elenco: o c'e' un
+                // dispositivo solo, o l'altro non e' ancora stato aperto con
+                // questa versione - e allora qui sembrerebbe tutto da mandare.
+                if (!confirm('Sul Cloud non è ancora arrivato l\'elenco di nessun altro dispositivo. Se hai già mandato da un altro, prima apri TaxiManager lì con la rete accesa. Mando lo stesso?')) return false;
+                // Ha risposto: non glielo si chiede piu'.
+                if (conCloud && conCloud.solo) { conCloud.solo = false; scriviLocale(CHIAVE_NUMBERS_CLOUD, conCloud); }
+            }
             // Le righe si calcolano una volta sola: quello che si conserva
             // nell'attesa dev'essere ESATTAMENTE quello che e' partito.
             const testi = corse.map(rigaNumbers);
@@ -20085,7 +20134,7 @@
                         <summary class="cursor-pointer select-none text-xs font-black text-gray-500">Come funziona, e cosa fare se qualcosa non torna</summary>
                         <div class="space-y-2 mt-2">
                             <p class="text-xs text-gray-500 leading-relaxed">${window.cloudUtente
-                                ? 'Puoi mandare da iPhone o da Mac: l\'elenco di quelle già mandate passa dal Cloud. Prima di cambiare dispositivo però rispondi a «Sono arrivate in Numbers?»: finché non rispondi, l\'altro non sa che le hai mandate.'
+                                ? 'Puoi mandare da iPhone o da Mac: l\'elenco di quelle già mandate passa dal Cloud. Prima di cambiare dispositivo però rispondi a «Sono arrivate in Numbers?» con la rete accesa: finché non rispondi, l\'altro non sa che le hai mandate.'
                                 : 'Mandale sempre dallo stesso dispositivo: iPhone e iPad non si passano da soli l\'elenco di quelle già mandate, e mandando da tutti e due in Numbers le trovi due volte. Con l\'accesso al Cloud l\'elenco passa da solo.'}</p>
                             <p class="text-xs text-gray-500 leading-relaxed">Se correggi o cancelli una corsa dopo averla mandata, nel foglio resta la riga vecchia: l'app non può più toccarla, la sistemi a mano.</p>
                             <!-- Il paragrafo della v206 diceva «nel foglio ci
