@@ -2891,14 +2891,26 @@ console.log('\n--- 26. la notte di Capodanno ---');
   await semina(p, Object.assign({}, futuri, { corse: futuri.corse.concat([E('n1', '2027-01-01')]) })); await vaiA(p, 'giornata');
   l = await liste(); t = await giornate();
   c('la corsa di oggi parte', JSON.stringify([l.corse, l.spese, l.turni]) === '[["n1"],[],[]]', l);
-  c('e sotto il tasto si legge cosa resta del 2026', /Questo tasto manda il 2027\. Restano indietro 1 corsa e 1 turno del 2026\./.test(t), t.slice(0, 500));
+  c('e sotto il tasto si legge cosa resta del 2026', /Questo tasto manda il 2027\. Da mandare anche: 1 corsa e 1 turno del 2026\./.test(t), t.slice(0, 500));
   c('col collegamento per cambiare anno', (await p.getByRole('button', { name: /Cambia l'anno del file/ }).count()) === 1);
   await vaiA(p, 'cloud'); t = await giornate();
-  c('lo dice anche Gestione', /Restano indietro 1 corsa e 1 turno del 2026/.test(t));
+  c('lo dice anche Gestione', /Da mandare anche: 1 corsa e 1 turno del 2026/.test(t));
 
   // chi il 2026 l'ha riempito a mano non si trova l'avviso ogni sera
   await semina(p, Object.assign({}, futuri, { corse: futuri.corse.concat([E('n1', '2027-01-01')]), inviate: [], turniInviati: [] })); await vaiA(p, 'giornata');
-  c('se del 2026 non è mai partito niente, non si dice niente', !/Restano indietro/.test(await giornate()));
+  c('se del 2026 non è mai partito niente, non si dice niente', !/Da mandare anche/.test(await giornate()));
+
+  await semina(p, Object.assign({}, futuri, { corse: futuri.corse.concat([E('n1', '2027-01-01')]), turniInviati: [] })); await vaiA(p, 'giornata'); t = await giornate();
+  c('mandate le sole corse del 2026, i turni tenuti a mano non si contano', /Da mandare anche: 1 corsa del 2026\./.test(t), t.slice(0, 500));
+
+  // disegnato alle 23:50, premuto alle 00:43 senza che niente ridisegni
+  await p.clock.setFixedTime(new Date('2026-12-31T23:50:00+01:00'));
+  await semina(p, futuri); await vaiA(p, 'giornata');
+  await p.clock.setFixedTime(new Date('2027-01-01T00:43:00+01:00'));
+  await premiSeCe(p, /^Manda a Numbers$/, 'Manda a Numbers, disegnato prima di mezzanotte');
+  const detti = await p.evaluate(() => window.__messaggi.map(m => m.testo));
+  c('non parte niente, e dice che c\'è il 31 dicembre', (await p.evaluate(() => window.__quanteVolte)) === 0 && detti.some(x => /1 corsa e 1 turno del 2026/.test(x)), detti);
+  c('e la schermata si rifà, col collegamento per cambiare anno', (await p.getByRole('button', { name: /^Manda a Numbers$/ }).count()) === 0 && (await p.getByRole('button', { name: /Cambia l'anno del file/ }).count()) === 1);
 
   // il giorno arriva
   await p.clock.setFixedTime(new Date('2027-02-20T00:05:00+01:00'));

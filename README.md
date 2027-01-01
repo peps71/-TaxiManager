@@ -169,13 +169,27 @@ partito: chi quel foglio l'ha riempito a mano non si trova l'avviso ogni sera.
 Con l'accesso al Cloud, sotto il tasto non c'è più scritto «Mandale sempre da questo telefono»: dalla
 v209 non è più vero.
 
-Il formato delle righe, gli elenchi di quelle già mandate, il Cloud e il backup non cambiano. Le righe
-future già finite nei fogli vanno tolte a mano.
+**Il tasto già a video a mezzanotte.** Disegnato alle 23:50 e toccato alle 00:43 non risponde più «niente di
+nuovo»: dice cosa c'è da mandare dell'anno vecchio e la schermata si rifà.
+
+Il formato delle righe, gli elenchi di quelle già mandate, il Cloud e il backup non cambiano.
+
+**Le righe future già finite nei fogli.** Se la domanda è ancora aperta: si tolgono dal foglio e si risponde
+«Non ancora», e ripartiranno il loro giorno. Se si è già risposto «Sì» **non basta toglierle**: l'app le crede
+mandate e non le riproporrebbe più. O si lasciano nel foglio, o si tolgono e si tocca subito «Rimetti da
+mandare le ultime», prima di ogni altro invio.
 
 ### Prove
 
 `testNumbers.mjs`, sezione 26: la notte di Capodanno, la sera dopo, il festivo che parte il suo giorno, una
-riga futura già segnata mandata. Le prove girano su Chromium: Safari non è stato provato.
+riga futura già segnata mandata, il tasto disegnato prima di mezzanotte e premuto dopo. Dieci difetti
+rimessi apposta, uno alla volta: la prova li vede tutti e arriva in fondo. Le prove girano
+su Chromium: Safari non è stato provato.
+
+Giro completo lanciato il 1° gennaio 2027: sette prove su 98 hanno segnato rosso (`coerenza3`,
+`testAnnata`, `testBudgetCompatto`, `testOrfane`, `testResaAnno`, `testRinomina`, `testStampa`). Falliscono
+identiche sulla v209 e passano tutte sulla v210 con l'orologio a un giorno prima: si preparano dati «già
+passati di quest'anno», e il primo dell'anno non ce ne sono. Sono da rendere indipendenti dalla data.
 
 ## Versione 209 — l'elenco delle righe già mandate a Numbers passa dal Cloud
 

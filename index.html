@@ -19340,9 +19340,15 @@
             if (!corse.length && !spese.length && !turni.length) {
                 // Con i due interruttori spenti il messaggio e' quello di
                 // sempre: sarebbe il caso di quasi tutti gli aggiornamenti.
-                showToast(speseNumbersAccese() || turniNumbersAccesi()
+                // Un tasto disegnato prima di mezzanotte e premuto dopo: l'anno
+                // e' cambiato sotto il dito, e «niente di nuovo» sarebbe falso.
+                const altri = corseAltriAnniScritte();
+                showToast(altri
+                    ? `Nel ${annoNumbers()} non c'è niente da mandare, ma c'è da mandare: ${altri}. Cambia l'anno del file.`
+                    : speseNumbersAccese() || turniNumbersAccesi()
                     ? 'Non c\'è niente di nuovo da mandare.'
                     : 'Nessuna corsa nuova da mandare.');
+                renderContent();
                 return false;
             }
             // L'elenco puo' essere indietro (senza campo, o app appena ripresa):
@@ -19664,12 +19670,18 @@
         // nessuno lo dice. Conta solo un anno di cui qualcosa e' GIA' partito:
         // chi il foglio di quell'anno l'ha riempito a mano non deve trovarsi
         // migliaia di corse «da mandare» sotto il tasto ogni sera.
+        // Si guarda blocco per blocco: chi del 2026 ha mandato le corse e
+        // tenuto i turni a mano non deve leggere «365 turni» per sempre.
         function annoVecchioNumbers() {
             const gia = inviateNumbers(), giaSpese = speseInviateNumbers(), giaTurni = turniInviatiNumbers();
-            return corseAltriAnniNumbers().filter(x => x.anno < annoNumbers()
-                && (corseMandabili(x.anno).some(r => gia.has(String(r.id)))
-                    || speseMandabili(x.anno).some(r => giaSpese.has(String(r.id)))
-                    || turniMandabili(x.anno).some(t => giaTurni.has(String(t.id)))));
+            return corseAltriAnniNumbers().filter(x => x.anno < annoNumbers())
+                .map(x => ({
+                    anno: x.anno,
+                    quante: corseMandabili(x.anno).some(r => gia.has(String(r.id))) ? x.quante : 0,
+                    spese: speseMandabili(x.anno).some(r => giaSpese.has(String(r.id))) ? x.spese : 0,
+                    turni: turniMandabili(x.anno).some(t => giaTurni.has(String(t.id))) ? x.turni : 0
+                }))
+                .filter(x => x.quante + x.spese + x.turni > 0);
         }
 
         // ============================================================
@@ -19888,7 +19900,7 @@
                     ${!window.cloudUtente ? `
                         <p class="text-xs text-gray-400 mt-2 leading-relaxed">Mandale sempre da questo telefono.</p>` : ''}
                     ${indietro.length ? `
-                        <p class="text-xs text-gray-600 mt-2 leading-relaxed">Questo tasto manda il ${esc(annoNumbers())}. Restano indietro ${esc(corseAltriAnniScritte(indietro))}.</p>
+                        <p class="text-xs text-gray-600 mt-2 leading-relaxed">Questo tasto manda il ${esc(annoNumbers())}. Da mandare anche: ${esc(corseAltriAnniScritte(indietro))}.</p>
                         <button onclick="vaiAllAnnoNumbers()" class="text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2 mt-1">Cambia l'anno del file</button>` : ''}
                 </div>`;
             const altri = corseAltriAnniScritte();
@@ -20163,7 +20175,7 @@
                     ${window.cloudUtente && (numbersDaControllare() || numbersDaInviare(statoNumbersCloud() && statoNumbersCloud().uid)) ? `
                         <p class="text-xs text-gray-600 mt-2 leading-relaxed">L'elenco di quelle già mandate non è ancora allineato col Cloud: aspetta un momento, prima di mandare o di cambiare dispositivo.</p>` : ''}
                     ${daMandare && !attesa && annoVecchioNumbers().length ? `
-                        <p class="text-xs text-gray-600 mt-2 leading-relaxed">Restano indietro ${esc(corseAltriAnniScritte(annoVecchioNumbers()))}: per mandarle scegli prima quell'anno qui sopra.</p>` : ''}
+                        <p class="text-xs text-gray-600 mt-2 leading-relaxed">Da mandare anche: ${esc(corseAltriAnniScritte(annoVecchioNumbers()))}. Scegli prima quell'anno qui sopra.</p>` : ''}
                     ${!daMandare && altri.length ? `
                         <p class="text-xs text-gray-500 mt-2 leading-relaxed">Nel ${esc(anno)} non c'è più niente da mandare. Ci sono però ${esc(corseAltriAnniScritte())}: se il file Numbers adesso è quello del ${esc(altri[0].anno)}, scegli ${esc(altri[0].anno)} qui sopra.</p>` : ''}
 
