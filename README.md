@@ -150,6 +150,47 @@ sul Cloud. In quel caso si scarica un backup da quell'indirizzo e lo si ricarica
 Da `Gestione → Backup e impostazioni` si scarica un backup completo in JSON (movimenti, turni, scadenze e
 impostazioni fiscali) e un CSV dell'anno da passare al commercialista.
 
+## Versione 210 — a Numbers va solo quello che è già successo
+
+Capodanno 2027, ore 00:43: finito il turno di San Silvestro, il titolare tocca «Manda a Numbers» per
+mandare il 31 dicembre. Nei fogli arrivano invece 14 turni e una spesa del 2027, fra cui un festivo di
+febbraio e una revisione di novembre. Senza una scelta a mano l'anno del foglio cambia da sé a mezzanotte:
+il 31 dicembre era rimasto fuori, e del 2027 c'erano solo cose segnate in anticipo.
+
+**Si manda fino a oggi.** Corse, spese e turni con una data che deve ancora venire non partono: partono
+quando arriva il loro giorno. Una riga già nel foglio l'app non la può più correggere, e quello che deve
+ancora succedere può cambiare. Una data impossibile (`2027-13-45`) parte subito come prima: tenerla ferma
+sarebbe un buco che non si vede.
+
+**L'anno vecchio rimasto a metà si dice.** Sotto il tasto, in *Giornate* e in *Gestione*, si legge cosa
+resta da mandare dell'anno prima, col collegamento per cambiare anno. Solo se di quell'anno qualcosa è già
+partito: chi quel foglio l'ha riempito a mano non si trova l'avviso ogni sera.
+
+Con l'accesso al Cloud, sotto il tasto non c'è più scritto «Mandale sempre da questo telefono»: dalla
+v209 non è più vero.
+
+**Il tasto già a video a mezzanotte.** Disegnato alle 23:50 e toccato alle 00:43 non risponde più «niente di
+nuovo»: dice cosa c'è da mandare dell'anno vecchio e la schermata si rifà.
+
+Il formato delle righe, gli elenchi di quelle già mandate, il Cloud e il backup non cambiano.
+
+**Le righe future già finite nei fogli.** Se la domanda è ancora aperta: si tolgono dal foglio e si risponde
+«Non ancora», e ripartiranno il loro giorno. Se si è già risposto «Sì» **non basta toglierle**: l'app le crede
+mandate e non le riproporrebbe più. O si lasciano nel foglio, o si tolgono e si tocca subito «Rimetti da
+mandare le ultime», prima di ogni altro invio.
+
+### Prove
+
+`testNumbers.mjs`, sezione 26: la notte di Capodanno, la sera dopo, il festivo che parte il suo giorno, una
+riga futura già segnata mandata, il tasto disegnato prima di mezzanotte e premuto dopo. Dieci difetti
+rimessi apposta, uno alla volta: la prova li vede tutti e arriva in fondo. Le prove girano
+su Chromium: Safari non è stato provato.
+
+Giro completo lanciato il 1° gennaio 2027: sette prove su 98 hanno segnato rosso (`coerenza3`,
+`testAnnata`, `testBudgetCompatto`, `testOrfane`, `testResaAnno`, `testRinomina`, `testStampa`). Falliscono
+identiche sulla v209 e passano tutte sulla v210 con l'orologio a un giorno prima: si preparano dati «già
+passati di quest'anno», e il primo dell'anno non ce ne sono. Sono da rendere indipendenti dalla data.
+
 ## Versione 209 — l'elenco delle righe già mandate a Numbers passa dal Cloud
 
 Il 31 dicembre 2026 il titolare ha mandato tutto l'anno dal Mac; la sera, finito l'ultimo turno, l'iPhone

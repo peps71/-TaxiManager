@@ -326,6 +326,12 @@ await caso('quello che si legge in Gestione', async () => {
   c('non allineato: lo dice', /non è ancora allineato/.test(t));
 });
 
+await caso('sotto il tasto di Giornate', async () => {
+  await semina(tel, { ...PIENO }); await accendi(tel);
+  const t = await tel.p.evaluate(() => { switchTab('giornata'); renderContent(); return document.getElementById('main-container').innerText; });
+  c('col Cloud non dice piu\' «sempre da questo telefono»', /Manda a Numbers/.test(t) && !/sempre da questo telefono/.test(t), t.slice(0, 200));
+});
+
 await caso('senza Cloud non cambia niente', async () => {
   await semina(tel, { ...PIENO, altro: { __utente: 'null' } });
   await tel.p.route('**/firebasejs/**', r => r.abort());
