@@ -3231,7 +3231,7 @@
         // Versione di questa pagina. Serve a sapere in un colpo d'occhio se il
         // telefono sta usando l'ultima copia o una vecchia rimasta in cache:
         // finora c'era scritto "V28" a mano e non voleva dire niente.
-        const VERSIONE_APP = 209;
+        const VERSIONE_APP = 210;
 
         function profiloCompilato() {
             const p = window.profilo || {};
@@ -18593,11 +18593,29 @@
         // la regola di chi ha diritto a una riga resta scritta qui e in un posto
         // solo, se no il conto del tasto e quello della riga dell'altro anno
         // comincerebbero a raccontare due cose diverse.
+        // FINO A OGGI, E NON OLTRE
+        // Nell'archivio ci sono anche righe del futuro: i festivi segnati in
+        // anticipo, la revisione di novembre gia' in scadenzario. La notte di
+        // capodanno 2027 il primo invio ha messo nei fogli proprio quelle - un
+        // festivo di febbraio, 79 € di novembre - perche' nell'anno nuovo non
+        // c'era altro. Una riga partita non si corregge piu' dall'app, e quello
+        // che deve ancora succedere puo' cambiare: parte quando arriva il suo
+        // giorno. Vale per corse, spese e turni, dentro la regola di chi ha
+        // diritto a una riga, cosi' conto, tasto e invio dicono lo stesso.
+        // Una data impossibile («2027-13-45») parte subito, come prima: non e'
+        // un giorno che deve venire, e tenerla ferma sarebbe un buco muto.
+        function giaVenutaNumbers(data, oggi) {
+            const d = String(data || '');
+            return d <= oggi || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d);
+        }
+
         function corseMandabili(annoChiesto) {
             const anno = annoChiesto || annoNumbers();
+            const oggi = oggiISO();
             return memo('numbers:mandabili:' + anno, () => movimenti(anno).filter(r => r
                 && r.tipo === 'ENTRATA'
                 && /^\d{4}-\d{2}-\d{2}$/.test(String(r.data || ''))
+                && giaVenutaNumbers(r.data, oggi)
                 && importoDi(r.importo) > 0));
         }
 
@@ -18758,9 +18776,11 @@
         // Parco Auto, e nel foglio delle spese non ha niente da dire.
         function speseMandabili(annoChiesto) {
             const anno = annoChiesto || annoNumbers();
+            const oggi = oggiISO();
             return memo('numbers:speseMandabili:' + anno, () => movimenti(anno).filter(r => r
                 && r.tipo === 'USCITA'
                 && /^\d{4}-\d{2}-\d{2}$/.test(String(r.data || ''))
+                && giaVenutaNumbers(r.data, oggi)
                 && importoDi(r.importo) > 0
                 && colonnaSpesaNumbers(r) !== ''));
         }
@@ -18877,9 +18897,11 @@
         // la lista dei turni non si tocca - .filter() ne fa gia' una copia.
         function turniMandabili(annoChiesto) {
             const anno = annoChiesto || annoNumbers();
+            const oggi = oggiISO();
             return memo('numbers:turniMandabili:' + anno, () => (window.shifts || []).filter(t => t
                 && /^\d{4}-\d{2}-\d{2}$/.test(String(t.data || ''))
                 && String(t.data).startsWith(anno)
+                && giaVenutaNumbers(t.data, oggi)
                 && vociTurnoNumbers(t) !== null));
         }
 
@@ -19617,8 +19639,8 @@
         // «5 corse e 2 spese del 2026». Con zero spese e zero turni la frase
         // torna identica a quella della v207, parola per parola: e' quella che
         // si legge nove volte su dieci, e non si cambia per un caso nuovo.
-        function corseAltriAnniScritte() {
-            return corseAltriAnniNumbers()
+        function corseAltriAnniScritte(elenco) {
+            return (elenco || corseAltriAnniNumbers())
                 .map(x => {
                     const pezzi = [];
                     if (x.quante) pezzi.push(`${x.quante} ${x.quante === 1 ? 'corsa' : 'corse'}`);
@@ -19627,12 +19649,27 @@
                     // Tre pezzi si elencano con la virgola e una «e» sola, come
                     // fa gia' la conferma del ripristino: «corse e spese e
                     // turni» si legge come un elenco scritto male.
-                    const elenco = pezzi.length > 2
+                    const scritto = pezzi.length > 2
                         ? pezzi.slice(0, -1).join(', ') + ' e ' + pezzi[pezzi.length - 1]
                         : pezzi.join(' e ');
-                    return `${elenco} del ${x.anno}`;
+                    return `${scritto} del ${x.anno}`;
                 })
                 .join(' e ');
+        }
+
+        // L'ANNO VECCHIO RIMASTO A META'
+        // Senza una scelta a mano l'anno del foglio cambia da se' a
+        // mezzanotte, e chi finisce il turno di San Silvestro e manda alle
+        // 00:43 manda gia' l'anno nuovo: le corse del 31 restano indietro e
+        // nessuno lo dice. Conta solo un anno di cui qualcosa e' GIA' partito:
+        // chi il foglio di quell'anno l'ha riempito a mano non deve trovarsi
+        // migliaia di corse «da mandare» sotto il tasto ogni sera.
+        function annoVecchioNumbers() {
+            const gia = inviateNumbers(), giaSpese = speseInviateNumbers(), giaTurni = turniInviatiNumbers();
+            return corseAltriAnniNumbers().filter(x => x.anno < annoNumbers()
+                && (corseMandabili(x.anno).some(r => gia.has(String(r.id)))
+                    || speseMandabili(x.anno).some(r => giaSpese.has(String(r.id)))
+                    || turniMandabili(x.anno).some(t => giaTurni.has(String(t.id)))));
         }
 
         // ============================================================
@@ -19842,12 +19879,17 @@
             // se lo prende la domanda. ATTENZIONE: «bg-white hover:bg-yellow-50»
             // deve restare attaccato e in quest'ordine, e' la stringa che
             // prove/testGrafica.mjs cerca nell'elenco dei riquadri ammessi.
+            const indietro = n ? annoVecchioNumbers() : [];
             if (n) return `
                 <div class="no-print">
                     <button onclick="mandaANumbers()" class="w-full bg-white hover:bg-yellow-50 border-2 border-yellow-400 text-gray-900 font-black py-3 px-4 rounded-xl transition-colors">
                         Manda a Numbers
                     </button>
-                    <p class="text-xs text-gray-400 mt-2 leading-relaxed">Mandale sempre da questo telefono.</p>
+                    ${!window.cloudUtente ? `
+                        <p class="text-xs text-gray-400 mt-2 leading-relaxed">Mandale sempre da questo telefono.</p>` : ''}
+                    ${indietro.length ? `
+                        <p class="text-xs text-gray-600 mt-2 leading-relaxed">Questo tasto manda il ${esc(annoNumbers())}. Restano indietro ${esc(corseAltriAnniScritte(indietro))}.</p>
+                        <button onclick="vaiAllAnnoNumbers()" class="text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2 mt-1">Cambia l'anno del file</button>` : ''}
                 </div>`;
             const altri = corseAltriAnniScritte();
             if (!altri) return '';
@@ -20075,7 +20117,7 @@
                     <select id="numbers-anno" onchange="cambiaAnnoNumbers(this.value)" class="w-full mt-1 p-2.5 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-yellow-400 font-medium">
                         ${anniDelFoglio().map(a => `<option value="${esc(a)}" ${a === anno ? 'selected' : ''}>${esc(a)}</option>`).join('')}
                     </select>
-                    <p class="text-xs text-gray-400 mt-1 leading-relaxed">Si mandano solo le corse di quest'anno. Quando apri il file nuovo, scegli qui l'anno nuovo.</p>
+                    <p class="text-xs text-gray-400 mt-1 leading-relaxed">Si mandano solo le righe di quest'anno, fino a oggi. Quando apri il file nuovo, scegli qui l'anno nuovo.</p>
 
                     <!-- I DUE INTERRUTTORI, FUORI DAL PIEGHEVOLE
                          Decidono cosa parte, quindi stanno nel corpo: dentro le
@@ -20120,6 +20162,8 @@
                     <p class="text-xs text-gray-500 mt-3 leading-relaxed">${esc(contoNumbersScritto())}</p>
                     ${window.cloudUtente && (numbersDaControllare() || numbersDaInviare(statoNumbersCloud() && statoNumbersCloud().uid)) ? `
                         <p class="text-xs text-gray-600 mt-2 leading-relaxed">L'elenco di quelle già mandate non è ancora allineato col Cloud: aspetta un momento, prima di mandare o di cambiare dispositivo.</p>` : ''}
+                    ${daMandare && !attesa && annoVecchioNumbers().length ? `
+                        <p class="text-xs text-gray-600 mt-2 leading-relaxed">Restano indietro ${esc(corseAltriAnniScritte(annoVecchioNumbers()))}: per mandarle scegli prima quell'anno qui sopra.</p>` : ''}
                     ${!daMandare && altri.length ? `
                         <p class="text-xs text-gray-500 mt-2 leading-relaxed">Nel ${esc(anno)} non c'è più niente da mandare. Ci sono però ${esc(corseAltriAnniScritte())}: se il file Numbers adesso è quello del ${esc(altri[0].anno)}, scegli ${esc(altri[0].anno)} qui sopra.</p>` : ''}
 
@@ -20147,7 +20191,7 @@
                                  cose da sapere sono diventate due: cosa parte, e
                                  cosa resta fuori apposta. -->
                             <p class="text-xs text-gray-500 leading-relaxed">Nei fogli ci vanno gli incassi e, con gli interruttori accesi, le spese del turno e i turni. Le spese fisse restano fuori — assicurazione, radio taxi, bollo, commercialista, finanziamento — perché nel tuo file le tiene il foglio COSTI FISSI, dove entrano a stima, e mandarle anche qui vorrebbe dire contarle due volte. Restano fuori anche le spese da 0 € e quelle in categoria «Altro». Scadenze, vetture, note e foto non partono: il backup che tiene tutto resta il file .json qui sopra.</p>
-                            <p class="text-xs text-gray-500 leading-relaxed">Due turni nello stesso giorno fanno due righe con la stessa data: in TURNI APP una riga è un turno, non un giorno. I giorni senza nessun turno segnato non fanno nessuna riga; festivi, recuperi, malattia e sciopero sì, con la casella del turno vuota.</p>
+                            <p class="text-xs text-gray-500 leading-relaxed">Due turni nello stesso giorno fanno due righe con la stessa data: in TURNI APP una riga è un turno, non un giorno. I giorni senza nessun turno segnato non fanno nessuna riga; festivi, recuperi, malattia e sciopero sì, con la casella del turno vuota. Quello che hai già segnato per i giorni che devono venire parte quando arriva il suo giorno.</p>
                             ${segnate ? `
                                 <div class="pt-2">
                                     <button onclick="chiediDimenticaInviate()" class="block text-left text-xs font-black text-gray-500 hover:text-gray-900 underline underline-offset-2">Rimetti in coda ${soloCorseSegnate

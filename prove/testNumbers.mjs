@@ -1225,7 +1225,10 @@ console.log('\n--- 15. gli stati a cascata in Giornate ---');
 
   // b) niente in quest'anno, 12 corse nel 2028 → LA RIGA DELL'ALTRO ANNO
   const del2028 = CORSE(12).map((r, i) => Object.assign({}, r, { data: '2028-01-0' + (1 + (i % 9)) }));
-  await semina(p, { corse: del2028 });
+  // L'orologio va avanti: dalla v210 una corsa di domani non aspetta nessun
+  // foglio, aspetta il suo giorno. Il file pero' e' ancora quello del 2027.
+  await p.clock.setFixedTime(new Date('2028-01-10T12:00:00+01:00'));
+  await semina(p, { corse: del2028, anno: '2027' });
   await vaiA(p, 'giornata');
   const testo = await schermata();
   c('niente nel 2027 ma 12 corse nel 2028: la riga lo dice',
@@ -1249,6 +1252,8 @@ console.log('\n--- 15. gli stati a cascata in Giornate ---');
   c('scelto il 2028, l\'anno del foglio è cambiato sul disco',
     JSON.parse(await disco(p, 'taxi_numbers_anno')) === '2028', await disco(p, 'taxi_numbers_anno'));
   c('e adesso ci sono 12 corse da mandare', (await p.evaluate(() => corseDaMandare().length)) === 12);
+
+  await p.clock.setFixedTime(new Date(QUANDO));
 
   // c) niente da nessuna parte → NIENTE disegnato
   await semina(p, { corse: [] });
@@ -2853,6 +2858,59 @@ console.log('\n--- 25. le due correzioni di velocità non cambiano i conti ---')
 }
 
 console.log('');
+// ============================================================
+// 26. LA NOTTE DI CAPODANNO (v210)
+//     Il 1° gennaio 2027 alle 00:43, finito il turno di San Silvestro, il
+//     titolare tocca «Manda a Numbers»: l'anno del foglio e' appena diventato
+//     il 2027 da se', e nei fogli arrivano un festivo di febbraio e una
+//     revisione di novembre. Le corse del 31 restano indietro, senza una parola.
+// ============================================================
+console.log('\n--- 26. la notte di Capodanno ---');
+{
+  const { p, ctx } = await apri({ quando: '2027-01-01T00:43:00+01:00' });
+  const E = (id, data) => ({ id, data, tipo: 'ENTRATA', categoria: 'Corsa', metodo: 'POS', importo: 10, ora: '10:00' });
+  const U = (id, data) => ({ id, data, tipo: 'USCITA', categoria: 'Manutenzione - Revisione', metodo: 'POS', importo: 79, ora: '10:00' });
+  const T = (id, data, turno = 'Festivo') => ({ id, data, turno, inizio: '', fine: '', ore: 0 });
+  const corse = [E('v1', '2026-12-30'), E('v2', '2026-12-31')];
+  const futuri = { corse: corse.concat([U('rev', '2027-11-23')]), turni: [T('t30', '2026-12-30'), T('t31', '2026-12-31'), T('f1', '2027-02-20'), T('f2', '2027-02-28')],
+                   speseOn: true, turniOn: true, inviate: ['v1'], turniInviati: ['t30'] };
+  const liste = () => p.evaluate(() => ({ corse: corseDaMandare().map(r => r.id), spese: speseDaMandare().map(r => r.id), turni: turniDaMandare().map(t => t.id), n: daMandareNumbers(), conto: contoNumbers() }));
+  const giornate = () => p.evaluate(() => document.getElementById('main-container').innerText.replace(/\n+/g, ' | '));
+  await semina(p, futuri); await vaiA(p, 'giornata');
+  let l = await liste(), t = await giornate();
+  c('del 2027 non c\'è niente da mandare: il futuro aspetta', l.n === 0 && !l.corse.length && !l.spese.length && !l.turni.length, l);
+  c('il tasto non c\'è', (await p.getByRole('button', { name: /^Manda a Numbers$/ }).count()) === 0);
+  c('e si dice che il 31 dicembre è rimasto indietro', /ci sono 1 corsa e 1 turno del 2026/.test(t), t.slice(0, 500));
+  const parte = await p.evaluate(() => mandaANumbers());
+  c('anche chiamato a mano, l\'invio non parte', parte === false && (await p.evaluate(() => window.__quanteVolte)) === 0);
+  await p.evaluate(() => cambiaAnnoNumbers('2026')); l = await liste();
+  c('scelto il 2026 parte solo il 31 dicembre', JSON.stringify([l.corse, l.spese, l.turni]) === '[["v2"],[],["t31"]]', l);
+
+  // la mattina dopo: una corsa del 2027 fa tornare il tasto, e il 2026 si dice
+  await p.clock.setFixedTime(new Date('2027-01-01T18:00:00+01:00'));
+  await semina(p, Object.assign({}, futuri, { corse: futuri.corse.concat([E('n1', '2027-01-01')]) })); await vaiA(p, 'giornata');
+  l = await liste(); t = await giornate();
+  c('la corsa di oggi parte', JSON.stringify([l.corse, l.spese, l.turni]) === '[["n1"],[],[]]', l);
+  c('e sotto il tasto si legge cosa resta del 2026', /Questo tasto manda il 2027\. Restano indietro 1 corsa e 1 turno del 2026\./.test(t), t.slice(0, 500));
+  c('col collegamento per cambiare anno', (await p.getByRole('button', { name: /Cambia l'anno del file/ }).count()) === 1);
+  await vaiA(p, 'cloud'); t = await giornate();
+  c('lo dice anche Gestione', /Restano indietro 1 corsa e 1 turno del 2026/.test(t));
+
+  // chi il 2026 l'ha riempito a mano non si trova l'avviso ogni sera
+  await semina(p, Object.assign({}, futuri, { corse: futuri.corse.concat([E('n1', '2027-01-01')]), inviate: [], turniInviati: [] })); await vaiA(p, 'giornata');
+  c('se del 2026 non è mai partito niente, non si dice niente', !/Restano indietro/.test(await giornate()));
+
+  // il giorno arriva
+  await p.clock.setFixedTime(new Date('2027-02-20T00:05:00+01:00'));
+  await semina(p, futuri); l = await liste();
+  c('il festivo del 20 febbraio parte il 20 febbraio, e non prima', JSON.stringify(l.turni) === '["f1"]' && !l.spese.length, l);
+
+  // una riga futura gia' mandata con la v209 non torna e non diventa orfana
+  await semina(p, Object.assign({}, futuri, { speseInviate: ['rev'], turniInviati: ['t30', 'f1', 'f2'] })); l = await liste();
+  c('una riga futura già segnata mandata non si ripropone e non conta come sparita', l.n === 0 && l.conto.orfaneSpese === 0 && l.conto.orfaniTurni === 0, l.conto);
+  await ctx.close();
+}
+
 c('nessun errore JS in tutto il giro', erroriJS.length === 0, erroriJS.slice(0, 5));
 await b.close();
 console.log(`  ${ok} controlli passati`);
